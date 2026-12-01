@@ -1431,7 +1431,7 @@ async function extPayAll(sid){ // settles every period still open plus the off-s
 /* a session she already took her share of by hand (e.g. at the last closing) but the system shows open: record it as paid, no new money */
 async function extMarkPaid(sid,vid){const x=extById(sid),v=S.visits[vid];if(!x||!v)return;const r=extRows(sid,d=>d===v.date).find(y=>y.v.id===vid);if(!r)return;const q=extPeriod(x,v.date);
   await S.db.doc("cfg/ext").set({pays:[...(S.ext?.pays||[]),{id:randId(),sid,from:q.from,to:q.to,amount:r.share,sessions:1,vids:[vid],date:today(),by:S.mySid,at:Date.now(),note:"اتحاسبت قبل كده"}]},{merge:true});
-  audit("money","سجّل إن جلسة دكتور من بره اتحاسبت قبل كده",{target:x.name,date:v.date,info:`${v.patientName} · حقها ${money(r.share)}`});toast("اتشالت من خزنتها");if(S.ui.lastStat)setTimeout(()=>monthStat(...S.ui.lastStat),300)}
+  audit("money","سجّل إن جلسة دكتور من بره اتحاسبت قبل كده",{target:x.name,date:v.date,info:`${v.patientName} · حقها ${money(r.share)}`});toast("اتشالت من خزنتها");if(S.ui.lastStat)setTimeout(()=>monthStat(...S.ui.lastStat),1000)}
 async function extPay(sid,from){ // settles one period: her sessions on the system + the off-system lines that belong to it
   const x=extById(sid);const q=extPeriod(x,from);const rows=extRows(sid,d=>d>=q.from&&d<=q.to).filter(r=>!rowPaid(x,r)); // only the sessions she wasn't paid for yet
   const left=rows.reduce((s,r)=>s+r.share,0);
