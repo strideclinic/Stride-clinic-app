@@ -10,7 +10,7 @@ const CFG=window.STRIDE_FIREBASE_CONFIG||{};
 const DOMAIN="users.stride-clinic.app";
 const USER_RE=/^[a-z0-9._\-]{3,30}$/;
 const LOG_KEEP_DAYS=60;
-const APP_VERSION="1 ديسمبر · 145";
+const APP_VERSION="1 ديسمبر · 146";
 /* ---------- state ---------- */
 const S={db:null,auth:null,uid:null,profile:null,role:null,mySid:null,settingUp:false,setupDone:null,
   staff:{},types:[],prices:{},pdir:{},patients:{},log:{},config:null,users:{},usernames:{},myUsername:"",
@@ -450,12 +450,15 @@ function extState(x,date){ // the pay period holding date, and whether it's sett
   if(EPCof!==S.visits||EPC?.__ext!==S.ext||EPC?.__p!==S.patients){EPC={__ext:S.ext,__p:S.patients};EPCof=S.visits}
   const q=extPeriod(x,date),key=x.id+q.from;if(EPC[key])return EPC[key];
   const rows=extRows(x.id,d=>d>=q.from&&d<=q.to),due=rows.reduce((t,r)=>t+r.share,0),ps=extPaid(x.id,q.from),paid=ps.reduce((t,p)=>t+(p.amount||0),0);
-  return EPC[key]={q,rows,due,paid,settled:rows.length>0&&paid>=due,at:ps.map(p=>p.date).sort().pop()||""}}
+  return EPC[key]={q,rows,due,paid,settled:rows.length>0&&rows.every(r=>rowPaid(x,r)),at:ps.map(p=>p.date).sort().pop()||""}}
+/* was this session paid to her? Each session on its own: a session added to a period after she was paid for it stays open by itself,
+   it doesn't reopen the ones she already took. New payments list their sessions; an older payment covers its period's sessions done up to the day she was paid */
+function rowPaid(x,r){const q=extPeriod(x,r.v.date||"");return extPaid(x.id,q.from).some(p=>Array.isArray(p.vids)?p.vids.includes(r.v.id):(r.v.date||"")<=(p.date||""))}
 function extCenter(m){ // what the clinic gets from outside doctors in month m
   let moved=0,shareCenter=0;const by={};
   for(const x of exts(true)){const seen=new Set();
-    for(const p of (S.ext?.pays||[]))if(p.sid===x.id&&!seen.has(p.from)){seen.add(p.from);const st=extState(x,p.from);
-      if(st.settled){ /* once the period is settled, each session's clinic part counts in the month it was done, even if she's paid later */const c=st.rows.filter(r=>visitVault(r.v)===x.id&&(r.v.date||"").startsWith(m)).reduce((t,r)=>t+r.value-r.share,0);moved+=c;by[x.id]=(by[x.id]||0)+c}}
+    { /* once she's paid for a session, its clinic part counts in the month it was done, even if she's paid later */
+      const c=extRows(x.id,d=>d.startsWith(m)).filter(r=>visitVault(r.v)===x.id&&rowPaid(x,r)).reduce((t,r)=>t+r.value-r.share,0);if(c){moved+=c;by[x.id]=(by[x.id]||0)+c}void seen}
     for(const e of extManual(x.id))if(e.settled&&manualDate(e).startsWith(m)){const c=manualCalc(e);moved+=c.value-c.share;by[x.id]=(by[x.id]||0)+c.value-c.share}
   } // her share always comes out of her vault, never out of the clinic's month
   return{moved,shareCenter,by}}
@@ -464,7 +467,7 @@ function vaultOf(x){ // what's sitting in an outside doctor's vault right now
   for(const p of Object.values(S.patients))for(const k of p.packs||[])if(packExtOf(p.id,k.id)===x.id){inn+=k.paid||0;packs.push({p,k})}
   for(const v of Object.values(S.visits))if(!v.packId&&visitVault(v)===x.id)inn+=v.paid||0;
   for(const p of Object.values(S.payments))if(!p.packId&&payVault(p)===x.id)inn+=p.amount||0;
-  for(const r of extRows(x.id,()=>true))if(visitVault(r.v)===x.id&&extState(x,r.v.date).settled)out+=r.value;
+  for(const r of extRows(x.id,()=>true))if(visitVault(r.v)===x.id&&rowPaid(x,r))out+=r.value;
   const man=extManual(x.id).filter(e=>!e.settled&&!e.fromPack).reduce((t,e)=>t+manualCalc(e).value,0);
   out+=extManual(x.id).filter(e=>e.settled&&e.fromPack).reduce((t,e)=>t+manualCalc(e).value,0);
   return{inn,out,man,bal:Math.round(inn-out+man),packs}}
@@ -1084,15 +1087,15 @@ async function saveExtPaste(sid){const rows=parseManual(sid,val("xp_text"));if(!
   audit("money","جلسات بره السيستم لدكتور من بره",{target:staffName(sid),info:`${add.length} سطر · ${add.map(e=>`${e.patient} ${e.count}×${e.price}${e.settled?" (اتحاسبت)":""}`).join("، ")}`});closeSheet();toast(`اتضاف ${add.length} سطر`)}
 /* one list per outside doctor: sessions on the system and the ones entered from before it, each marked where it came from and who brought the case */
 function extItems(x,q,isCur){
-  const ins=extRows(x.id,d=>d>=q.from&&d<=q.to).map(r=>({src:"in",tid:r.v.typeId,date:r.v.date,pat:r.v.patientName,type:r.v.typeName||typeName(r.v.typeId),self:r.self,n:1,price:r.value,value:r.value,pct:r.pct,share:r.share}));
+  const ins=extRows(x.id,d=>d>=q.from&&d<=q.to).map(r=>({src:"in",tid:r.v.typeId,date:r.v.date,pat:r.v.patientName,type:r.v.typeName||typeName(r.v.typeId),self:r.self,n:1,price:r.value,value:r.value,pct:r.pct,share:r.share,paidTo:rowPaid(x,r)}));
   const inQ=d=>d&&d>=q.from&&d<=q.to;
   const man=(S.ext?.manual||[]).filter(e=>e.sid===x.id&&inQ(manualDate(e))).map(e=>{const c=manualCalc(e);return{src:"out",tid:e.typeId,e,date:manualDate(e),month:e.month,pat:e.patient,type:manualTypeName(e),self:e.self,n:num(e.count),price:num(e.price),value:c.value,pct:c.pct,share:c.share,settled:e.settled}});
   const items=[...ins,...man];const dueIn=ins.reduce((t,r)=>t+r.share,0),paidIn=extPaid(x.id,q.from).reduce((t,p)=>t+(p.amount||0),0);
   const manLeft=man.filter(r=>!r.settled).reduce((t,r)=>t+r.share,0);
-  return{items,n:items.reduce((t,r)=>t+r.n,0),value:items.reduce((t,r)=>t+r.value,0),share:items.reduce((t,r)=>t+r.share,0),paid:paidIn+man.filter(r=>r.settled).reduce((t,r)=>t+r.share,0),leftIn:Math.max(0,dueIn-paidIn),left:Math.max(0,dueIn-paidIn)+manLeft,miss:items.some(r=>r.pct==null)}}
+  return{items,n:items.reduce((t,r)=>t+r.n,0),value:items.reduce((t,r)=>t+r.value,0),share:items.reduce((t,r)=>t+r.share,0),paid:paidIn+man.filter(r=>r.settled).reduce((t,r)=>t+r.share,0),leftIn:ins.filter(r=>!r.paidTo).reduce((t,r)=>t+r.share,0),left:ins.filter(r=>!r.paidTo).reduce((t,r)=>t+r.share,0)+manLeft,miss:items.some(r=>r.pct==null)}}
 function extItemRow(r,x){const own=S.role==="owner"&&r.src==="out";
   return `<${own?"button":"div"} class="row stack" ${own?`data-act="extManual" data-id="${x.id}" data-k="${r.e.id}"`:`style="cursor:default"`}><span class="t">${esc(r.pat)} · ${esc(r.type)}</span><span class="end money"><span class="sub">حقها</span> ${money(r.share)}</span>
-  <span class="m">${r.src==="in"?`<span class="chip c-ok">جوه السيستم</span>`:`<span class="chip c-warn">بره السيستم</span>`} <span class="chip ${r.self?"c-acc":"c-teal"}">${r.self?`${esc(x.name)} جابتها`:"المركز جابها"}</span>${r.src==="out"&&!r.settled?` <span class="chip c-bad">لسه متحاسبتش</span>`:""}<br>${r.date?esc(dmy(r.date)):esc(monthLabel(r.month))} · ${r.n>1?`${r.n} × ${money(r.price)} = `:""}${money(r.value)} · ${r.pct==null?`<b style="color:var(--bad)">مفيش نسبة</b>`:r.pct+"%"} · للمركز ${money(r.value-r.share)}</span><span></span></${own?"button":"div"}>`}
+  <span class="m">${r.src==="in"?`<span class="chip c-ok">جوه السيستم</span>`:`<span class="chip c-warn">بره السيستم</span>`} <span class="chip ${r.self?"c-acc":"c-teal"}">${r.self?`${esc(x.name)} جابتها`:"المركز جابها"}</span>${r.src==="out"&&!r.settled||r.src==="in"&&r.paidTo===false?` <span class="chip c-bad">لسه متحاسبتش</span>`:r.src==="in"&&r.paidTo?` <span class="chip c-mute">اتحاسبت</span>`:""}<br>${r.date?esc(dmy(r.date)):esc(monthLabel(r.month))} · ${r.n>1?`${r.n} × ${money(r.price)} = `:""}${money(r.value)} · ${r.pct==null?`<b style="color:var(--bad)">مفيش نسبة</b>`:r.pct+"%"} · للمركز ${money(r.value-r.share)}</span><span></span></${own?"button":"div"}>`}
 function extFamily(tid){const n=tid==="exam"?"كشف":tid==="*"?"":typeName(tid)||"";return /ليمف/.test(n)?"ليمفيديما":/علاج\s*طبيعي/.test(n)?"علاج طبيعي":n||"أخرى"}
 function extTypeSplit(items){const g={};for(const r of items){const k=extFamily(r.tid);const a=g[k]||(g[k]={n:0,v:0,s:0,p:new Set()});a.n+=r.n;a.v+=r.value;a.s+=r.share;if(r.pct!=null)a.p.add(r.pct)}
   const ks=Object.keys(g);if(ks.length<2)return "";
@@ -1420,18 +1423,18 @@ function sheetExtPeriod(sid,from){
 }
 async function extPayAll(sid){ // settles every period still open plus the off-system sessions not settled yet
   const x=extById(sid);if(!x)return;const pays=[...(S.ext?.pays||[])];let tot=0;
-  for(const q of extPeriodsOf(x)){const rows=extRows(sid,d=>d>=q.from&&d<=q.to);const left=rows.reduce((t,r)=>t+r.share,0)-extPaid(sid,q.from).reduce((t,p)=>t+(p.amount||0),0);
-    if(left>0){pays.push({id:randId(),sid,from:q.from,to:q.to,amount:left,sessions:rows.length,date:today(),by:S.mySid,at:Date.now()});tot+=left}}
+  for(const q of extPeriodsOf(x)){const open=extRows(sid,d=>d>=q.from&&d<=q.to).filter(r=>!rowPaid(x,r)),left=open.reduce((t,r)=>t+r.share,0);
+    if(open.length&&left>=0){pays.push({id:randId(),sid,from:q.from,to:q.to,amount:left,sessions:open.length,vids:open.map(r=>r.v.id),date:today(),by:S.mySid,at:Date.now()});tot+=left}}
   const man=(S.ext?.manual||[]);const manDue=man.filter(e=>e.sid===sid&&!e.settled).reduce((t,e)=>t+manualCalc(e).share,0);tot+=manDue;if(tot<=0)return;
   await S.db.doc("cfg/ext").set({pays,manual:man.map(e=>e.sid===sid&&!e.settled?{...e,settled:true,paidDate:today()}:e)},{merge:true});
   audit("money","صرف لدكتور من بره",{target:x.name,info:`${money(tot)}${manDue?` (منهم ${money(manDue)} جلسات بره السيستم)`:""}`});toast(`اتسجل إن ${x.name} خدت ${money(tot)}`)}
 async function extPay(sid,from){ // settles one period: her sessions on the system + the off-system lines that belong to it
-  const x=extById(sid);const q=extPeriod(x,from);const rows=extRows(sid,d=>d>=q.from&&d<=q.to);
-  const left=Math.max(0,rows.reduce((s,r)=>s+r.share,0)-extPaid(sid,q.from).reduce((s,r)=>s+(r.amount||0),0));
+  const x=extById(sid);const q=extPeriod(x,from);const rows=extRows(sid,d=>d>=q.from&&d<=q.to).filter(r=>!rowPaid(x,r)); // only the sessions she wasn't paid for yet
+  const left=rows.reduce((s,r)=>s+r.share,0);
   const man=(S.ext?.manual||[]),mine=man.filter(e=>e.sid===sid&&!e.settled&&manualDate(e)>=q.from&&manualDate(e)<=q.to),manDue=mine.reduce((t,e)=>t+manualCalc(e).share,0);
-  if(left<=0&&manDue<=0)return;const ids=new Set(mine.map(e=>e.id));
+  if(!rows.length&&manDue<=0)return;const ids=new Set(mine.map(e=>e.id));
   const upd={manual:man.map(e=>ids.has(e.id)?{...e,settled:true,paidDate:today(),date:manualDate(e)}:e)};
-  if(left>0)upd.pays=[...(S.ext?.pays||[]),{id:randId(),sid,from:q.from,to:q.to,amount:left,sessions:rows.length,date:today(),by:S.mySid,at:Date.now()}];
+  if(rows.length)upd.pays=[...(S.ext?.pays||[]),{id:randId(),sid,from:q.from,to:q.to,amount:left,sessions:rows.length,vids:rows.map(r=>r.v.id),date:today(),by:S.mySid,at:Date.now()}];
   await S.db.doc("cfg/ext").set(upd,{merge:true});audit("money","صرف لدكتور من بره",{target:x.name,info:`${fmtRange(q)} · ${money(left+manDue)}`});toast(`اتسجل إن ${x.name} خدت ${money(left+manDue)}`);
 }
 
@@ -1901,7 +1904,7 @@ function monthStat(k,m){
     return openSheet("خزنة الدكاترة اللي بره",`<p class="sub" style="margin:0">فلوس المرضى اللي دفعوها للدكاترة اللي بره. بتفضل هنا لحد ما تتحاسب معاهم: ساعتها حقهم يطلعلهم ونصيب المركز يدخل خزنة المركز. والاسترجاع بيطلع من هنا.</p>
       ${rows.map(({x,V})=>`<div class="panel" style="gap:8px"><div class="sec-title"><h3 style="margin:0">${esc(x.name)}</h3><b class="money" style="color:var(--warn)">${money(V.bal)}</b></div>
         <div class="list">${V.packs.map(({p,k})=>{const per=(k.price||0)/(k.sessions||1),left=k.sessions-(k.used||0);return `<div class="row" style="cursor:default"><span class="t">${esc(p.name)} · ${esc(packTitle(k))}</span><span class="end money">${money(k.paid||0)}</span><span class="m">فاضل ${left} من ${k.sessions} جلسة${left>0?` · قيمتهم ${money(Math.round(per*left))}`:""}${k.refund?" · اتقفل باسترجاع":""}</span><span class="end sub">دفع</span></div>`}).join("")}</div>
-        ${(()=>{const sg=Object.values(S.visits).filter(v=>!v.packId&&visitVault(v)===x.id&&!extState(x,v.date).settled),mn=extManual(x.id).filter(e=>!e.settled);
+        ${(()=>{const sg=Object.values(S.visits).filter(v=>!v.packId&&visitVault(v)===x.id&&!rowPaid(x,{v})),mn=extManual(x.id).filter(e=>!e.settled);
           return sg.length||mn.length?`<div class="list">${sg.map(v=>`<div class="row" style="cursor:default"><span class="t">${esc(v.patientName)} · ${esc(v.typeName||"")} <span class="chip c-ok">جوه السيستم</span></span><span class="end money">${money(v.paid||0)}</span><span class="m">${esc(dmy(v.date))} · جلسة منفردة لسه متحاسبتش</span><span class="end sub">دفع</span></div>`).join("")}${mn.map(e=>{const c=manualCalc(e);return `<div class="row" style="cursor:default"><span class="t">${esc(e.patient)} · ${esc(manualTypeName(e))} <span class="chip c-warn">بره السيستم</span></span><span class="end money">${money(c.value)}</span><span class="m">${e.count} × ${money(e.price)} · لسه متحاسبتش</span><span></span></div>`}).join("")}</div>`:""})()}
         <p class="sub" style="margin:0">الرقم ده = اللي اتدفع (${money(V.inn+V.man)}) − اللي اتحاسب عليه خلاص (${money(V.out)})</p></div>`).join("")}
       ${tot("الإجمالي على جنب",rows.reduce((t,r)=>t+r.V.bal,0))}`)}
