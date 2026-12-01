@@ -10,7 +10,7 @@ const CFG=window.STRIDE_FIREBASE_CONFIG||{};
 const DOMAIN="users.stride-clinic.app";
 const USER_RE=/^[a-z0-9._\-]{3,30}$/;
 const LOG_KEEP_DAYS=60;
-const APP_VERSION="1 ديسمبر · 144";
+const APP_VERSION="1 ديسمبر · 145";
 /* ---------- state ---------- */
 const S={db:null,auth:null,uid:null,profile:null,role:null,mySid:null,settingUp:false,setupDone:null,
   staff:{},types:[],prices:{},pdir:{},patients:{},log:{},config:null,users:{},usernames:{},myUsername:"",
@@ -199,8 +199,25 @@ function render(){
   tabs.hidden=false;
   const fn={sessions:vSessions,appts:vAppts,myappts:vMyAppts,visits:vVisits,review:vReview,patients:vPatients,att:vAtt,reports:vReports,ext:vExt,audit:vAudit,settings:vSettings,mine:vMine,myatt:vMyAtt,mypay:vMyPay}[S.tab];
   main.innerHTML=(fn?rulesNag()+backupNag()+drawerNag()+rentNag():"")+(fn?fn():"");
-  if(S.tab==="patients")renderPatientList();
+  if(S.tab==="patients")renderPatientList();enhanceTimes(main);
 }
+/* time pickers: hour 1–12, minutes, ص / م (the phone's own picker can show 24 h). The real <input type="time"> stays hidden underneath
+   and keeps a 24 h value, so everything that reads or writes it works as before */
+const _tv=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value");
+function enhanceTimes(root){(root||document).querySelectorAll('input[type="time"]:not([data-t12])').forEach(inp=>{
+  inp.dataset.t12="1";const w=document.createElement("span");w.style.cssText="display:flex;gap:4px;align-items:center";
+  const mk=h=>{const x=document.createElement("select");x.style.cssText="flex:1 1 0;min-width:0;padding-inline:6px";x.innerHTML=h;return x};
+  const H=mk(`<option value="">--</option>`+[12,1,2,3,4,5,6,7,8,9,10,11].map(h=>`<option value="${h}">${h}</option>`).join("")),
+    M=mk(`<option value="">--</option>`+Array.from({length:12},(_,i)=>String(i*5).padStart(2,"0")).map(m=>`<option value="${m}">${m}</option>`).join("")),
+    P=mk(`<option value="م">م</option><option value="ص">ص</option>`);
+  H.setAttribute("aria-label","الساعة");M.setAttribute("aria-label","الدقايق");P.setAttribute("aria-label","صباحاً أو مساءً");
+  const sep=document.createElement("b");sep.textContent=":";w.append(H,sep,M,P);inp.style.display="none";inp.after(w);
+  const show=()=>{const m=(_tv.get.call(inp)||"").match(/^(\d{1,2}):(\d{2})/);[H,M,P].forEach(x=>x.disabled=inp.disabled);
+    if(!m){H.value="";M.value="";P.value="م";return}const h=+m[1];H.value=String(h%12||12);if(![...M.options].some(o=>o.value===m[2]))M.add(new Option(m[2],m[2]));M.value=m[2];P.value=h<12?"ص":"م"};
+  const write=()=>{if(!H.value)_tv.set.call(inp,"");else{if(!M.value)M.value="00";const h=(+H.value%12)+(P.value==="م"?12:0);_tv.set.call(inp,`${String(h).padStart(2,"0")}:${M.value}`)}
+    inp.dispatchEvent(new Event("input",{bubbles:true}));inp.dispatchEvent(new Event("change",{bubbles:true}))};
+  [H,M,P].forEach(x=>x.addEventListener("change",write));
+  Object.defineProperty(inp,"value",{configurable:true,get(){return _tv.get.call(this)},set(v){_tv.set.call(this,v);show()}});show()})}
 /* ---------- setup & login ---------- */
 function vSetup(){
   return `<form class="panel login" id="setupForm"><img src="icons/logo.png" alt="Stride Clinic" style="height:72px;width:auto;justify-self:center"><h2>أول تشغيل للسيستم</h2>
@@ -321,7 +338,7 @@ const RAW_MONTHS=["2026-11"];
 function rawMonth(date){return RAW_MONTHS.includes((date||"").slice(0,7))}
 function effIn(rec){const a=mins(rec.in);if(a==null)return null;if(rawMonth(rec.date))return a;const s=shiftStart(rec.staffId,rec.date);return s!=null&&a<s?s:a} // coming early with no work doesn't count
 function fmtMin(m){return m==null?"":`${String(Math.floor(m/60)).padStart(2,"0")}:${String(m%60).padStart(2,"0")}`}
-function outTxt(r){return (r?.out||"—")+(r?.outBad?` (يوم ${dm(r.outDay)})`:"")}
+function outTxt(r){return (tShow(r?.out)||"—")+(r?.outBad?` (يوم ${dm(r.outDay)})`:"")}
 function countedNote(r){const e=effIn(r),a=mins(r.in),w=r?rawAttMinutes(r):null;return (r&&e!=null&&a!=null&&e!==a?` · بيتحسب من ${fmtMin(e)}`:"")+(w!=null&&attMinutes(r)!==w?` · ${r.early==="clinic"?"المركز مشّاه و":"مشي بدري و"}اتحسبله ${hm(cfg().hoursBase*60)}`:r?.early==="self"&&w!=null&&w<cfg().hoursBase*60?" · مشي بدري بمزاجه":"")}
 /* some staff (Dr. Habiba) get a full day when they leave early (the owner sends them home), only if they came by 3:00 (10 min grace); came later = the real hours. Set in salary settings */
 const FULLDAY_BY=15*60+10,FULLDAY_FROM="2026-11-01"; // October was closed and paid without it
@@ -626,7 +643,7 @@ function vVisits(){
   ${vs.length?`<div class="list">${vs.map(v=>{const rem=(v.net||0)-(v.paid||0);return `<button class="row" data-act="editVisit" data-id="${v.id}">
       <span class="t">${esc(v.patientName)} ${v.completion==="half"?`<span class="chip c-warn">نص حالة</span>`:""}</span>
       <span class="end money">${v.packId?`<span class="chip c-teal">باكدج</span>`:money(v.net)}</span>
-      <span class="m">${esc(v.time||"")} · ${esc(visitDocs(v))} · ${esc(v.typeName||"")}${v.discount?` · خصم ${money(v.discount)}`:""}</span>
+      <span class="m">${esc(tShow(v.time))} · ${esc(visitDocs(v))} · ${esc(v.typeName||"")}${v.discount?` · خصم ${money(v.discount)}`:""}</span>
       <span class="end m">${v.paid?`دفع ${money(v.paid)} ${METHODS[v.method]||""}`:""} ${rem>0?`<span class="chip c-bad">باقي ${money(rem)}</span>`:""}</span>
     </button>`}).join("")}</div>`:`<div class="empty"><b>مفيش جلسات متسجلة اليوم ده</b>الجلسات بتنزل هنا لما تعتمد اللي الدكاترة سجلوه، أو اضغط «+ جلسة» تسجلها مباشرة.</div>`}
   ${ps.length?`<div class="panel"><h2>دفعات وخصومات اليوم ده</h2><div class="list">${ps.map(p=>`<button class="row" data-act="editPay" data-id="${p.id}"><span class="t">${esc(p.patientName)} ${p.kind==="discount"?`<span class="chip c-acc">خصم</span>`:""}</span><span class="end money">${money(p.amount)}</span><span class="m">${p.kind==="discount"?esc(p.reason||""):(METHODS[p.method]||"")}${p.kind!=="discount"&&p.note?" · "+esc(p.note):p.kind!=="discount"&&p.packId?" · على "+esc(packTitle((S.patients[p.patientId]?.packs||[]).find(k=>k.id===p.packId)||{name:"باكدج"})):""}</span><span></span></button>`).join("")}</div></div>`:""}`;
@@ -637,7 +654,7 @@ function vReview(){
   const card=(e,act)=>`<button class="row" data-act="${act}" data-id="${e.id}">
     <span class="t">${esc(e.patientName)} ${e.completion==="half"?`<span class="chip c-warn">نص حالة</span>`:""}</span>
     <span class="end">${statusChip(e.status)}</span>
-    <span class="m">${esc(staffName(e.doctorSid))} · ${esc(e.typeName||"")} · ${esc(e.date)} ${esc(e.time||"")}</span>
+    <span class="m">${esc(staffName(e.doctorSid))} · ${esc(e.typeName||"")} · ${esc(e.date)} ${esc(tShow(e.time))}</span>
     <span class="end m">${[e.note?"فيه كومنت":"",e.media?.length?`${e.media.length} صورة`:""].filter(Boolean).join(" · ")}</span></button>`;
   return `
   <div class="sec-title"><h2>مستني المراجعة</h2><span class="sub">اعتمد أو عدّل أو ارفض، والدكتور هيشوف النتيجة عنده</span></div>
@@ -935,19 +952,19 @@ function vAtt(){
     const sh=shiftOf(s.id,new Date(d+"T12:00").getDay(),d),late=shiftLate(r,s.id,d);
     return `<button class="row" data-act="editAtt" data-sid="${s.id}"><span class="t">${esc(s.name)} <span class="chip c-mute">${ROLE_NAMES[s.role]||""}</span>${sh?` <span class="sub">${t12(sh.from)}–${t12(sh.to)}</span>`:` <span class="sub">مش يوم شغله</span>`}</span>
     <span class="end">${late?`<span class="chip c-warn">اتأخر ${hm(late)}</span> `:""}${attChip(r,w,ot,base)}</span>
-    <span class="m">${r?`حضور ${esc(r.in||"—")}${countedNote(r)} · انصراف ${esc(outTxt(r))}${w!=null?" · "+hm(w):""}${r.inAt?" · سجّلها بنفسه":""}${locNote(r)}`:"اضغط عشان تسجل الحضور والانصراف"}</span><span></span></button>`}).join("");
+    <span class="m">${r?`حضور ${esc(tShow(r.in)||"—")}${countedNote(r)} · انصراف ${esc(outTxt(r))}${w!=null?" · "+hm(w):""}${r.inAt?" · سجّلها بنفسه":""}${locNote(r)}`:"اضغط عشان تسجل الحضور والانصراف"}</span><span></span></button>`}).join("");
   const PR=payroll(m); // same numbers as the payroll: overtime is counted on the month, a short day is made up first
   const sum=st.map(s=>{let days=0,plus=0,minus=0;for(const r of Object.values(S.att))if(r.staffId===s.id&&(r.date||"").startsWith(m)){const w=attMinutes(r);if(w==null)continue;days++;w>base?plus+=w-base:minus+=base-w}
     const p=PR.find(x=>x.s.id===s.id);const ot=p?p.ot:plus,sh=p?p.short:minus;
     return `<tr><td>${esc(s.name)}</td><td class="num">${days}</td><td>${hm(plus)}<div class="sub">ناقص ${hm(minus)}</div></td><td><b>${hm(ot)}</b>${p?.req!=null?`<div class="sub">اشتغل ${hm(p.got)} من ${hm(p.req)} مطلوبين${!ot&&sh?` · ناقصه ${hm(sh)}`:""}</div>`:""}</td></tr>`}).join("");
   const fixR=S.role==="owner"&&today()<="2026-11-15"?Object.values(S.att).filter(r=>S.staff[r.staffId]?.role==="secretary"&&(r.date||"").startsWith("2026-10")&&r.out&&mins(r.out)!=null&&mins(r.out)>=12*60&&mins(r.out)<21*60).sort((a,b)=>a.date.localeCompare(b.date)):[];
   const dl=S.role==="owner"&&today()<="2026-11-15"?(S.leaves||[]).filter(l=>l.type==="deduct"&&l.date==="2026-10-12"&&S.staff[l.sid]?.role==="secretary"):[];
-  const fixHtml=(dl.length?`<div class="panel" style="border-color:var(--warn)"><h2>خصم ${esc(staffName(dl[0].sid))} يوم 12/10</h2><p class="sub" style="margin:0">هيتشال خالص: من غير خصم، ومش هيتعد من إجازاتها، ومش مطلوب تعوّض ساعاته.</p><button class="btn teal" data-act="dropDeduct" data-id="${dl[0].sid}" data-confirm>شيل الخصم</button></div>`:"")+(fixR.length?`<div class="panel" style="border-color:var(--warn)"><h2>انصراف ${esc(staffName(fixR[0].staffId))} بدري في أكتوبر</h2><div class="list">${fixR.map(r=>`<div class="row" style="cursor:default"><span class="t">${esc(dayLabel(r.date))}</span><span class="end"><button class="btn sm teal" data-act="attTo10" data-id="${r.date}_${r.staffId}" data-confirm>خليها مشيت 10:00</button></span><span class="m">حضور ${esc(r.in||"—")} · انصراف ${esc(r.out)}</span><span></span></div>`).join("")}</div></div>`:"");
+  const fixHtml=(dl.length?`<div class="panel" style="border-color:var(--warn)"><h2>خصم ${esc(staffName(dl[0].sid))} يوم 12/10</h2><p class="sub" style="margin:0">هيتشال خالص: من غير خصم، ومش هيتعد من إجازاتها، ومش مطلوب تعوّض ساعاته.</p><button class="btn teal" data-act="dropDeduct" data-id="${dl[0].sid}" data-confirm>شيل الخصم</button></div>`:"")+(fixR.length?`<div class="panel" style="border-color:var(--warn)"><h2>انصراف ${esc(staffName(fixR[0].staffId))} بدري في أكتوبر</h2><div class="list">${fixR.map(r=>`<div class="row" style="cursor:default"><span class="t">${esc(dayLabel(r.date))}</span><span class="end"><button class="btn sm teal" data-act="attTo10" data-id="${r.date}_${r.staffId}" data-confirm>خليها مشيت 10:00</button></span><span class="m">حضور ${esc(tShow(r.in)||"—")} · انصراف ${esc(tShow(r.out))}</span><span></span></div>`).join("")}</div></div>`:"");
   const mo1=today().slice(0,7)+"-01",noon=r=>mins(r.in)!=null&&mins(r.in)<12*60; // nobody comes before noon: a sign-in before 12 is a typo
   const open=Object.values(S.att).filter(r=>S.staff[r.staffId]&&r.in&&(r.date||"")<=today()&&(r.date||"")>=addDays(today(),-45)
     &&((r.date||"")>=mo1||(r.outBad&&S.staff[r.staffId].role==="secretary")) // older months are closed: only Reham's sign-outs stamped on another day still show
     &&(noon(r)||(r.date||"")<today()&&(!r.out||r.outBad||mins(r.out)<=mins(r.in)))).sort((a,b)=>b.date.localeCompare(a.date));
-  const openHtml=open.length?`<div class="panel" style="border-color:var(--bad)"><h2>أيام محتاجة تتصلّح (${open.length})</h2><p class="sub" style="margin:0">مسجلوش انصراف، أو الانصراف اتسجل في يوم تاني أو قبل الحضور، أو الحضور قبل 12 الضهر. دوس على اليوم وصلّح الساعة. الشهور اللي فاتت مش بتظهر هنا.${open.some(r=>fullDayOf(r.staffId))?" (حبيبة لو جت لحد 3 بيتحسبلها اليوم كامل لحد ما يتصلّح.)":""}</p><div class="list">${open.map(r=>`<button class="row" data-act="attGo" data-id="${r.date}"><span class="t">${esc(staffName(r.staffId))} · ${esc(dayShort(r.date))}</span><span class="end"><span class="chip c-bad">${noon(r)?`حضور ${esc(r.in)} قبل 12 الضهر`:r.outBad?`انصراف ${esc(outTxt(r))}`:r.out?`انصراف ${esc(r.out)} قبل الحضور`:"مسجلش انصراف"}</span></span><span class="m">حضور ${esc(r.in)}</span><span></span></button>`).join("")}</div></div>`:"";
+  const openHtml=open.length?`<div class="panel" style="border-color:var(--bad)"><h2>أيام محتاجة تتصلّح (${open.length})</h2><p class="sub" style="margin:0">مسجلوش انصراف، أو الانصراف اتسجل في يوم تاني أو قبل الحضور، أو الحضور قبل 12 الضهر. دوس على اليوم وصلّح الساعة. الشهور اللي فاتت مش بتظهر هنا.${open.some(r=>fullDayOf(r.staffId))?" (حبيبة لو جت لحد 3 بيتحسبلها اليوم كامل لحد ما يتصلّح.)":""}</p><div class="list">${open.map(r=>`<button class="row" data-act="attGo" data-id="${r.date}"><span class="t">${esc(staffName(r.staffId))} · ${esc(dayShort(r.date))}</span><span class="end"><span class="chip c-bad">${noon(r)?`حضور ${esc(tShow(r.in))} قبل 12 الضهر`:r.outBad?`انصراف ${esc(outTxt(r))}`:r.out?`انصراف ${esc(tShow(r.out))} قبل الحضور`:"مسجلش انصراف"}</span></span><span class="m">حضور ${esc(tShow(r.in))}</span><span></span></button>`).join("")}</div></div>`:"";
   return `${tempNote}${fixHtml}${openHtml}<div class="bar">${dayNav("attDay","attPick",d)}<span class="sub grow">${esc(dayLabel(d))}</span></div>
   ${st.length?`<div class="list">${rows}</div>`:`<div class="empty"><b>مفيش فريق متسجل</b>ضيف الدكاترة والسكرتارية من الإعدادات.</div>`}
   ${shiftPanel()}
@@ -958,6 +975,8 @@ function vAtt(){
 const WD=[[6,"السبت"],[0,"الحد"],[1,"الاتنين"],[2,"التلات"],[3,"الأربع"],[4,"الخميس"],[5,"الجمعة"]];
 function shiftOf(sid,dow,date){const c=cfg(),sh=c.shifts[sid];if(sh&&Object.keys(sh).length)return sh[dow]||null;const s=S.staff[sid];const w=s?workDaysOf(s):null;if(!w||!w.includes(dow))return null;
   const S0=startsFor(date),st=s.role==="secretary"?S0.sec:S0.doc;const [h,m]=st.split(":").map(Number);const e=h*60+m+c.hoursBase*60;return{from:st,to:`${String(Math.floor(e/60)%24).padStart(2,"0")}:${String(e%60).padStart(2,"0")}`,guess:true}}
+/* clock times are shown 1–12 with ص / م (work is noon to midnight, so almost always م) */
+function tShow(t){if(!t||typeof t!=="string")return t||"";const m=t.match(/^(\d{1,2}):(\d{2})/);if(!m)return t;const h=+m[1];return `${h%12||12}:${m[2]} ${h<12?"ص":"م"}`}
 function t12(t){if(!t)return "";const [h,m]=t.split(":").map(Number);return `${((h+11)%12)+1}${m?":"+String(m).padStart(2,"0"):""}${h<12?"ص":"م"}`}
 function shiftPanel(){if(S.role!=="owner")return "";const st=activeStaff();
   return `<div class="panel"><div class="sec-title"><h2>مواعيد الحضور</h2></div><p class="sub" style="margin:0">مواعيد كل واحد في الأسبوع. دوس على أي حد عشان تعدّل أيامه وساعاته.</p>
@@ -989,7 +1008,7 @@ function vMyAtt(){
   <p class="err" id="geoMsg" style="margin:0"></p>
   <p class="sub" style="margin:0">الوقت بيتسجل من ساعة السيرفر${S.geo?.lat&&S.geo.required!==false?"، ومكانك بيتأكد إنه جوه المركز":""}.${r?.in&&r?.out?" اليوم اتقفل، ولو فيه غلط قول لريهام تعدّله.":""}</p></div>
   <div class="stats"><div class="stat"><div class="k">أيام حضور ${esc(monthLabel(m))}</div><div class="v num">${days}</div></div><div class="stat"><div class="k">أوفر تايم الشهر ده</div><div class="v">${hm(ot)}</div></div></div>
-  ${recs.length?`<div class="list">${recs.map(x=>{const w=attMinutes(x);const o=w!=null&&w>base?w-base:0;return `<div class="row" style="cursor:default"><span class="t">${esc(dayLabel(x.date))}</span><span class="end">${attChip(x,w,o,base)}</span><span class="m">حضور ${esc(x.in||"—")}${countedNote(x)} · انصراف ${esc(outTxt(x))}${w!=null?" · "+hm(w):""}</span><span></span></div>`}).join("")}</div>`:`<div class="empty"><b>مفيش أيام متسجلة الشهر ده</b>اضغط «سجّل حضوري» أول ما توصل.</div>`}`;
+  ${recs.length?`<div class="list">${recs.map(x=>{const w=attMinutes(x);const o=w!=null&&w>base?w-base:0;return `<div class="row" style="cursor:default"><span class="t">${esc(dayLabel(x.date))}</span><span class="end">${attChip(x,w,o,base)}</span><span class="m">حضور ${esc(tShow(x.in)||"—")}${countedNote(x)} · انصراف ${esc(outTxt(x))}${w!=null?" · "+hm(w):""}</span><span></span></div>`}).join("")}</div>`:`<div class="empty"><b>مفيش أيام متسجلة الشهر ده</b>اضغط «سجّل حضوري» أول ما توصل.</div>`}`;
 }
 /* ---------- doctors from outside (on a percentage, paid weekly / every two weeks) ---------- */
 function exts(all){return (S.ext?.list||[]).filter(x=>all||x.active!==false)}
@@ -2087,7 +2106,7 @@ function vMine(){
   </div>
   ${es.length?`<div class="list">${es.map(e=>`<button class="row" data-act="myEntry" data-id="${e.id}">
     <span class="t">${esc(e.patientName)} ${e.review?.at>seen?`<span class="chip c-acc">جديد</span>`:""}</span><span class="end">${statusChip(e.status)}</span>
-    <span class="m">${esc(e.date)} ${esc(e.time||"")} · ${esc(e.typeName||"")} · ${e.completion==="half"?"نص حالة":"حالة كاملة"}</span><span></span>
+    <span class="m">${esc(e.date)} ${esc(tShow(e.time))} · ${esc(e.typeName||"")} · ${e.completion==="half"?"نص حالة":"حالة كاملة"}</span><span></span>
     ${e.review&&(e.review.note||e.review.changes?.length)?`<span class="m" style="grid-column:1/-1">${(e.review.changes||[]).map(esc).join(" · ")}${e.review.note?` — رد الاستقبال: ${esc(e.review.note)}`:""}</span>`:""}
   </button>`).join("")}</div><p class="sub">الجلسات اللي اتراجعت بتفضل ظاهرة هنا ${LOG_KEEP_DAYS} يوم.</p>`:`<div class="empty"><b>لسه مسجلتش جلسات</b>بعد كل حالة اضغط «سجّل جلسة» واكتب كومنت لو فيه حاجة. ريهام هتأكدها والنتيجة هتوصلك هنا.</div>`}`;
 }
@@ -2103,7 +2122,7 @@ function lockBlock(...dates){ // true = stop; the owner is asked once, everyone 
 function openSheet(title,body,mount){patWarned=false;lockOk=false;
   const root=document.getElementById("sheetRoot");
   root.innerHTML=`<div class="sheet-bg" data-act="bgClose"><div class="sheet" dir="rtl" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="sheet-h"><h2>${esc(title)}</h2><button class="btn ghost" data-act="close" aria-label="إغلاق">✕</button></div>${body}</div></div>`;
-  mount&&mount(root.querySelector(".sheet"));
+  enhanceTimes(root);mount&&mount(root.querySelector(".sheet"));enhanceTimes(root);
   const f=root.querySelector("input,select,textarea");if(f&&matchMedia("(min-width:700px)").matches)f.focus();
 }
 function closeSheet(){const r=document.getElementById("sheetRoot");if(r)r.innerHTML="";if(needRender){needRender=false;render()}}
@@ -2376,7 +2395,7 @@ function lateChipOf(a){if(!a.lateCancel)return a.cancelBy==="patient"&&a.cancelH
   return a.lateExempt?`<span class="chip c-acc">استثناء: ${esc(a.lateExempt.reason||"")}</span>`:`<span class="chip c-warn">لغي متأخر${a.cancelHrs?` · ${esc(hrsTxt(a.cancelHrs))}`:""}</span>`}
 function cancelledList(list,view){ // cancelled / no-show at the end, so the day's full schedule stays visible
   const off=list.filter(a=>["cancelled","noshow"].includes(a.status));if(!off.length)return "";
-  return `<h3 style="font-size:14px;margin:14px 0 6px">اتلغوا أو محضروش (${off.length})</h3><div class="list">${off.map(a=>`<div class="row stack" style="cursor:default;opacity:.85"><span class="t">${esc(a.time||"")} · ${esc(a.patientName)} <span class="chip ${a.status==="noshow"?"c-warn":"c-bad"}">${esc(cancelWho(a))}</span> ${view==="admin"?lateChipOf(a):""}</span>
+  return `<h3 style="font-size:14px;margin:14px 0 6px">اتلغوا أو محضروش (${off.length})</h3><div class="list">${off.map(a=>`<div class="row stack" style="cursor:default;opacity:.85"><span class="t">${esc(tShow(a.time))} · ${esc(a.patientName)} <span class="chip ${a.status==="noshow"?"c-warn":"c-bad"}">${esc(cancelWho(a))}</span> ${view==="admin"?lateChipOf(a):""}</span>
     <span class="end bar">${view==="admin"&&a.lateCancel?`<button class="btn sm" data-act="lateExempt" data-id="${a.id}">${a.lateExempt?"الاستثناء":"استثناء"}</button>`:""}${view==="admin"?`<button class="btn sm" data-act="editAppt" data-id="${a.id}">تعديل</button>`:""}</span><span class="m">${esc([kindOf(a),apptDocs(a).length>1||view==="admin"?apptDocs(a).map(staffName).join(" + "):""].filter(Boolean).join(" · "))}</span><span></span></div>`).join("")}</div>`}
 function apptRow(a,view,showDoc){
   const noNote=!(a.docNote||"").trim()&&!["cancelled","noshow"].includes(a.status)&&a.date<=today();
@@ -2384,7 +2403,7 @@ function apptRow(a,view,showDoc){
   const adminBtns=remindBtn(a)+`<button class="btn sm" data-act="editAppt" data-id="${a.id}">تعديل</button>`;
   const docs=apptDocs(a).map(staffName).join(" + ");
   const credit=a.confirmed&&a.credit?creditLabel(a.credit):a.status==="done"?`لحد التأكيد: ${creditLabel(provisionalCredit(a))}`:"";
-  return `<div class="row stack" style="cursor:default"><span class="t">${esc(a.time||"")} · ${esc(a.patientName)} ${apptChip(a)} ${waitChip(a)} <span class="chip c-teal">${esc(view==="doctor"?docLabel(kindOf(a)):kindOf(a))}</span> ${view==="doctor"?"":packMismatch(a)} ${view==="doctor"?"":renewChip(a)} ${trendChip(a)} ${a.confirmed?`<span class="chip c-ok">ريهام أكدت</span>`:""}</span>
+  return `<div class="row stack" style="cursor:default"><span class="t">${esc(tShow(a.time))} · ${esc(a.patientName)} ${apptChip(a)} ${waitChip(a)} <span class="chip c-teal">${esc(view==="doctor"?docLabel(kindOf(a)):kindOf(a))}</span> ${view==="doctor"?"":packMismatch(a)} ${view==="doctor"?"":renewChip(a)} ${trendChip(a)} ${a.confirmed?`<span class="chip c-ok">ريهام أكدت</span>`:""}</span>
   <span class="end bar">${view==="doctor"?doctorBtns:adminBtns}</span>
   <span class="m">${[showDoc?docs:"",a.typeName||"",a.note||"",credit].filter(Boolean).map(esc).join(" · ")}</span><span class="end m">${esc(apptTimes(a))}</span></div>`;
 }
@@ -2402,7 +2421,7 @@ function apptBoard(d){const docs=workerOpts().map(([k,n])=>({k,n:n.replace(" (م
   const col=x=>{const mine=A.filter(a=>apptDocs(a).includes(x.k));return `<div class="bcol${off(x.k)?" off":""}" style="height:${H}px">${outside(x.k)}
     ${Array.from({length:rows},(_,i)=>`<button class="bslot" data-act="boardBook" data-id="${x.k}" data-t="${String(Math.floor((st+i*BSLOT)/60)).padStart(2,"0")}:${String((st+i*BSLOT)%60).padStart(2,"0")}" style="top:${i*BPX}px" aria-label="احجز ${esc(x.n)} ${String(Math.floor((st+i*BSLOT)/60)).padStart(2,"0")}:${String((st+i*BSLOT)%60).padStart(2,"0")}"></button>`).join("")}
     ${mine.map(a=>{const t=mins(a.time);if(t==null)return "";const top=(t-st)/BSLOT*BPX,h=Math.max(BPX-4,(a.duration||60)/BSLOT*BPX-4);
-      return `<button class="bappt" data-act="editAppt" data-id="${a.id}" style="top:${top+2}px;height:${h}px;background:${stc[a.status]||stc.booked}"><b>${esc(a.patientName||"—")}</b><span>${esc(a.time)}${a.kind==="exam"?" · كشف":""}${apptDocs(a).length>1?" · مشترك":""}</span></button>`}).join("")}
+      return `<button class="bappt" data-act="editAppt" data-id="${a.id}" style="top:${top+2}px;height:${h}px;background:${stc[a.status]||stc.booked}"><b>${esc(a.patientName||"—")}</b><span>${esc(tShow(a.time))}${a.kind==="exam"?" · كشف":""}${apptDocs(a).length>1?" · مشترك":""}</span></button>`}).join("")}
     ${nowM!=null&&nowM>=st&&nowM<=en?`<div class="bnow" style="top:${(nowM-st)/BSLOT*BPX}px"></div>`:""}</div>`};
   return `<style>.bwrap{overflow-x:auto;border:1px solid var(--line);border-radius:12px;background:var(--card,#fff)}.bgrid{display:grid;grid-template-columns:52px repeat(${cols.length},minmax(118px,1fr));min-width:${52+cols.length*118}px}
    .bhead{position:sticky;top:0;z-index:3;background:var(--card,#fff);border-bottom:1px solid var(--line);padding:8px 4px;text-align:center;font-weight:700;font-size:14px}.bhead small{display:block;font-weight:400;color:var(--mute,#5b6784)}
@@ -2478,7 +2497,7 @@ async function saveAppt(id){
     if(dupe&&!apptDupWarned){apptDupWarned=true;return setErr(S.role==="owner"?`${pp0.name} عنده ${x2(dupe)} اليوم ده. لو عايزه فعلاً دوس حفظ تاني، وهيتسجل على طول.`
       :`${pp0.name} عنده ${x2(dupe)} اليوم ده. لو دوست حفظ تاني، الحجز هيتسجل بس مش هيظهر غير لما د. محي يوافق عليه.`)}
     if(!dupe&&same.length&&!apptDupWarned){apptDupWarned=true;return setErr(`${pp0.name} عنده حجز تاني اليوم ده الساعة ${same.map(x=>hour12(x.time)).join(" و")}، بنوع جلسة مختلف. لو صح دوس حفظ تاني.`)}}
-  if(clash&&!apptWarned){apptWarned=true;return setErr(`${staffName(doc)} عنده ميعاد مع ${clash.patientName} الساعة ${clash.time}. لو متأكد دوس حفظ تاني.`)}
+  if(clash&&!apptWarned){apptWarned=true;return setErr(`${staffName(doc)} عنده ميعاد مع ${clash.patientName} الساعة ${tShow(clash.time)}. لو متأكد دوس حفظ تاني.`)}
   const pat=await ensurePatient(pv,val("ap_phone"),val("ap_src"));const type=val("ap_type");
   const info=sessionInfo(pat.id,kind,id,date,time,type);
   const docsList=[...new Set([doc,doc2].filter(Boolean))];
@@ -2886,7 +2905,7 @@ function dueChip(a){
 function pastOpen(a){return (a.date||"")<today()&&!a.walkin&&!["cancelled","noshow"].includes(a.status)&&!S.visits[a.id]&&!a.confirmed&&shownAppt(a)}
 function pastOpenPanel(){const L=Object.values(S.appts).filter(pastOpen).sort((a,b)=>((a.date||"")+(a.time||"")).localeCompare((b.date||"")+(b.time||"")));if(!L.length)return "";
   return `<div class="panel" style="border-color:var(--bad)"><h2>حجوزات عدّى معادها ولسه مفتوحة (${L.length})</h2><p class="sub" style="margin:0">مش بتتحسب في أي رقم، لا الباكدج ولا رقم الجلسة الجاية، لحد ما تتقفل. «جه» تسجّلها وتختار على الباكدج ولا منفردة. «مجاش / لغى» تكتب لغى إمتى.</p>
-  <div class="list">${L.map(a=>`<div class="row stack" style="cursor:default"><span class="t">${esc(dayShort(a.date))} ${esc(a.time||"")} · ${esc(a.patientName)}</span><span class="end bar"><button class="btn sm teal" data-act="pastCame" data-id="${a.id}">جه</button><button class="btn sm danger" data-act="quickCancel" data-id="${a.id}">مجاش / لغى</button></span><span class="m">${esc([a.kind==="exam"?"كشف":(a.typeName||"جلسة"),apptDocs(a).map(staffName).join(" + ")].filter(Boolean).join(" · "))}</span><span></span></div>`).join("")}</div></div>`}
+  <div class="list">${L.map(a=>`<div class="row stack" style="cursor:default"><span class="t">${esc(dayShort(a.date))} ${esc(tShow(a.time))} · ${esc(a.patientName)}</span><span class="end bar"><button class="btn sm teal" data-act="pastCame" data-id="${a.id}">جه</button><button class="btn sm danger" data-act="quickCancel" data-id="${a.id}">مجاش / لغى</button></span><span class="m">${esc([a.kind==="exam"?"كشف":(a.typeName||"جلسة"),apptDocs(a).map(staffName).join(" + ")].filter(Boolean).join(" · "))}</span><span></span></div>`).join("")}</div></div>`}
 function needsRecord(a){return a.status==="done"&&(!S.visits[a.id]||!a.creditSet)&&shownAppt(a)} // finished, but Reham hasn't settled doctor + money yet
 function sameSlot(x,a){return x.patientId===a.patientId&&x.date===a.date&&(x.time===a.time||(!!a.typeId&&x.typeId===a.typeId))}
 function dupOf(a){ // an earlier booking for the same patient, same day, same time or same session type → this one is a duplicate
@@ -2937,13 +2956,13 @@ function lockNote(d){return isLocked(d)?`<div class="note">🔒 شهر ${esc(mon
 function sessionRow(a){
   const v=S.visits[a.id];const docs=v?visitDocs(v):apptDocs(a).map(staffName).join(" + ");
   const dup=false; // pending duplicates are hidden and handled in the owner's panel
-  if(isLocked(a.date)&&S.role!=="owner")return `<div class="row stack" style="cursor:default"><span class="t">${esc(a.time||"")} · ${esc(a.patientName)} ${apptChip(a)} ${payChip(a)}</span><span class="end"></span><span class="m">${esc([kindOf(a),docs].filter(Boolean).join(" · "))}</span><span class="end m">${esc(apptTimes(a))}</span></div>`;
+  if(isLocked(a.date)&&S.role!=="owner")return `<div class="row stack" style="cursor:default"><span class="t">${esc(tShow(a.time))} · ${esc(a.patientName)} ${apptChip(a)} ${payChip(a)}</span><span class="end"></span><span class="m">${esc([kindOf(a),docs].filter(Boolean).join(" · "))}</span><span class="end m">${esc(apptTimes(a))}</span></div>`;
   const quick=(dup?`<button class="btn sm danger" data-act="delDupAppt" data-id="${a.id}" data-confirm>امسح المكرر</button>`:"")+(a.status==="booked"&&!dup?`<button class="btn sm" data-act="quickArrive" data-id="${a.id}">وصل</button>`:"")
     +(["booked","arrived"].includes(a.status)&&a.date===today()?`<button class="btn sm teal" data-act="deskStart" data-id="${a.id}">دخل</button>`:"")
     +(a.status==="started"&&a.date===today()?`<button class="btn sm" data-act="deskEnd" data-id="${a.id}">خرج</button>`:"")
     +(["booked","arrived"].includes(a.status)?`<button class="btn sm danger" data-act="quickCancel" data-id="${a.id}">لغى</button>`:"")
     +`<button class="btn sm ${needsRecord(a)?"teal":""}" data-act="openSession" data-id="${a.id}">${needsRecord(a)?"أكّد":"فتح"}</button>`;
-  return `<div class="row stack" style="cursor:default"><span class="t">${esc(a.time||"")} · ${esc(a.patientName)} ${dup?`<span class="chip c-bad">حجز مكرر</span>`:""} ${apptChip(a)} ${waitChip(a)} ${lateChip(a)} ${payChip(a)}</span>
+  return `<div class="row stack" style="cursor:default"><span class="t">${esc(tShow(a.time))} · ${esc(a.patientName)} ${dup?`<span class="chip c-bad">حجز مكرر</span>`:""} ${apptChip(a)} ${waitChip(a)} ${lateChip(a)} ${payChip(a)}</span>
   <span class="end bar">${quick}</span>
   <span class="m">${packMismatch(a)} ${[kindOf(a),docs,a.status==="cancelled"&&a.cancelReason?a.cancelReason:""].filter(Boolean).map(esc).join(" · ")}${a.status==="done"&&!(a.docNote||"").trim()&&!v?` <span class="chip c-warn">الدكتور مكتبش كومنت</span>`:""}</span><span class="end m">${esc(apptTimes(a))}</span>
   ${renewChip(a)||trendChip(a)?`<span class="m" style="grid-column:1/-1">${renewChip(a)} ${trendChip(a)}</span>`:""}</div>`;
@@ -2951,7 +2970,7 @@ function sessionRow(a){
 let PENDBACK=false;
 function sheetPending(){const L=Object.values(S.appts).filter(needsRecord).sort((a,b)=>(a.date+(a.time||"")).localeCompare(b.date+(b.time||"")));
   if(!L.length){PENDBACK=false;closeSheet();toast("كله اتأكد ✓");return}
-  openSheet(`مستنية تأكيدك (${L.length})`,`<div class="list">${L.map(a=>`<button class="row" data-act="pendOpen" data-id="${a.id}"><span class="t">${esc(a.patientName)}</span><span class="end"><span class="btn sm teal">أكّد</span></span><span class="m">${esc(dayLabel(a.date))}${a.date===today()?" · النهارده":""} · ${esc(a.time||"")} · ${esc(apptDocs(a).map(staffName).join(" + ")||"مفيش دكتور")}<br>${esc(kindOf(a))}</span><span></span></button>`).join("")}</div>
+  openSheet(`مستنية تأكيدك (${L.length})`,`<div class="list">${L.map(a=>`<button class="row" data-act="pendOpen" data-id="${a.id}"><span class="t">${esc(a.patientName)}</span><span class="end"><span class="btn sm teal">أكّد</span></span><span class="m">${esc(dayLabel(a.date))}${a.date===today()?" · النهارده":""} · ${esc(tShow(a.time))} · ${esc(apptDocs(a).map(staffName).join(" + ")||"مفيش دكتور")}<br>${esc(kindOf(a))}</span><span></span></button>`).join("")}</div>
   <p class="sub" style="margin:0">بعد ما تأكد كل واحدة بترجع للستة دي لوحدها.</p>`)}
 function vSessions(){
   const d=S.ui.date;ensureMonth(d.slice(0,7));
@@ -2972,7 +2991,7 @@ function vSessions(){
     <button class="stat tap" data-act="statList" data-k="paid"><div class="k">اتحصّل للمركز (كاش · InstaPay) ›</div><div class="v money">${money(cash+insta)}</div><div class="sub">${money(cash)} · ${money(insta)}</div></button>
     <button class="stat tap" data-act="statList" data-k="owe"><div class="k">لسه على اللي جم (حسابهم كله) ›</div><div class="v money" style="color:${remain?"var(--bad)":"inherit"}">${money(remain)}</div></button>
   </div>
-  ${appts.length||loose.length?`<div class="list">${appts.map(sessionRow).join("")}${loose.map(v=>`<button class="row" data-act="editVisit" data-id="${v.id}"><span class="t">${esc(v.time||"")} · ${esc(v.patientName)} ${v.completion==="half"&&!v.doctor2Id?`<span class="chip c-warn">نص</span>`:""}</span><span class="end">${v.packId?`<span class="chip c-teal">من الباكدج</span>`:v.pendRenew?`<span class="chip c-warn">مستنية التجديد</span>`:(v.net||0)-(v.paid||0)>0?`<span class="chip c-bad">عليه ${money((v.net||0)-(v.paid||0))}</span>`:`<span class="chip c-ok">مدفوعة</span>`}</span><span class="m">${esc(visitDocs(v))} · ${esc(v.typeName||"")}</span><span></span></button>`).join("")}</div>`
+  ${appts.length||loose.length?`<div class="list">${appts.map(sessionRow).join("")}${loose.map(v=>`<button class="row" data-act="editVisit" data-id="${v.id}"><span class="t">${esc(tShow(v.time))} · ${esc(v.patientName)} ${v.completion==="half"&&!v.doctor2Id?`<span class="chip c-warn">نص</span>`:""}</span><span class="end">${v.packId?`<span class="chip c-teal">من الباكدج</span>`:v.pendRenew?`<span class="chip c-warn">مستنية التجديد</span>`:(v.net||0)-(v.paid||0)>0?`<span class="chip c-bad">عليه ${money((v.net||0)-(v.paid||0))}</span>`:`<span class="chip c-ok">مدفوعة</span>`}</span><span class="m">${esc(visitDocs(v))} · ${esc(v.typeName||"")}</span><span></span></button>`).join("")}</div>`
   :`<div class="empty"><b>مفيش جلسات اليوم ده</b>المواعيد اللي اتحجزت لليوم ده بتظهر هنا لوحدها، والحالة اللي جت من غير ميعاد ضيفها من «+ جلسة من غير ميعاد».</div>`}
   ${ps.length?`<div class="panel"><h2>دفعات وخصومات اليوم ده</h2><div class="list">${ps.map(p=>`<button class="row" data-act="editPay" data-id="${p.id}"><span class="t">${esc(p.patientName)} ${p.kind==="discount"?`<span class="chip c-acc">خصم</span>`:""}</span><span class="end money">${money(p.amount)}</span><span class="m">${p.kind==="discount"?esc(p.reason||""):(METHODS[p.method]||"")}${p.kind!=="discount"&&p.note?" · "+esc(p.note):p.kind!=="discount"&&p.packId?" · على "+esc(packTitle((S.patients[p.patientId]?.packs||[]).find(k=>k.id===p.packId)||{name:"باكدج"})):""}</span><span></span></button>`).join("")}</div></div>`:""}`;
 }
@@ -2984,7 +3003,7 @@ function sheetSession(id){
   const docOpts=sel=>workerOpts().map(([k,n])=>`<option value="${k}" ${sel===k?"selected":""}>${esc(n)}</option>`).join("");
   const price=S.prices[v?.typeId||a.typeId];
   openSheet(`${a.patientName}`,`
-  <div class="note">${esc(kindOf(a))} · ميعاده ${esc(a.date)} ${esc(a.time||"")} ${lateChip(a)}${a.docNote?`<br>كومنت الدكتور: ${esc(a.docNote)}`:""}${a.media?.length?`<div class="photos" style="margin-top:8px">${mediaImgs(a.media)}</div>`:""}</div>
+  <div class="note">${esc(kindOf(a))} · ميعاده ${esc(a.date)} ${esc(tShow(a.time))} ${lateChip(a)}${a.docNote?`<br>كومنت الدكتور: ${esc(a.docNote)}`:""}${a.media?.length?`<div class="photos" style="margin-top:8px">${mediaImgs(a.media)}</div>`:""}</div>
   <label class="f">الحالة<select id="s_status">${SESS_STATUS.map(([k,l])=>`<option value="${k}" ${a.status===k?"selected":""}>${l}</option>`).join("")}</select></label>
   <label class="f" id="s_cancelbox" hidden>سبب الإلغاء<select id="s_creason">${["المريض لغى","المركز لغى","اتأجل لميعاد تاني"].map(r=>`<option ${a.cancelReason===r?"selected":""}>${r}</option>`).join("")}</select></label>${cancelWhenHtml("sc",a)}
   <div id="s_body" style="display:grid;gap:12px">
@@ -3060,7 +3079,7 @@ function wireCancelWhen(pfx,a,getReason){const box=document.getElementById(pfx+"
     if(f&&!f._err)nt.innerHTML=f.lateCancel?`<b style="color:var(--bad)">لغي متأخر</b>${r==="المريض لغى"?` (${esc(hrsTxt(f.cancelHrs))})`:" (مجاش من غير ما يقول)"}. بيتسجل بس، ومش بيتخصم من الباكدج ولا بيتحاسب لحد ما د. محي يفعّل ده.`:`<b>لغي بدري</b> (${esc(hrsTxt(f.cancelHrs))}): مش بيتحسب.`};
   [pfx+"_wd",pfx+"_wt"].forEach(i=>document.getElementById(i).addEventListener("input",upd));return upd}
 function sheetQuickCancel(id){const a=S.appts[id];if(!a)return;
-  openSheet(`إلغاء ${a.patientName}`,`<p class="sub" style="margin:0">${esc(dayShort(a.date))} ${esc(a.time||"")} · ${esc(kindOf(a))}</p>
+  openSheet(`إلغاء ${a.patientName}`,`<p class="sub" style="margin:0">${esc(dayShort(a.date))} ${esc(tShow(a.time))} · ${esc(kindOf(a))}</p>
   <div style="display:grid;gap:8px">${CANCEL_REASONS.map(r=>`<label class="btn" style="justify-content:flex-start"><input type="radio" name="qc_r" value="${r}" style="width:auto"> ${r}</label>`).join("")}</div>
   ${cancelWhenHtml("qc",a)}<div class="err" id="formErr"></div><button class="btn danger" data-act="doCancel" data-id="${id}">سجّل</button>`,
   ()=>{const upd=wireCancelWhen("qc",a,()=>radio("qc_r"));document.querySelectorAll('input[name="qc_r"]').forEach(x=>x.addEventListener("change",upd));upd()})}
@@ -3071,7 +3090,7 @@ async function doCancel(id){const a=S.appts[id],old=S.visits[id];if(!a)return;if
   await b.commit();audit("session",noshow?"سجّل إنه محضرش":"لغى جلسة",{target:a.patientName,date:a.date,info:[reason,cf.cancelBy==="patient"?(cf.lateCancel?"لغي متأخر":"لغي بدري")+(cf.cancelHrs?` (${hrsTxt(cf.cancelHrs)})`:""):"",old?`واتمسح تسجيلها (مدفوع ${money(old.paid||0)})`:""].filter(Boolean).join(" · "),del:!!old&&!!old.paid});
   if(old){delete S.live.visits[id];forget("visits",id)}closeSheet();toast(noshow?"اتسجل إنه محضرش":"اتلغى")}
 function sheetLateExempt(id){const a=S.appts[id];if(!a)return;const x=a.lateExempt;
-  openSheet(`استثناء · ${a.patientName}`,`<p class="sub" style="margin:0">لغي متأخر يوم ${esc(dayShort(a.date))} ${esc(a.time||"")}${a.cancelHrs?` (${esc(hrsTxt(a.cancelHrs))})`:""}. الاستثناء معناه إنه عمره ما يتحسب، حتى بعد ما حساب اللغي المتأخر يتفعّل.</p>
+  openSheet(`استثناء · ${a.patientName}`,`<p class="sub" style="margin:0">لغي متأخر يوم ${esc(dayShort(a.date))} ${esc(tShow(a.time))}${a.cancelHrs?` (${esc(hrsTxt(a.cancelHrs))})`:""}. الاستثناء معناه إنه عمره ما يتحسب، حتى بعد ما حساب اللغي المتأخر يتفعّل.</p>
   <label class="f">سبب الاستثناء (لازم)<input id="lx_reason" value="${esc(x?.reason||"")}" placeholder="مثلاً ظرف طارئ، أو المركز اتأخر عليه"></label><div class="err" id="formErr"></div>
   <div class="bar"><button class="btn primary grow" data-act="saveLateExempt" data-id="${id}">${x?"حفظ":"اعمله استثناء"}</button>${x?`<button class="btn danger" data-act="saveLateExempt" data-id="${id}" data-k="del" data-confirm>شيل الاستثناء</button>`:""}</div>`)}
 async function saveLateExempt(id,del){const a=S.appts[id];if(!a)return;const r=val("lx_reason").trim();if(!del&&!r)return setErr("اكتب سبب الاستثناء");
@@ -3106,7 +3125,7 @@ function sheetReview(id,done){
   const pat=e.patientId&&S.patients[e.patientId]?pLabel(S.patients[e.patientId]):(findPatient(e.patientName)?pLabel(findPatient(e.patientName)):e.patientName);
   const price=S.prices[e.typeId];
   openSheet(done?"جلسة اتراجعت":"مراجعة جلسة",`
-  <div class="note"><b>${esc(staffName(e.doctorSid))}</b> سجّل: ${esc(e.patientName)} · ${esc(e.typeName)} · ${e.completion==="half"?"نص حالة":"حالة كاملة"} · ${esc(e.date)} ${esc(e.time||"")}${e.note?`<br>الكومنت: ${esc(e.note)}`:""}${e.media?.length?`<div class="photos" style="margin-top:8px">${mediaImgs(e.media)}</div>`:""}</div>
+  <div class="note"><b>${esc(staffName(e.doctorSid))}</b> سجّل: ${esc(e.patientName)} · ${esc(e.typeName)} · ${e.completion==="half"?"نص حالة":"حالة كاملة"} · ${esc(e.date)} ${esc(tShow(e.time))}${e.note?`<br>الكومنت: ${esc(e.note)}`:""}${e.media?.length?`<div class="photos" style="margin-top:8px">${mediaImgs(e.media)}</div>`:""}</div>
   ${done?`<div class="note">${statusChip(e.status)} ${(e.review?.changes||[]).map(esc).join(" · ")}${e.review?.note?`<br>ردك: ${esc(e.review.note)}`:""}</div>${e.status!=="rejected"?`<button class="btn" data-act="editVisit" data-id="${id}">فتح الجلسة والفلوس</button>`:""}`:`
   <label class="f">الحالة${patientPicker("r_pat",pat)}</label>${newPatientFields("r")}
   <div class="grid2"><label class="f">التاريخ<input type="date" id="r_date" value="${e.date}"></label><label class="f">الساعة<input type="time" id="r_time" value="${e.time||""}"></label></div>
@@ -3454,7 +3473,7 @@ function packsHtml(pid){
   const packs=S.patients[pid]?.packs||[];if(!packs.length)return "";
   const head=packs.length>1?`<div class="note">خد ${packs.length} باكدج لحد دلوقتي · خلص <b>${doneCount(S.patients[pid])} جلسة</b> من الأول. كل باكدج بيبدأ عدّه من 1.</div>`:"";
   return `${head}<div class="list">${packs.map((k,i)=>{const left=k.sessions-(k.used||0);const o=packOwed(k);return `<div class="row stack" style="cursor:default"><span class="t">${packs.length>1?`<span class="chip c-mute">رقم ${i+1}</span> `:""}${esc(packTitle(k))} ${k.typeId?`<span class="chip c-acc">${esc(typeName(k.typeId)||k.typeName||"")}</span>`:""} ${k.ext&&extById(k.ext)?`<span class="chip c-warn">مع ${esc(staffName(k.ext))}</span>`:""} ${left>0?`<span class="chip c-teal">فاضل ${left} من ${k.sessions}</span>`:`<span class="chip c-mute">خلص</span>`} ${packMoneyChip(k)}</span>
-    <span class="end bar">${o>0?`<button class="btn sm teal" data-act="payPack" data-id="${pid}" data-k="${k.id}">+ دفعة</button>`:""}<button class="btn sm" data-act="editPackUse" data-id="${pid}" data-k="${k.id}">قبل السيستم</button>${left>0&&!k.refund?`<button class="btn sm" data-act="refundPack" data-id="${pid}" data-k="${k.id}">استرجاع</button>`:""}<button class="btn sm danger" data-act="cancelPack" data-id="${pid}" data-k="${k.id}">إلغاء الباكدج</button></span>
+    <span class="end bar">${o>0?`<button class="btn sm teal" data-act="payPack" data-id="${pid}" data-k="${k.id}">+ دفعة</button>`:""}<button class="btn sm" data-act="editPackUse" data-id="${pid}" data-k="${k.id}">تعديل الباكدج</button>${left>0&&!k.refund?`<button class="btn sm" data-act="refundPack" data-id="${pid}" data-k="${k.id}">استرجاع</button>`:""}<button class="btn sm danger" data-act="cancelPack" data-id="${pid}" data-k="${k.id}">إلغاء الباكدج</button></span>
     <span class="m">${[k.date||"",`السعر ${k.discount?`${money(k.listPrice)} ← `:""}${money(k.price)}`,k.paid!=null?`دفع ${money(k.paid)}`:"",k.refund?`اتقفل باسترجاع: كان ${k.refund.origSessions} جلسة بـ ${money(k.refund.origPrice)}، اتحاسب ${k.refund.cost?money(k.refund.cost):0}${k.refund.back>0?` ورجعله ${money(k.refund.back)}`:""}`:"",k.old?`من قبل السيستم (كان عمل ${k.preUsed||0}${k.prePaid?`، ودفع ${money(k.prePaid)} قبل الشهر اللي اتسجل فيه`:""})`:"",k.discount?`خصم ${money(k.discount)}: ${[k.reason,...(k.discHist||[]).map(h=>h.reason)].filter(Boolean).join("، ")}`:""].filter(Boolean).map(esc).join(" · ")}</span><span></span></div>`}).join("")}</div>`;
 }
 function pendHtml(pid){const L=pendingVisits(pid);if(!L.length)return "";
@@ -3482,19 +3501,28 @@ function ratesHtml(pid){
 function packRec(k){return Math.max(0,(k.used||0)-(k.preUsed||0))} // sessions recorded on it in the system
 function sheetPackUse(pid,kid){
   const p=S.patients[pid],k=(p?.packs||[]).find(x=>x.id===kid);if(!k)return;const rec=packRec(k);
-  openSheet(`${packTitle(k)} · ${p.name}`,`<p class="sub" style="margin:0">عدد اللي خلص من الباكدج بيتحسب لوحده: الجلسات المتسجلة عليه هنا + الجلسات اللي عملها قبل السيستم. اللي بيتكتب بالإيد هو «قبل السيستم» بس. والكشف عمره ما بيتحسب جلسة.</p>
-  <div class="grid2"><label class="f">جلسات قبل السيستم<input id="pu_pre" inputmode="numeric" value="${k.preUsed||0}"></label><label class="f">عدد جلسات الباكدج<input id="pu_n" inputmode="numeric" value="${k.sessions}"></label></div>
+  openSheet(`تعديل ${packTitle(k)} · ${p.name}`,`<p class="sub" style="margin:0">اللي خلص من الباكدج بيتحسب لوحده: الجلسات المتسجلة عليه هنا + «قبل السيستم». اللي بيتعدّل بالإيد: قبل السيستم، وعدد جلسات الباكدج كله، وسعره. والكشف عمره ما بيتحسب جلسة.</p>
+  <div class="grid2"><label class="f">جلسات قبل السيستم<input id="pu_pre" inputmode="numeric" value="${k.preUsed||0}"></label><label class="f">عدد جلسات الباكدج كله<input id="pu_n" inputmode="numeric" value="${k.sessions}"></label>
+  <label class="f">سعر الباكدج (بعد الخصم)<input id="pu_price" inputmode="decimal" value="${Math.round(k.price||0)}"></label><span class="f" style="align-self:end"><button type="button" class="btn sm" id="pu_stop">وقف الباكدج على اللي خده</button></span></div>
   ${exts(true).length&&S.role==="owner"?`<label class="f">الباكدج ده مع<select id="pu_ext"><option value="">المركز (دكاترتنا)</option>${exts(true).map(x=>`<option value="${x.id}" ${k.ext===x.id?"selected":""}>${esc(x.name)} · فلوسه في خزنتها</option>`).join("")}</select></label>`:""}
   <div class="note" id="pu_sum"></div><div class="err" id="formErr"></div><button class="btn primary" data-act="savePackUse" data-id="${pid}" data-k="${kid}">حفظ</button>`,
-  ()=>{const u=document.getElementById("pu_pre"),n=document.getElementById("pu_n"),sm=document.getElementById("pu_sum");
-    const f=()=>{const a=Math.round(num(u.value)),b=Math.round(num(n.value)),t=rec+a;sm.innerHTML=b?`متسجل عليه هنا <b>${rec}</b> + قبل السيستم <b>${a}</b> = خلص <b>${t} من ${b}</b>. ${t>=b?"الباكدج كده خلص.":`الجلسة الجاية <b>جلسة ${t+1} من ${b}</b>.`}`:""};[u,n].forEach(x=>x.addEventListener("input",f));f()});
+  ()=>{const u=document.getElementById("pu_pre"),n=document.getElementById("pu_n"),pr=document.getElementById("pu_price"),sm=document.getElementById("pu_sum"),per=(k.price||0)/(k.sessions||1);
+    const f=()=>{const a=Math.round(num(u.value)),b=Math.round(num(n.value)),t=rec+a,np=Math.round(num(pr.value)),d=np-(k.paid||0);
+      sm.innerHTML=b?`متسجل عليه هنا <b>${rec}</b> + قبل السيستم <b>${a}</b> = خلص <b>${t} من ${b}</b>. ${t>=b?"الباكدج كده خلص.":`الجلسة الجاية <b>جلسة ${t+1} من ${b}</b>.`}
+        <br>السعر <b>${money(np)}</b>${np!==Math.round(k.price||0)?` (كان ${money(k.price||0)})`:""} · دفع <b>${money(k.paid||0)}</b> · ${d>0?`<b style="color:var(--bad)">عليه ${money(d)}</b>`:d<0?`<b style="color:var(--ok,#1f7a4d)">ليه ${money(-d)}</b>: رجّعهوله من «استرجاع»، أو يفضلوا في حسابه`:"<b>خالص</b>"}`:""};
+    document.getElementById("pu_stop").addEventListener("click",()=>{const t=rec+Math.round(num(u.value));n.value=t;pr.value=Math.round(per*t);f()});
+    [u,n,pr].forEach(x=>x.addEventListener("input",f));f()});
 }
 async function savePackUse(pid,kid){
   const p=S.patients[pid];const k0=p.packs.find(k=>k.id===kid);if(!k0)return;const rec=packRec(k0);
   const pre=Math.round(num(val("pu_pre"))),n=Math.round(num(val("pu_n")));
   if(n<1)return setErr("اكتب عدد جلسات الباكدج");if(pre<0)return setErr("جلسات قبل السيستم مينفعش تبقى بالسالب");if(rec+pre>n)return setErr(`متسجل عليه ${rec} + قبل السيستم ${pre} أكتر من ${n}`);
-  const ex=document.getElementById("pu_ext")?val("pu_ext"):k0?.ext||"";
-  await S.db.doc("patients/"+pid).update({packs:p.packs.map(k=>k.id===kid?{...k,used:rec+pre,preUsed:pre,sessions:n,ext:ex}:k)});
+  const ex=document.getElementById("pu_ext")?val("pu_ext"):k0?.ext||"";const op=Math.round(k0.price||0),np=document.getElementById("pu_price")?Math.round(num(val("pu_price"))):op;
+  if(np<0)return setErr("السعر مينفعش يبقى بالسالب");if(np!==op&&lockBlock(today()))return;
+  const u={packs:p.packs.map(k=>k.id===kid?{...k,used:rec+pre,preUsed:pre,sessions:n,ext:ex,...(np!==op?{price:np,priceHist:[...(k.priceHist||[]),{from:op,to:np,sessions:[k.sessions,n],at:Date.now(),by:S.mySid}]}:{})}:k)};
+  if(np!==op)u.charged=inc(np-op); // his account follows the package's new price
+  await S.db.doc("patients/"+pid).update(u);
+  if(np!==op||n!==k0.sessions)audit("money","عدّل الباكدج (العدد/السعر)",{target:p.name,info:packTitle(k0),before:`${k0.sessions} جلسة بـ ${money(op)}`,after:`${n} جلسة بـ ${money(np)} · دفع ${money(k0.paid||0)}`});
   if((k0?.ext||"")!==ex)audit("money","غيّر الباكدج مع مين",{target:p.name,info:packTitle(k0||{name:""}),before:k0?.ext?staffName(k0.ext):"المركز",after:ex?staffName(ex):"المركز"});
   audit("money","عدّل جلسات قبل السيستم",{target:p.name,info:packTitle(k0||{name:""}),before:`قبل السيستم ${k0.preUsed||0} · خلص ${k0.used||0} من ${k0.sessions}`,after:`قبل السيستم ${pre} · خلص ${rec+pre} من ${n}`});toast("اتعدّل");reopenPatient(pid);
 }
