@@ -10,7 +10,7 @@ const CFG=window.STRIDE_FIREBASE_CONFIG||{};
 const DOMAIN="users.stride-clinic.app";
 const USER_RE=/^[a-z0-9._\-]{3,30}$/;
 const LOG_KEEP_DAYS=60;
-const APP_VERSION="1 ديسمبر · 146";
+const APP_VERSION="1 ديسمبر · 147";
 /* ---------- state ---------- */
 const S={db:null,auth:null,uid:null,profile:null,role:null,mySid:null,settingUp:false,setupDone:null,
   staff:{},types:[],prices:{},pdir:{},patients:{},log:{},config:null,users:{},usernames:{},myUsername:"",
@@ -1428,6 +1428,10 @@ async function extPayAll(sid){ // settles every period still open plus the off-s
   const man=(S.ext?.manual||[]);const manDue=man.filter(e=>e.sid===sid&&!e.settled).reduce((t,e)=>t+manualCalc(e).share,0);tot+=manDue;if(tot<=0)return;
   await S.db.doc("cfg/ext").set({pays,manual:man.map(e=>e.sid===sid&&!e.settled?{...e,settled:true,paidDate:today()}:e)},{merge:true});
   audit("money","صرف لدكتور من بره",{target:x.name,info:`${money(tot)}${manDue?` (منهم ${money(manDue)} جلسات بره السيستم)`:""}`});toast(`اتسجل إن ${x.name} خدت ${money(tot)}`)}
+/* a session she already took her share of by hand (e.g. at the last closing) but the system shows open: record it as paid, no new money */
+async function extMarkPaid(sid,vid){const x=extById(sid),v=S.visits[vid];if(!x||!v)return;const r=extRows(sid,d=>d===v.date).find(y=>y.v.id===vid);if(!r)return;const q=extPeriod(x,v.date);
+  await S.db.doc("cfg/ext").set({pays:[...(S.ext?.pays||[]),{id:randId(),sid,from:q.from,to:q.to,amount:r.share,sessions:1,vids:[vid],date:today(),by:S.mySid,at:Date.now(),note:"اتحاسبت قبل كده"}]},{merge:true});
+  audit("money","سجّل إن جلسة دكتور من بره اتحاسبت قبل كده",{target:x.name,date:v.date,info:`${v.patientName} · حقها ${money(r.share)}`});toast("اتشالت من خزنتها");if(S.ui.lastStat)setTimeout(()=>monthStat(...S.ui.lastStat),300)}
 async function extPay(sid,from){ // settles one period: her sessions on the system + the off-system lines that belong to it
   const x=extById(sid);const q=extPeriod(x,from);const rows=extRows(sid,d=>d>=q.from&&d<=q.to).filter(r=>!rowPaid(x,r)); // only the sessions she wasn't paid for yet
   const left=rows.reduce((s,r)=>s+r.share,0);
@@ -1905,7 +1909,7 @@ function monthStat(k,m){
       ${rows.map(({x,V})=>`<div class="panel" style="gap:8px"><div class="sec-title"><h3 style="margin:0">${esc(x.name)}</h3><b class="money" style="color:var(--warn)">${money(V.bal)}</b></div>
         <div class="list">${V.packs.map(({p,k})=>{const per=(k.price||0)/(k.sessions||1),left=k.sessions-(k.used||0);return `<div class="row" style="cursor:default"><span class="t">${esc(p.name)} · ${esc(packTitle(k))}</span><span class="end money">${money(k.paid||0)}</span><span class="m">فاضل ${left} من ${k.sessions} جلسة${left>0?` · قيمتهم ${money(Math.round(per*left))}`:""}${k.refund?" · اتقفل باسترجاع":""}</span><span class="end sub">دفع</span></div>`}).join("")}</div>
         ${(()=>{const sg=Object.values(S.visits).filter(v=>!v.packId&&visitVault(v)===x.id&&!rowPaid(x,{v})),mn=extManual(x.id).filter(e=>!e.settled);
-          return sg.length||mn.length?`<div class="list">${sg.map(v=>`<div class="row" style="cursor:default"><span class="t">${esc(v.patientName)} · ${esc(v.typeName||"")} <span class="chip c-ok">جوه السيستم</span></span><span class="end money">${money(v.paid||0)}</span><span class="m">${esc(dmy(v.date))} · جلسة منفردة لسه متحاسبتش</span><span class="end sub">دفع</span></div>`).join("")}${mn.map(e=>{const c=manualCalc(e);return `<div class="row" style="cursor:default"><span class="t">${esc(e.patient)} · ${esc(manualTypeName(e))} <span class="chip c-warn">بره السيستم</span></span><span class="end money">${money(c.value)}</span><span class="m">${e.count} × ${money(e.price)} · لسه متحاسبتش</span><span></span></div>`}).join("")}</div>`:""})()}
+          return sg.length||mn.length?`<div class="list">${sg.map(v=>`<div class="row" style="cursor:default"><span class="t">${esc(v.patientName)} · ${esc(v.typeName||"")} <span class="chip c-ok">جوه السيستم</span></span><span class="end money">${money(v.paid||0)}</span><span class="m">${esc(dmy(v.date))} · جلسة منفردة لسه متحاسبتش${S.role==="owner"?` <button class="btn sm" data-act="extMarkPaid" data-id="${x.id}" data-k="${v.id}" data-confirm>اتحاسبت عليها خلاص</button>`:""}</span><span class="end sub">دفع</span></div>`).join("")}${mn.map(e=>{const c=manualCalc(e);return `<div class="row" style="cursor:default"><span class="t">${esc(e.patient)} · ${esc(manualTypeName(e))} <span class="chip c-warn">بره السيستم</span></span><span class="end money">${money(c.value)}</span><span class="m">${e.count} × ${money(e.price)} · لسه متحاسبتش</span><span></span></div>`}).join("")}</div>`:""})()}
         <p class="sub" style="margin:0">الرقم ده = اللي اتدفع (${money(V.inn+V.man)}) − اللي اتحاسب عليه خلاص (${money(V.out)})</p></div>`).join("")}
       ${tot("الإجمالي على جنب",rows.reduce((t,r)=>t+r.V.bal,0))}`)}
   if(k==="ext"){const rows=exts(true).map(x=>{const a=extRows(x.id,d=>d.startsWith(m)),me=extManual(x.id,m).filter(e=>e.settled);const sh=a.reduce((s,r)=>s+r.share,0)+me.reduce((s,e)=>s+manualCalc(e).share,0);
@@ -3935,7 +3939,7 @@ document.addEventListener("change",e=>{
   if(id==="auWho"||id==="auKind"){S.ui[id]=e.target.value;e.target.blur();render()}
   if(e.target.dataset.act==="srcScope"){S.ui.srcAll=e.target.value==="all";e.target.blur();render()}
 });
-const OWNER_ACTS=new Set(["editShift","saveShift","shiftCopy","sessCount","expAna","dailyRev","dailyRevPdf","dailyRevWa","dayRep","dayRepWa","dayWa","dayCopy","openDay","waCompare","askReview","reviewLinkSave","rentEdit","rentSave","rentOk","setGeo","toggleGeo","saveCfg","backup","setupAlerts","toggleAlerts","testAlert","setBackfill","stopBackfill","delStaff","lockMonth","unlockMonth","mStat","tagPack","reviewCounts","rvFix","rvPack","lymphFix","mennaFix","mennaMove","mennaAdd","mennaClose","hadeerSave","extMerge","preComm","pcRead","pcSave","attTo10","dropDeduct","newInst","saveInst","payInst","unpayInst","delInst","extUnpayPeriod","octReset","addBonus","saveBonus","delBonus","monthReport","setAdjust","clearAdjust","addFixed","delFixed","pubPay","bkLater","restoreMerge","restoreExact","drawerOpen","okDup","delDupAppt","doImport","hideImport","moveOwner","absence","saveLeave","warnings","saveWarning","delWarning","newExt","editExt","saveExt","extUnpay","addRate","rmRate","extManual","saveExtManual","delExtManual","settleExtManual","extPaste","saveExtPaste"]);
+const OWNER_ACTS=new Set(["extMarkPaid","editShift","saveShift","shiftCopy","sessCount","expAna","dailyRev","dailyRevPdf","dailyRevWa","dayRep","dayRepWa","dayWa","dayCopy","openDay","waCompare","askReview","reviewLinkSave","rentEdit","rentSave","rentOk","setGeo","toggleGeo","saveCfg","backup","setupAlerts","toggleAlerts","testAlert","setBackfill","stopBackfill","delStaff","lockMonth","unlockMonth","mStat","tagPack","reviewCounts","rvFix","rvPack","lymphFix","mennaFix","mennaMove","mennaAdd","mennaClose","hadeerSave","extMerge","preComm","pcRead","pcSave","attTo10","dropDeduct","newInst","saveInst","payInst","unpayInst","delInst","extUnpayPeriod","octReset","addBonus","saveBonus","delBonus","monthReport","setAdjust","clearAdjust","addFixed","delFixed","pubPay","bkLater","restoreMerge","restoreExact","drawerOpen","okDup","delDupAppt","doImport","hideImport","moveOwner","absence","saveLeave","warnings","saveWarning","delWarning","newExt","editExt","saveExt","extUnpay","addRate","rmRate","extManual","saveExtManual","delExtManual","settleExtManual","extPaste","saveExtPaste"]);
 const ATT_ACTS=new Set(["editAtt","saveAtt","delAtt"]);
 const ADMIN_ACTS=new Set(["pendToPack","savePendToPack","rvOk","rvPreOk","rvPreOkAll","rvPre","rmPkDisc","rvPaper","rvCnt","pastCame","lateExempt","saveLateExempt","rvExam","payerMove","impPaper","impSave","lost","lostRemind","lostBook","lostOff","debts","debtSort","debtRemind","acctLink","acctFix","pendList","pendOpen","quickArrive","quickCancel","doCancel","openSession","saveSession","newWalkin","saveWalkin","newAppt","editAppt","saveAppt","apptConfirm","saveApptConfirm","apptArrive","apptFinish","apptNoShow","apptCancel","sellPack","saveSellPack","cancelPack","doCancelPack","refundPack","saveRefund","discount","saveDiscount","quickAdd","saveQuick","pasteList","savePaste","newPackType","editPackType","savePackType","delPackType","newVisit","editVisit","saveVisit","delVisit","newPay","payFor","payPack","statList","newPayerType","editPayerType","savePayerType","payerPay","savePayerPay","payerBill","payerPreview","payerIssue","payerOldBill","remind","newRate","editRate","saveRate","delRate","editPackUse","savePackUse","newInvoice","newReport","openReport","rpSave","rpDel","extPeriod","extPay","extPayAll","editPay","savePay","delPay","review","reviewDone","approve","reject","newPatient","openPatient","savePatient","delPatient","newExp","editExp","saveExp","delExp","newStaff","editStaff","saveStaff","makeLogin","saveLogin","newType","editType","saveType","delType"]);
 document.addEventListener("click",async e=>{
@@ -4077,6 +4081,7 @@ document.addEventListener("click",async e=>{
     case "rvPre":guard(t,()=>rvPre(id,t.dataset.k,t.dataset.n));break;
     case "rvOk":guard(t,()=>rvOk(id,t.dataset.k,t.dataset.n));break;
     case "pendToPack":sheetPendToPack(id);break;
+    case "extMarkPaid":guard(t,()=>extMarkPaid(id,t.dataset.k));break;
     case "savePendToPack":guard(t,()=>savePendToPack(id));break;
     case "rvPreOk":guard(t,()=>rvPreOk((RV?.preChk||[]).filter(r=>r.p.id===id&&r.k.id===t.dataset.k)));break;
     case "rvPreOkAll":guard(t,()=>rvPreOk(RV?.preChk||[]));break;
@@ -4128,7 +4133,7 @@ document.addEventListener("click",async e=>{
     case "unlockMonth":guard(t,()=>unlockMonth(t.dataset.m));break;
     case "okDup":guard(t,()=>okDup(id));break;
     case "statList":statSheet(t.dataset.k);break;
-    case "mStat":monthStat(t.dataset.k,t.dataset.m);break;
+    case "mStat":S.ui.lastStat=[t.dataset.k,t.dataset.m];monthStat(t.dataset.k,t.dataset.m);break;
     case "delDupAppt":guard(t,()=>delDupAppt(id));break;
     case "debts":sheetDebts();break;
     case "lost":sheetLost();break;
