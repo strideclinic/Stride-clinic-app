@@ -10,7 +10,7 @@ const CFG=window.STRIDE_FIREBASE_CONFIG||{};
 const DOMAIN="users.stride-clinic.app";
 const USER_RE=/^[a-z0-9._\-]{3,30}$/;
 const LOG_KEEP_DAYS=60;
-const APP_VERSION="2 ديسمبر · 150";
+const APP_VERSION="2 ديسمبر · 151";
 /* ---------- state ---------- */
 const S={db:null,auth:null,uid:null,profile:null,role:null,mySid:null,settingUp:false,setupDone:null,
   staff:{},types:[],prices:{},pdir:{},patients:{},log:{},config:null,users:{},usernames:{},myUsername:"",
@@ -2180,6 +2180,10 @@ async function ensurePatient(v,phone,src){
 /* ---------- money, discounts, packages ---------- */
 /* علاج طبيعي / تيكار / شوك ويف: a single session is priced by how many body parts (1–3); only the owner and Reham set it */
 const DEF_PARTS={1:500,2:750,3:1000};
+/* the price of one session of a type that isn't priced by body parts: what's set in the session types, otherwise the clinic's known prices
+   (lymphedema session 800, lymphedema exam 600) */
+function singleDefault(tid,exam){if(!tid)return exam?(num(S.cfg?.examPrice)||500):null;const set=num(S.single?.[tid]);if(set)return set;const n=typeName(tid)||"";
+  if(/ليمف/.test(n))return exam||/كشف/.test(n)?600:800;return exam?(num(S.cfg?.examPrice)||500):null}
 function partsType(tid){return !!tid&&/علاج\s*طبيعي|تي?كار|tecar|شوك|shock/i.test(typeName(tid)||"")}
 function isPhysio(tid){return /علاج\s*طبيعي/.test(typeName(tid)||"")}
 function partsPrice(tid,n){const c=S.parts?.[tid];return num(c?.[n])||(isPhysio(tid)?DEF_PARTS[n]:null)||null} // TECAR / shockwave: no price until the owner sets one → typed by hand
@@ -2225,7 +2229,7 @@ function packPatient(pid,tid){const p=S.patients[pid];if(!p||(tid&&p.rates?.[tid
 function lastPackDay(pid,tid){const p=S.patients[pid];const ks=(p?.packs||[]).filter(k=>!tid||!k.typeId||k.typeId===tid);if(!ks.length)return "";const ids=new Set(ks.map(k=>k.id));
   const vd=Object.values(S.visits).filter(v=>v.patientId===pid&&ids.has(v.packId)).map(v=>v.date||"").sort().pop()||"";return vd||ks.map(k=>k.date||"").sort().pop()||""}
 function afterPack(pid,tid,upTo,excludeId){const d0=lastPackDay(pid,tid);return Object.values(S.visits).filter(v=>v.id!==excludeId&&v.patientId===pid&&!v.packId&&!v.payerId&&!isExamVisit(v)&&(!tid||!v.typeId||v.typeId===tid)&&(v.date||"")>d0&&(!upTo||(v.date||"")<=upTo)).sort((a,b)=>(a.date||"").localeCompare(b.date||""))}
-function pendPrice(pid,tid){const p=S.patients[pid];if(!tid)return null;return p?.rates?.[tid]??(partsType(tid)?partsPrice(tid,lastParts(pid,tid)):null)}
+function pendPrice(pid,tid){const p=S.patients[pid];if(!tid)return null;return p?.rates?.[tid]??(partsType(tid)?partsPrice(tid,lastParts(pid,tid)):singleDefault(tid))}
 function pendingVisits(pid){return Object.values(S.visits).filter(v=>v.patientId===pid&&v.pendRenew&&!v.packId).sort((a,b)=>(a.date||"").localeCompare(b.date||""))}
 function activePacks(pid,keepId){return (S.patients[pid]?.packs||[]).filter(k=>(k.used||0)<k.sessions||k.id===keepId)}
 function packsFor(pid,typeId,keepId){return activePacks(pid,keepId).filter(k=>!typeId||!k.typeId||k.typeId===typeId||k.id===keepId)} // a package only serves its own session type
@@ -2255,11 +2259,11 @@ function wirePack(prefix,cur,typeSel){ // pick the session type first; the patie
     if(!list.length&&P){box.innerHTML=`<div class="note">الجلسة دي على حساب <b>${esc(P.name)}</b> بـ ${money(P.price)}، والفلوس بتتاخد من الجهة بالفاتورة.</div><input type="hidden" id="${prefix}_payer" value="${P.id}">`;moneyEl.hidden=true;return}
     /* a single session always comes with its price: his own price per session, or by body parts (500 one part, 750 two, 1000 three), an exam 500.
        Less is a discount written next to it, never an empty price */
-    const rate=pat&&tid?S.patients[pat.id]?.rates?.[tid]:null,pt=isAdmin()&&partsType(tid)&&!cur?.exam,examP=cur?.exam?(num(S.cfg?.examPrice)||500):null;
+    const rate=pat&&tid?S.patients[pat.id]?.rates?.[tid]:null,pt=isAdmin()&&partsType(tid)&&!cur?.exam,examP=cur?.exam?singleDefault(tid,true):null,typeP=!pt&&!cur?.exam?singleDefault(tid):null;
     const singleHtml=()=>!pat||!tid?"":`<div id="${prefix}_singlebox">${pt?`<div class="seg" id="${prefix}_partsseg"><span class="sub">عدد الأعضاء:</span>${[1,2,3].map(n=>`<label><input type="radio" name="${prefix}_parts" value="${n}" ${n===(+box.dataset.parts||lastParts(pat.id,tid)||1)?"checked":""}> ${partsTxt(n)}${rate==null&&partsPrice(tid,n)?` · ${money(partsPrice(tid,n))}`:""}</label>`).join("")}</div>${rate==null&&!partsPrice(tid,1)?`<p class="sub" style="margin:0">سعر ${esc(typeName(tid))} بعدد الأعضاء لسه متحددش، اكتب السعر تحت بإيدك.</p>`:""}`:""}
-      ${rate!=null?`<div class="note">${esc(typeName(tid))} بالجلسة للمريض ده: سعر الجلسة <b>${money(rate)}</b>. اكتب دفع كام، والباقي بيتحسب عليه.</div>`:examP?`<div class="note">الكشف بـ <b>${money(examP)}</b>. لو فيه خصم اكتبه في خانة الخصم.</div>`:pt?"":`<div class="note">مفيش سعر محدد لـ ${esc(typeName(tid))}، فاكتب سعر الجلسة تحت.</div>`}</div>`;
+      ${rate!=null?`<div class="note">${esc(typeName(tid))} بالجلسة للمريض ده: سعر الجلسة <b>${money(rate)}</b>. اكتب دفع كام، والباقي بيتحسب عليه.</div>`:examP?`<div class="note">الكشف بـ <b>${money(examP)}</b>. لو فيه خصم اكتبه في خانة الخصم.</div>`:typeP?`<div class="note">${esc(typeName(tid))} بـ <b>${money(typeP)}</b>. لو فيه خصم اكتبه في خانة الخصم.</div>`:pt?"":`<div class="note">مفيش سعر محدد لـ ${esc(typeName(tid))}، فاكتب سعر الجلسة تحت. وتقدر تحدده مرة واحدة من الإعدادات ← أنواع الجلسات.</div>`}</div>`;
     const wireSingle=()=>{if(!pat||!tid)return;const pr=document.getElementById(prefix+"_price");const put=(v,force)=>{if(pr&&v&&(force||!pr.value||pr.dataset.auto==="1")){pr.value=v;pr.dataset.auto="1";pr.dispatchEvent(new Event("input"))}};
-      if(rate!=null)put(rate);else if(examP)put(examP);
+      if(rate!=null)put(rate);else if(examP)put(examP);else if(typeP)put(typeP);
       else if(pt){const setP=force=>{const n=+radio(prefix+"_parts")||1;box.dataset.parts=n;put(partsPrice(tid,n),force)};box.querySelectorAll(`input[name="${prefix}_parts"]`).forEach(r=>r.addEventListener("change",()=>setP(true)));setP(false)}
       const rd=rDisc(pat.id,tid),di=document.getElementById(prefix+"_disc");
       if(rd&&!cur?.exam&&di&&(!di.value||di.dataset.auto==="1")){di.value=rd.amt;di.dataset.auto="1";const fx=document.querySelector(`input[name="${prefix}_dfix"][value="fix"]`);if(fx)fx.checked=true;const dm=document.getElementById(prefix+"_dmode");if(dm)dm.value="amount";const dr=document.getElementById(prefix+"_dreason");if(dr&&!dr.value)dr.value=rd.reason||"خصم ثابت";di.dispatchEvent(new Event("input"))}};
@@ -2895,7 +2899,7 @@ function expectDue(a){
   if(packsFor(pid,tid)[0])return {amt:0,pack:true};
   if(packPatient(pid,tid))return {amt:0,pend:true};
   let price=tid?p.rates?.[tid]:null,parts=null;
-  if(price==null&&tid){if(partsType(tid)){parts=lastParts(pid,tid);price=partsPrice(tid,parts)}else price=S.single?.[tid]??null}
+  if(price==null&&tid){if(partsType(tid)){parts=lastParts(pid,tid);price=partsPrice(tid,parts)}else price=singleDefault(tid)}
   if(price==null)return null;const d=Math.min(price,num(rDisc(pid,tid)?.amt));
   return {amt:Math.max(0,Math.round(price-d)),price:Math.round(price),disc:d,parts};
 }
