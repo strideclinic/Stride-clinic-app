@@ -10,7 +10,7 @@ const CFG=window.STRIDE_FIREBASE_CONFIG||{};
 const DOMAIN="users.stride-clinic.app";
 const USER_RE=/^[a-z0-9._\-]{3,30}$/;
 const LOG_KEEP_DAYS=60;
-const APP_VERSION="2 ديسمبر · 149";
+const APP_VERSION="2 ديسمبر · 150";
 /* ---------- state ---------- */
 const S={db:null,auth:null,uid:null,profile:null,role:null,mySid:null,settingUp:false,setupDone:null,
   staff:{},types:[],prices:{},pdir:{},patients:{},log:{},config:null,users:{},usernames:{},myUsername:"",
@@ -2409,15 +2409,15 @@ function lateChipOf(a){if(!a.lateCancel)return a.cancelBy==="patient"&&a.cancelH
   return a.lateExempt?`<span class="chip c-acc">استثناء: ${esc(a.lateExempt.reason||"")}</span>`:`<span class="chip c-warn">لغي متأخر${a.cancelHrs?` · ${esc(hrsTxt(a.cancelHrs))}`:""}</span>`}
 function cancelledList(list,view){ // cancelled / no-show at the end, so the day's full schedule stays visible
   const off=list.filter(a=>["cancelled","noshow"].includes(a.status));if(!off.length)return "";
-  return `<h3 style="font-size:14px;margin:14px 0 6px">اتلغوا أو محضروش (${off.length})</h3><div class="list">${off.map(a=>`<div class="row stack" style="cursor:default;opacity:.85"><span class="t">${esc(tShow(a.time))} · ${esc(a.patientName)} <span class="chip ${a.status==="noshow"?"c-warn":"c-bad"}">${esc(cancelWho(a))}</span> ${view==="admin"?lateChipOf(a):""}</span>
+  return `<h3 style="font-size:14px;margin:14px 0 6px">اتلغوا أو محضروش (${off.length})</h3><div class="list">${off.map(a=>`<div class="row stack" style="cursor:default;opacity:.85"><span class="t">${esc(tShow(a.time))} · ${view==="admin"?patLink(a):esc(a.patientName)} <span class="chip ${a.status==="noshow"?"c-warn":"c-bad"}">${esc(cancelWho(a))}</span> ${view==="admin"?lateChipOf(a):""}</span>
     <span class="end bar">${view==="admin"&&a.lateCancel?`<button class="btn sm" data-act="lateExempt" data-id="${a.id}">${a.lateExempt?"الاستثناء":"استثناء"}</button>`:""}${view==="admin"?`<button class="btn sm" data-act="editAppt" data-id="${a.id}">تعديل</button>`:""}</span><span class="m">${esc([kindOf(a),apptDocs(a).length>1||view==="admin"?apptDocs(a).map(staffName).join(" + "):""].filter(Boolean).join(" · "))}</span><span></span></div>`).join("")}</div>`}
 function apptRow(a,view,showDoc){
   const noNote=!(a.docNote||"").trim()&&!["cancelled","noshow"].includes(a.status)&&a.date<=today();
   const doctorBtns=(a.patientId?`<button class="btn sm" data-act="plan" data-id="${a.patientId}" data-name="${esc(a.patientName||"")}">البرنامج</button><button class="btn sm" data-act="patFile" data-id="${a.patientId}" data-name="${esc(a.patientName||"")}">الملف</button>${trendChip(a)}`:"")+(!a.confirmed&&a.status==="started"?`<button class="btn sm teal" data-act="apptEnd" data-id="${a.id}">خلصت</button>`:!a.confirmed&&["booked","arrived"].includes(a.status)&&a.date===today()?`<button class="btn sm primary" data-act="apptStart" data-id="${a.id}">بدأت</button>`:noNote&&(a.confirmed||a.status==="done"||a.date<today())?`<button class="btn sm teal" data-act="apptEnd" data-id="${a.id}">اكتب الكومنت والقياس</button>`:"");
-  const adminBtns=remindBtn(a)+`<button class="btn sm" data-act="editAppt" data-id="${a.id}">تعديل</button>`;
+  const adminBtns=remindBtn(a)+`<button class="btn sm" data-act="editAppt" data-id="${a.id}">تعديل</button>`+(a.patientId&&S.patients[a.patientId]?`<button class="btn sm" data-act="openPatient" data-id="${a.patientId}">الملف</button>`:"");
   const docs=apptDocs(a).map(staffName).join(" + ");
   const credit=a.confirmed&&a.credit?creditLabel(a.credit):a.status==="done"?`لحد التأكيد: ${creditLabel(provisionalCredit(a))}`:"";
-  return `<div class="row stack" style="cursor:default"><span class="t">${esc(tShow(a.time))} · ${esc(a.patientName)} ${apptChip(a)} ${waitChip(a)} <span class="chip c-teal">${esc(view==="doctor"?docLabel(kindOf(a)):kindOf(a))}</span> ${view==="doctor"?"":packMismatch(a)} ${view==="doctor"?"":renewChip(a)} ${trendChip(a)} ${a.confirmed?`<span class="chip c-ok">ريهام أكدت</span>`:""}</span>
+  return `<div class="row stack" style="cursor:default"><span class="t">${esc(tShow(a.time))} · ${view==="doctor"?esc(a.patientName):patLink(a)} ${apptChip(a)} ${waitChip(a)} <span class="chip c-teal">${esc(view==="doctor"?docLabel(kindOf(a)):kindOf(a))}</span> ${view==="doctor"?"":packMismatch(a)} ${view==="doctor"?"":renewChip(a)} ${trendChip(a)} ${a.confirmed?`<span class="chip c-ok">ريهام أكدت</span>`:""}</span>
   <span class="end bar">${view==="doctor"?doctorBtns:adminBtns}</span>
   <span class="m">${[showDoc?docs:"",a.typeName||"",a.note||"",credit].filter(Boolean).map(esc).join(" · ")}</span><span class="end m">${esc(apptTimes(a))}</span></div>`;
 }
@@ -2478,7 +2478,7 @@ function sheetAppt(id,pid,pre){
   const cur=a.patientId&&S.patients[a.patientId]?pLabel(S.patients[a.patientId]):(a.patientName||"");
   const docOpts=sel=>workerOpts().map(([k,n])=>`<option value="${k}" ${sel===k?"selected":""}>${esc(n)}</option>`).join("");
   const ds=apptDocs(a);
-  openSheet(id?"تعديل الحجز":"حجز جديد",`
+  openSheet(id?"تعديل الحجز":"حجز جديد",`${id&&a.patientId&&S.patients[a.patientId]&&isAdmin()?`<button class="btn sm" data-act="openPatient" data-id="${a.patientId}" style="justify-self:start">📂 افتح ملف ${esc(a.patientName||"")}</button>`:""}
   <label class="f">المريض${patientPicker("ap_pat",cur)}</label>${newPatientFields("ap")}
   <div class="seg"><label><input type="radio" name="ap_kind" value="exam" ${a.kind==="exam"?"checked":""}> كشف</label><label><input type="radio" name="ap_kind" value="session" ${a.kind!=="exam"?"checked":""}> جلسة</label></div>
   ${id?"":`<p class="sub" id="ap_firstnote" hidden style="margin:0">أول زيارة ليه، فاتعلّمت «كشف». لو دي جلسة أولى من غير كشف اختار «جلسة».</p>`}
@@ -2967,6 +2967,8 @@ function statSheet(k){
   openSheet(`${title} · ${dayLabel(d)}`,body);
 }
 function lockNote(d){return isLocked(d)?`<div class="note">🔒 شهر ${esc(monthLabel(d.slice(0,7)))} مقفول${S.role==="owner"?"، وانت بس اللي تقدر تعدّل فيه":"، ومينفعش يتعدّل فيه"}.</div>`:""}
+/* the patient's name opens his file (sessions he came to, cancelled, his packages and money) without searching for him */
+function patLink(a){return a.patientId&&S.patients[a.patientId]&&isAdmin()?`<button class="patlink" data-act="openPatient" data-id="${a.patientId}" title="افتح ملفه" style="all:unset;cursor:pointer;font-weight:700;text-decoration:underline dotted;text-underline-offset:4px">${esc(a.patientName)} 📂</button>`:esc(a.patientName)}
 function sessionRow(a){
   const v=S.visits[a.id];const docs=v?visitDocs(v):apptDocs(a).map(staffName).join(" + ");
   const dup=false; // pending duplicates are hidden and handled in the owner's panel
@@ -2975,8 +2977,9 @@ function sessionRow(a){
     +(["booked","arrived"].includes(a.status)&&a.date===today()?`<button class="btn sm teal" data-act="deskStart" data-id="${a.id}">دخل</button>`:"")
     +(a.status==="started"&&a.date===today()?`<button class="btn sm" data-act="deskEnd" data-id="${a.id}">خرج</button>`:"")
     +(["booked","arrived"].includes(a.status)?`<button class="btn sm danger" data-act="quickCancel" data-id="${a.id}">لغى</button>`:"")
-    +`<button class="btn sm ${needsRecord(a)?"teal":""}" data-act="openSession" data-id="${a.id}">${needsRecord(a)?"أكّد":"فتح"}</button>`;
-  return `<div class="row stack" style="cursor:default"><span class="t">${esc(tShow(a.time))} · ${esc(a.patientName)} ${dup?`<span class="chip c-bad">حجز مكرر</span>`:""} ${apptChip(a)} ${waitChip(a)} ${lateChip(a)} ${payChip(a)}</span>
+    +`<button class="btn sm ${needsRecord(a)?"teal":""}" data-act="openSession" data-id="${a.id}">${needsRecord(a)?"أكّد":"فتح"}</button>`
+    +(a.patientId&&S.patients[a.patientId]?`<button class="btn sm" data-act="openPatient" data-id="${a.patientId}">الملف</button>`:"");
+  return `<div class="row stack" style="cursor:default"><span class="t">${esc(tShow(a.time))} · ${patLink(a)} ${dup?`<span class="chip c-bad">حجز مكرر</span>`:""} ${apptChip(a)} ${waitChip(a)} ${lateChip(a)} ${payChip(a)}</span>
   <span class="end bar">${quick}</span>
   <span class="m">${packMismatch(a)} ${[kindOf(a),docs,a.status==="cancelled"&&a.cancelReason?a.cancelReason:""].filter(Boolean).map(esc).join(" · ")}${a.status==="done"&&!(a.docNote||"").trim()&&!v?` <span class="chip c-warn">الدكتور مكتبش كومنت</span>`:""}</span><span class="end m">${esc(apptTimes(a))}</span>
   ${renewChip(a)||trendChip(a)?`<span class="m" style="grid-column:1/-1">${renewChip(a)} ${trendChip(a)}</span>`:""}</div>`;
