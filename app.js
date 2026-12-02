@@ -10,7 +10,7 @@ const CFG=window.STRIDE_FIREBASE_CONFIG||{};
 const DOMAIN="users.stride-clinic.app";
 const USER_RE=/^[a-z0-9._\-]{3,30}$/;
 const LOG_KEEP_DAYS=60;
-const APP_VERSION="2 ديسمبر · 148";
+const APP_VERSION="2 ديسمبر · 149";
 /* ---------- state ---------- */
 const S={db:null,auth:null,uid:null,profile:null,role:null,mySid:null,settingUp:false,setupDone:null,
   staff:{},types:[],prices:{},pdir:{},patients:{},log:{},config:null,users:{},usernames:{},myUsername:"",
@@ -2221,6 +2221,11 @@ function readMoney(prefix){
 function moneyError(m){return m._err||(m.discount&&!m.discountReason?"اكتب سبب الخصم":"")}
 /* he had a package of this type (and no fixed per-session price): when it runs out, his sessions wait for the renewal instead of turning single by themselves */
 function packPatient(pid,tid){const p=S.patients[pid];if(!p||(tid&&p.rates?.[tid]!=null))return false;return (p.packs||[]).some(k=>!k.refund&&(!tid||!k.typeId||k.typeId===tid))}
+/* sessions he had since his last package of this type ran out (waiting for the renewal, or already single): the next package starts counting from them */
+function lastPackDay(pid,tid){const p=S.patients[pid];const ks=(p?.packs||[]).filter(k=>!tid||!k.typeId||k.typeId===tid);if(!ks.length)return "";const ids=new Set(ks.map(k=>k.id));
+  const vd=Object.values(S.visits).filter(v=>v.patientId===pid&&ids.has(v.packId)).map(v=>v.date||"").sort().pop()||"";return vd||ks.map(k=>k.date||"").sort().pop()||""}
+function afterPack(pid,tid,upTo,excludeId){const d0=lastPackDay(pid,tid);return Object.values(S.visits).filter(v=>v.id!==excludeId&&v.patientId===pid&&!v.packId&&!v.payerId&&!isExamVisit(v)&&(!tid||!v.typeId||v.typeId===tid)&&(v.date||"")>d0&&(!upTo||(v.date||"")<=upTo)).sort((a,b)=>(a.date||"").localeCompare(b.date||""))}
+function pendPrice(pid,tid){const p=S.patients[pid];if(!tid)return null;return p?.rates?.[tid]??(partsType(tid)?partsPrice(tid,lastParts(pid,tid)):null)}
 function pendingVisits(pid){return Object.values(S.visits).filter(v=>v.patientId===pid&&v.pendRenew&&!v.packId).sort((a,b)=>(a.date||"").localeCompare(b.date||""))}
 function activePacks(pid,keepId){return (S.patients[pid]?.packs||[]).filter(k=>(k.used||0)<k.sessions||k.id===keepId)}
 function packsFor(pid,typeId,keepId){return activePacks(pid,keepId).filter(k=>!typeId||!k.typeId||k.typeId===typeId||k.id===keepId)} // a package only serves its own session type
@@ -2367,7 +2372,8 @@ function sessionInfo(pid,kind,excludeId,date,time,typeId){ // "جلسة 4 من 1
   const before=Object.values(S.appts).filter(x=>x.id!==excludeId&&x.patientId===pid&&x.kind!=="exam"&&!x.confirmed&&!S.visits[x.id]&&!["cancelled","noshow"].includes(x.status)&&shownAppt(x)&&(x.date||"")>=today()&&(((x.date||"")+(x.time||""))<(date+time)||(((x.date||"")+(x.time||""))===(date+time)&&String(x.id)<String(excludeId||"")))&&(!pack||x.packId===pack.id)).length; /* two sessions at the same hour (e.g. two people on one package) get 11 and 12, not 11 twice */
   if(pack){const n=(pack.used||0)+before+1;return{label:`جلسة ${Math.min(n,pack.sessions)} من ${pack.sessions} · ${packTitle(pack)}`,packId:pack.id,left:Math.max(0,pack.sessions-n)}}
   const rate=typeId?S.patients[pid]?.rates?.[typeId]:null;
-  if(packPatient(pid,typeId))return{label:`جلسة رقم ${(S.patients[pid]?.count||0)+before+1} · الباكدج خلص · مستنية التجديد`,packId:null,pend:true};
+  if(packPatient(pid,typeId)){const n=afterPack(pid,typeId,date,excludeId).length+before+1,pr=pendPrice(pid,typeId);
+    return{label:`جلسة ${n} بعد ما الباكدج خلص · مستنية التجديد${pr?` (يجدد أو ${money(pr)})`:""}`,packId:null,pend:true}}
   return{label:`جلسة رقم ${(S.patients[pid]?.count||0)+before+1}${typeId?` · ${typeName(typeId)} ${rate!=null?"بالجلسة":"منفردة"}`:""}`,packId:null};
 }
 function docLabel(l){return String(l||"جلسة").split(" · ")[0]} // "جلسة 4 من 10 · باكدج أ" → "جلسة 4 من 10"
@@ -2901,7 +2907,7 @@ function dueChip(a){
   if(v){if(!preRec(a))return patBalChip(a.patientId);cur=Math.max(0,Math.round((v.net||0)-(v.paid||0)))}
   else{x=expectDue(a);if(!x)return patBalChip(a.patientId);cur=x.amt}
   const old=v?bal-cur:bal,tot=old+cur;
-  if(x?.pend)return `<span class="chip c-warn">الباكدج خلص · مستني يجدد</span>${old>0?` <span class="chip c-bad">عليه ${money(old)} من قبل</span>`:old<0?` <span class="chip c-ok">ليه ${money(-old)}</span>`:""}`;
+  if(x?.pend){const pr=pendPrice(a.patientId,a.typeId);return `<span class="chip c-warn">الباكدج خلص · يجدد أو ${pr?money(pr):"منفردة"}</span>${old>0?` <span class="chip c-bad">عليه ${money(old)} من قبل</span>`:old<0?` <span class="chip c-ok">ليه ${money(-old)}</span>`:""}`}
   const disc=x?.disc?` (بعد خصم ${money(x.disc)})`:"";
   if(!cur)return old>0?`<span class="chip c-bad">عليه ${money(old)} من قبل</span>`:old<0?`<span class="chip c-ok">ليه ${money(-old)}</span>`:`<span class="chip c-ok">حسابه خالص</span>`;
   if(old>0)return `<span class="chip c-bad">المطلوب ${money(tot)}</span> <span class="chip c-mute">${money(old)} من قبل + ${money(cur)} الجلسة دي${disc}</span>`;
@@ -2999,7 +3005,7 @@ function vSessions(){
     <button class="stat tap" data-act="statList" data-k="paid"><div class="k">اتحصّل للمركز (كاش · InstaPay) ›</div><div class="v money">${money(cash+insta)}</div><div class="sub">${money(cash)} · ${money(insta)}</div></button>
     <button class="stat tap" data-act="statList" data-k="owe"><div class="k">لسه على اللي جم (حسابهم كله) ›</div><div class="v money" style="color:${remain?"var(--bad)":"inherit"}">${money(remain)}</div></button>
   </div>
-  ${appts.length||loose.length?`<div class="list">${appts.map(sessionRow).join("")}${loose.map(v=>`<button class="row" data-act="editVisit" data-id="${v.id}"><span class="t">${esc(tShow(v.time))} · ${esc(v.patientName)} ${v.completion==="half"&&!v.doctor2Id?`<span class="chip c-warn">نص</span>`:""}</span><span class="end">${v.packId?`<span class="chip c-teal">من الباكدج</span>`:v.pendRenew?`<span class="chip c-warn">مستنية التجديد</span>`:(v.net||0)-(v.paid||0)>0?`<span class="chip c-bad">عليه ${money((v.net||0)-(v.paid||0))}</span>`:`<span class="chip c-ok">مدفوعة</span>`}</span><span class="m">${esc(visitDocs(v))} · ${esc(v.typeName||"")}</span><span></span></button>`).join("")}</div>`
+  ${appts.length||loose.length?`<div class="list">${appts.map(sessionRow).join("")}${loose.map(v=>`<button class="row" data-act="editVisit" data-id="${v.id}"><span class="t">${esc(tShow(v.time))} · ${esc(v.patientName)} ${v.completion==="half"&&!v.doctor2Id?`<span class="chip c-warn">نص</span>`:""}</span><span class="end">${v.packId?`<span class="chip c-teal">من الباكدج</span>`:v.pendRenew?`<span class="chip c-warn">مستنية التجديد · أو ${money(pendPrice(v.patientId,v.typeId)||0)}</span>`:(v.net||0)-(v.paid||0)>0?`<span class="chip c-bad">عليه ${money((v.net||0)-(v.paid||0))}</span>`:`<span class="chip c-ok">مدفوعة</span>`}</span><span class="m">${esc(visitDocs(v))} · ${esc(v.typeName||"")}</span><span></span></button>`).join("")}</div>`
   :`<div class="empty"><b>مفيش جلسات اليوم ده</b>المواعيد اللي اتحجزت لليوم ده بتظهر هنا لوحدها، والحالة اللي جت من غير ميعاد ضيفها من «+ جلسة من غير ميعاد».</div>`}
   ${ps.length?`<div class="panel"><h2>دفعات وخصومات اليوم ده</h2><div class="list">${ps.map(p=>`<button class="row" data-act="editPay" data-id="${p.id}"><span class="t">${esc(p.patientName)} ${p.kind==="discount"?`<span class="chip c-acc">خصم</span>`:""}</span><span class="end money">${money(p.amount)}</span><span class="m">${p.kind==="discount"?esc(p.reason||""):(METHODS[p.method]||"")}${p.kind!=="discount"&&p.note?" · "+esc(p.note):p.kind!=="discount"&&p.packId?" · على "+esc(packTitle((S.patients[p.patientId]?.packs||[]).find(k=>k.id===p.packId)||{name:"باكدج"})):""}</span><span></span></button>`).join("")}</div></div>`:""}`;
 }
@@ -3301,9 +3307,10 @@ function sheetSellPack(pid){
     const pendA=()=>Object.values(S.appts).filter(x=>x.patientId===pid&&x.kind!=="exam"&&!x.confirmed&&!S.visits[x.id]&&!["cancelled","noshow"].includes(x.status)&&shownAppt(x)&&(x.date||"")<=today()&&(!tId()||!x.typeId||x.typeId===tId()));
     let pendN=0;const movedN=()=>document.querySelectorAll('input[name="k_mv"]:checked').length;
     const drawV=()=>{const box=E("k_vlink");pendN=0;
-      if(radio("k_mode")!=="old"){const pv=pendingVisits(pid).filter(v=>!tId()||!v.typeId||v.typeId===tId()); // sessions waiting for the renewal: they're the first sessions of this package
+      if(radio("k_mode")!=="old"){const pv=[...new Set([...pendingVisits(pid),...afterPack(pid,tId())])].filter(v=>!tId()||!v.typeId||v.typeId===tId()).sort((a,b)=>(a.date||"").localeCompare(b.date||"")); // sessions since his last package ran out (waiting, or already single): they're the first sessions of this package
         box.innerHTML=pv.length?`<div class="note" style="display:grid;gap:6px"><b>جلسات مستنية التجديد (${pv.length})</b><span class="sub">اتعملت بعد ما الباكدج اللي قبله خلص. اختار لكل جلسة: تتحسب على الباكدج ده، ولا جلسة منفردة بسعرها، ولا تفضل مستنية.</span>
-        ${pv.map(v=>{const sp=partsPrice(v.typeId,v.parts||1);return `<label style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span style="flex:1 1 140px">${esc(dmy(v.date))} · ${esc(v.typeName||"جلسة")}</span><select name="k_pv" data-id="${v.id}" style="flex:1 1 170px"><option value="pack" selected>على الباكدج ده</option>${sp?`<option value="single">جلسة منفردة · ${money(sp)}</option>`:""}<option value="wait">تفضل مستنية</option></select></label>`}).join("")}</div>`:"";
+        ${pv.map(v=>{const sp=partsPrice(v.typeId,v.parts||1),was=!v.pendRenew;return `<label style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span style="flex:1 1 140px">${esc(dmy(v.date))} · ${esc(v.typeName||"جلسة")}${was?` <span class="chip c-mute">متسجلة منفردة ${money(v.net||0)}${v.paid?` · دفع ${money(v.paid)}`:""}</span>`:""}</span><select name="k_pv" data-id="${v.id}" style="flex:1 1 170px"><option value="pack" selected>على الباكدج ده</option>${was?`<option value="wait">تفضل منفردة زي ما هي</option>`:`${sp?`<option value="single">جلسة منفردة · ${money(sp)}</option>`:""}<option value="wait">تفضل مستنية</option>`}</select></label>`}).join("")}
+        <span class="sub">اللي تحطها على الباكدج سعرها بيتشال من حسابه، ولو كان دفع فيها فلوسها بتفضل في يومها كدفعة على الباكدج.</span></div>`:"";
         box.querySelectorAll('select[name="k_pv"]').forEach(x=>x.addEventListener("change",oldSum));return}
       const vs=looseV(),pa=pendA();pendN=pa.length;
       box.innerHTML=(vs.length?`<div class="note" style="display:grid;gap:6px"><b>جلسات اتسجلت هنا في السيستم من غير باكدج</b><span class="sub">علّم على اللي اتعمل على الباكدج ده: تتنقل عليه وسعرها يتشال من حسابه. متحسبهاش في «قبل السيستم».</span>
@@ -3339,14 +3346,19 @@ async function saveSellPack(pid){
   const links=[...document.querySelectorAll('input[name="k_lp"]:checked')].map(x=>S.payments[x.value]).filter(Boolean);
   const pvSel=[...document.querySelectorAll('select[name="k_pv"]')];
   const moves=[...document.querySelectorAll('input[name="k_mv"]:checked')].map(x=>x.value).concat(pvSel.filter(x=>x.value==="pack").map(x=>x.dataset.id)).map(id=>S.visits[id]).filter(v=>v&&!v.packId);
-  const singles=pvSel.filter(x=>x.value==="single").map(x=>S.visits[x.dataset.id]).filter(v=>v&&!v.packId); // waiting sessions he's paying one by one: priced like a single session
+  const singles=pvSel.filter(x=>x.value==="single").map(x=>S.visits[x.dataset.id]).filter(v=>v&&!v.packId&&v.pendRenew); // waiting sessions he's paying one by one: priced like a single session
   if(used+moves.length>sessions)return setErr(`الجلسات (${used} قبل السيستم + ${moves.length} من السيستم) أكتر من عدد الباكدج`);
   if(lockBlock(...links.map(x=>x.date),...moves.map(v=>v.date),...singles.map(v=>v.date)))return;const linkAmt=links.reduce((t,x)=>t+(x.amount||0),0),movedNet=moves.reduce((t,v)=>t+(v.net||0),0);
   const pack={id:randId(),name,typeId,typeName:typeName(typeId),sessions,listPrice:m.price,saleDiscount:m.discount,discount:m.discount,price:m.net,paid:prePaid+mPaid+linkAmt,ext:val("k_ext")||"",prePaid,reason:m.discountReason,date,used:used+moves.length,preUsed:used,old,by:S.mySid,discHist:[]};
   const b=S.db.batch();
-  for(const v of moves){const ch={packId:pack.id,packName:pack.name,packValue:Math.round((pack.price||0)/(pack.sessions||1)),price:0,discount:0,net:0,discountReason:"",pendRenew:false};b.update(S.db.doc("visits/"+v.id),ch);S.visits[v.id]={...v,...ch};if(S.old?.visits?.[v.id])S.old.visits[v.id]={...S.old.visits[v.id],...ch}}
+  let movedPaid=0;
+  for(const v of moves){const ch={packId:pack.id,packName:pack.name,packValue:Math.round((pack.price||0)/(pack.sessions||1)),price:0,discount:0,net:0,discountReason:"",pendRenew:false};
+    if(v.paid>0&&!v.payerId){ /* what he paid in that session stays on its own day, as a payment on the package */
+      b.set(S.db.collection("payments").doc(),{patientId:pid,patientName:p.name,amount:v.paid,method:v.method||"cash",date:v.date,packId:pack.id,note:`فلوس جلسة ${dmy(v.date)} اتحطت على ${packTitle(pack)}`,createdAt:Date.now(),by:S.mySid});ch.paid=0;movedPaid+=v.paid}
+    b.update(S.db.doc("visits/"+v.id),ch);S.visits[v.id]={...v,...ch};if(S.old?.visits?.[v.id])S.old.visits[v.id]={...S.old.visits[v.id],...ch}}
   if(mPaid)b.set(S.db.collection("payments").doc(),{patientId:pid,patientName:p.name,amount:mPaid,method:mMethod,date:old?mDate:date,packId:pack.id,note:packTitle(pack),createdAt:Date.now(),by:S.mySid});
   for(const x of links)b.update(S.db.doc("payments/"+x.id),{packId:pack.id,note:(x.note?x.note+" · ":"")+"على "+packTitle(pack)});
+  pack.paid+=movedPaid;
   let singNet=0;for(const v of singles){const pr=partsPrice(v.typeId,v.parts||1)||0;singNet+=pr;const ch={price:pr,discount:0,net:pr,discountReason:"",pendRenew:false,parts:v.parts||1};b.update(S.db.doc("visits/"+v.id),ch);S.visits[v.id]={...v,...ch}}
   b.update(S.db.doc("patients/"+pid),{packs:[...(p.packs||[]),pack],charged:inc(m.net-movedNet+singNet),paid:inc(prePaid+mPaid)}); // linked payments are already in his paid total
   fixDiscFrom(b,"k",pid,null,m);
@@ -3589,7 +3601,7 @@ async function loadHistory(id){
     const vs=v.docs.map(rowOf),ps=p.docs.map(rowOf);vs.forEach(x=>{if(!S.visits[x.id])S.old.visits[x.id]=x});ps.forEach(x=>{if(!S.payments[x.id])S.old.payments[x.id]=x});merge();
     const hist=[...vs.map(x=>({d:x.date,t:"v",x})),...ps.map(x=>({d:x.date,t:"p",x}))].sort((a,c)=>(c.d||"").localeCompare(a.d||""));
     if(isAdmin()&&S.patients[id]){const A=acctCheck(S.patients[id],vs,ps);ACK[id]=A;const box=document.getElementById("pt_acct");if(box){box.innerHTML=acctHtml(id,A);const dt=document.getElementById("pt_ledger"),fill=()=>{if(dt.open&&!dt.dataset.f){dt.dataset.f="1";document.getElementById("pt_ledgerBody").innerHTML=ledgerHtml(A)}};dt.addEventListener("toggle",fill);fill()}}
-    el.innerHTML=hist.length?`<div class="hr"></div><h3 style="font-size:15px;margin-bottom:8px">الجلسات والدفعات</h3><div class="list">${hist.map(h=>h.t==="v"?`<button class="row" data-act="editVisit" data-id="${h.x.id}"><span class="t">${esc(h.x.typeName)} ${h.x.completion==="half"?`<span class="chip c-warn">نص</span>`:""}</span><span class="end money">${h.x.packId?`<span class="chip c-teal">باكدج</span>`:h.x.pendRenew?`<span class="chip c-warn">مستنية التجديد</span>`:money(h.x.net)}</span><span class="m">${esc(h.x.date)} · ${esc(staffName(h.x.doctorId))}</span><span class="end m">${h.x.packId?esc(h.x.packName||""):`دفع ${money(h.x.paid)} ${METHODS[h.x.method]||""}`}${h.x.discount?` · خصم ${money(h.x.discount)}`:""}</span></button>`:`<button class="row" data-act="editPay" data-id="${h.x.id}"><span class="t">${h.x.kind==="discount"?`<span class="chip c-acc">خصم</span> ${esc(h.x.reason||"")}`:`دفعة ${h.x.note?"· "+esc(h.x.note):""}`}</span><span class="end money">${money(h.x.amount)}</span><span class="m">${esc(h.x.date)} · ${METHODS[h.x.method]||""}</span><span></span></button>`).join("")}</div>`:"";
+    el.innerHTML=hist.length?`<div class="hr"></div><h3 style="font-size:15px;margin-bottom:8px">الجلسات والدفعات</h3><div class="list">${hist.map(h=>h.t==="v"?`<button class="row" data-act="editVisit" data-id="${h.x.id}"><span class="t">${esc(h.x.typeName)} ${h.x.completion==="half"?`<span class="chip c-warn">نص</span>`:""}</span><span class="end money">${h.x.packId?`<span class="chip c-teal">باكدج</span>`:h.x.pendRenew?`<span class="chip c-warn">مستنية التجديد · أو ${money(pendPrice(h.x.patientId,h.x.typeId)||0)}</span>`:money(h.x.net)}</span><span class="m">${esc(h.x.date)} · ${esc(staffName(h.x.doctorId))}</span><span class="end m">${h.x.packId?esc(h.x.packName||""):`دفع ${money(h.x.paid)} ${METHODS[h.x.method]||""}`}${h.x.discount?` · خصم ${money(h.x.discount)}`:""}</span></button>`:`<button class="row" data-act="editPay" data-id="${h.x.id}"><span class="t">${h.x.kind==="discount"?`<span class="chip c-acc">خصم</span> ${esc(h.x.reason||"")}`:`دفعة ${h.x.note?"· "+esc(h.x.note):""}`}</span><span class="end money">${money(h.x.amount)}</span><span class="m">${esc(h.x.date)} · ${METHODS[h.x.method]||""}</span><span></span></button>`).join("")}</div>`:"";
   }catch(e){el.innerHTML=`<p class="sub">سجل الجلسات مش متاح دلوقتي.</p>`}
 }
 /* account check: rebuilds a patient's balance from the records themselves and says in words what doesn't add up */
