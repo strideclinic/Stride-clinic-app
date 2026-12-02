@@ -10,7 +10,7 @@ const CFG=window.STRIDE_FIREBASE_CONFIG||{};
 const DOMAIN="users.stride-clinic.app";
 const USER_RE=/^[a-z0-9._\-]{3,30}$/;
 const LOG_KEEP_DAYS=60;
-const APP_VERSION="2 ديسمبر · 151";
+const APP_VERSION="2 ديسمبر · 152";
 /* ---------- state ---------- */
 const S={db:null,auth:null,uid:null,profile:null,role:null,mySid:null,settingUp:false,setupDone:null,
   staff:{},types:[],prices:{},pdir:{},patients:{},log:{},config:null,users:{},usernames:{},myUsername:"",
@@ -453,7 +453,14 @@ function extState(x,date){ // the pay period holding date, and whether it's sett
   return EPC[key]={q,rows,due,paid,settled:rows.length>0&&rows.every(r=>rowPaid(x,r)),at:ps.map(p=>p.date).sort().pop()||""}}
 /* was this session paid to her? Each session on its own: a session added to a period after she was paid for it stays open by itself,
    it doesn't reopen the ones she already took. New payments list their sessions; an older payment covers its period's sessions done up to the day she was paid */
-function rowPaid(x,r){const q=extPeriod(x,r.v.date||"");return extPaid(x.id,q.from).some(p=>Array.isArray(p.vids)?p.vids.includes(r.v.id):(r.v.date||"")<=(p.date||""))}
+function rowPaid(x,r){const q=extPeriod(x,r.v.date||""),ps=extPaid(x.id,q.from);if(!ps.length)return false;
+  if(ps.some(p=>Array.isArray(p.vids)&&p.vids.includes(r.v.id)))return true;
+  /* older payments don't list their sessions: they cover the period's sessions in order (by day, then by when they were entered) up to the amount she was paid,
+     so a session entered after she was paid stays open and the ones she was paid for don't */
+  const leg=ps.filter(p=>!Array.isArray(p.vids)).reduce((t,p)=>t+(p.amount||0),0);if(!leg)return false;
+  const taken=new Set(ps.flatMap(p=>Array.isArray(p.vids)?p.vids:[])),ts=v=>+(v.createdAt||v.at||v.created||0);
+  const rows=extRows(x.id,d=>d>=q.from&&d<=q.to).filter(y=>!taken.has(y.v.id)).sort((a,b)=>(a.v.date||"").localeCompare(b.v.date||"")||ts(a.v)-ts(b.v));
+  let acc=0;for(const y of rows){if(acc+y.share>leg+1)break;acc+=y.share;if(y.v.id===r.v.id)return true}return false}
 function extCenter(m){ // what the clinic gets from outside doctors in month m
   let moved=0,shareCenter=0;const by={};
   for(const x of exts(true)){const seen=new Set();
