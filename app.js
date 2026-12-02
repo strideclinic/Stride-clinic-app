@@ -10,7 +10,7 @@ const CFG=window.STRIDE_FIREBASE_CONFIG||{};
 const DOMAIN="users.stride-clinic.app";
 const USER_RE=/^[a-z0-9._\-]{3,30}$/;
 const LOG_KEEP_DAYS=60;
-const APP_VERSION="2 ديسمبر · 152";
+const APP_VERSION="2 ديسمبر · 153";
 /* ---------- state ---------- */
 const S={db:null,auth:null,uid:null,profile:null,role:null,mySid:null,settingUp:false,setupDone:null,
   staff:{},types:[],prices:{},pdir:{},patients:{},log:{},config:null,users:{},usernames:{},myUsername:"",
@@ -1226,7 +1226,7 @@ async function saveBonus(sid,m){const amount=num(val("bo_amt"));if(!amount)retur
 function monthReportSpec(m){ // the month-close report as data: drawn on screen and written to a real PDF from the same thing
   const rv=revenue(m),ex=expByCat(m),pr=payroll(m),salT=pr.reduce((t,x)=>t+x.total,0),extT=rv.extShareCenter,net=Math.round(rv.collected-salT-ex.t-extT),instT=instOf(m).reduce((t,x)=>t+num(x.p.monthly),0);
   const vb=exts(true).reduce((t,x)=>t+vaultOf(x).bal,0),payersOwed=payers().reduce((t,P)=>t+Math.max(0,payerOwed(P.id)),0),n=v=>Math.round(v).toLocaleString("en-US");
-  const extRowsM=exts(true).map(x=>{let v=0,sh=0,left=0;let p=extPeriod(x,m+"-01");const mEnd=dstr(dnum(nextMonth(m)+"-01")-1);for(let i=0;i<8&&p.from<=mEnd;i++){const it=extItems(x,p,false);for(const r of it.items)if(!r.date||r.date.startsWith(m)){v+=r.value;sh+=r.share}left+=it.left;p=extPeriod(x,dstr(dnum(p.to)+1))}return{x,v,sh,left}}).filter(r=>r.v);
+  const extRowsM=exts(true).map(x=>{let v=0,sh=0,left=0;let p=extPeriod(x,m+"-01");const mEnd=dstr(dnum(nextMonth(m)+"-01")-1);for(let i=0;i<8&&p.from<=mEnd;i++){const it=extItems(x,p,false);for(const r of it.items)if(!r.date||r.date.startsWith(m)){v+=r.value;sh+=r.share;if(r.src==="in"?r.paidTo===false:r.src==="out"&&!r.settled)left+=r.share}p=extPeriod(x,dstr(dnum(p.to)+1))}return{x,v,sh,left:Math.round(left)}}).filter(r=>r.v); // what's still hers from this month's sessions only (a period running into next month doesn't bring its sessions in)
   const secs=[];
   secs.push({title:"خزنة المركز: دخل الشهر",w:[3,2],head:["البند","المبلغ"],rows:[["كاش",n(rv.cash)],["InstaPay",n(rv.insta)],...(rv.fromExt?[["نصيب المركز من الدكاترة اللي بره",n(rv.fromExt)]]:[])],foot:["الإجمالي",n(rv.collected)],note:rv.adj?`المحسوب ${n(rv.raw)} · تسوية ${rv.adj>0?"+":"-"}${n(Math.abs(rv.adj))}`:""});
   secs.push({title:"المرتبات",w:[2.2,1.4,2.6,1.4],head:["الاسم","الأساسي","الإضافات","الإجمالي"],rows:pr.filter(x=>x.total||x.sal).map(x=>[x.s.name,n(x.sal),[x.otPay?`أوفر تايم ${n(x.otPay)}`:"",x.comm?`نسبة ${n(x.comm)}`:"",(x.bonus||0)+(x.extra2||0)?`بونص ${n((x.bonus||0)+(x.extra2||0))}`:"",x.deduction?`خصم ${n(x.deduction)}`:""].filter(Boolean).join("\n")||"-",n(x.total)]),foot:["الإجمالي","","",n(salT)]});
