@@ -10,7 +10,7 @@ const CFG=window.STRIDE_FIREBASE_CONFIG||{};
 const DOMAIN="users.stride-clinic.app";
 const USER_RE=/^[a-z0-9._\-]{3,30}$/;
 const LOG_KEEP_DAYS=60;
-const APP_VERSION="2 ديسمبر · 154";
+const APP_VERSION="3 ديسمبر · 155";
 /* ---------- state ---------- */
 const S={db:null,auth:null,uid:null,profile:null,role:null,mySid:null,settingUp:false,setupDone:null,
   staff:{},types:[],prices:{},pdir:{},patients:{},log:{},config:null,users:{},usernames:{},myUsername:"",
@@ -3532,16 +3532,19 @@ function sheetPendToPack(pid){const p=S.patients[pid],L=pendingVisits(pid),ks=(p
   openSheet(`جلسات مستنية التجديد · ${p.name}`,`<label class="f">على أنهي باكدج<select id="pk_to">${ks.map(k=>`<option value="${k.id}">${esc(packTitle(k))} · ${esc(dmy(k.date||""))} · خلص ${k.used||0} من ${k.sessions}${k.preUsed?` (منهم ${k.preUsed} قبل السيستم)`:""}</option>`).join("")}</select></label>
   <div style="display:grid;gap:6px">${L.map(v=>`<label style="display:flex;gap:8px;align-items:center"><input type="checkbox" name="pk_v" value="${v.id}" checked style="width:auto"> ${esc(dmy(v.date))} · ${esc(v.typeName||"جلسة")} · ${esc(staffName(v.doctorId))}</label>`).join("")}</div>
   <div class="note" id="pk_sum"></div><div class="err" id="formErr"></div><button class="btn primary" data-act="savePendToPack" data-id="${pid}">حطهم على الباكدج</button>`,
-  ()=>{const f=()=>{const k=ks.find(x=>x.id===val("pk_to")),n=document.querySelectorAll('input[name="pk_v"]:checked').length,t=(k.used||0)+n;
-      document.getElementById("pk_sum").innerHTML=`الباكدج هيبقى خلص <b>${t} من ${k.sessions}</b>.${t>k.sessions?` <b style="color:var(--bad)">أكتر من عدده: لو «قبل السيستم» فيه زيادة قلّله الأول من زرار «قبل السيستم» على الباكدج.</b>`:""}`};
+  ()=>{const f=()=>{const k=ks.find(x=>x.id===val("pk_to")),n=document.querySelectorAll('input[name="pk_v"]:checked').length,t=(k.used||0)+n,over=t-k.sessions,pre=k.preUsed||0;
+      document.getElementById("pk_sum").innerHTML=over<=0?`الباكدج هيبقى خلص <b>${t} من ${k.sessions}</b>.`
+        :over<=pre?`دول أكتر من عدد الباكدج بـ ${over}، يعني «قبل السيستم» (${pre}) كان مكتوب زيادة. هيتظبط لوحده: قبل السيستم يبقى <b>${pre-over}</b>، والباكدج <b>خلص ${k.sessions} من ${k.sessions}</b>.`
+        :`<b style="color:var(--bad)">دول أكتر من عدد الباكدج بـ ${over}، وقبل السيستم ${pre} بس. شيل علامة من ${over-pre} جلسة.</b>`};
     document.getElementById("pk_to").addEventListener("change",f);document.querySelectorAll('input[name="pk_v"]').forEach(c=>c.addEventListener("change",f));f()})}
 async function savePendToPack(pid){const p=S.patients[pid],k=(p?.packs||[]).find(x=>x.id===val("pk_to"));if(!k)return setErr("اختار الباكدج");
   const vs=[...document.querySelectorAll('input[name="pk_v"]:checked')].map(x=>S.visits[x.value]).filter(v=>v&&!v.packId);if(!vs.length)return setErr("علّم الجلسات");
-  if((k.used||0)+vs.length>k.sessions)return setErr(`الباكدج فاضل فيه ${Math.max(0,k.sessions-(k.used||0))} بس. لو «قبل السيستم» فيه زيادة قلّله الأول.`);if(lockBlock(...vs.map(v=>v.date)))return;
+  const over=(k.used||0)+vs.length-k.sessions,cut=Math.max(0,over); // more than its count: the extra comes off «before the system», which was written too high
+  if(cut>(k.preUsed||0))return setErr(`دول أكتر من عدد الباكدج بـ ${over}، وقبل السيستم ${k.preUsed||0} بس. شيل علامة من ${cut-(k.preUsed||0)} جلسة.`);if(lockBlock(...vs.map(v=>v.date)))return;
   const b=S.db.batch(),ch={packId:k.id,packName:k.name,packValue:Math.round((k.price||0)/(k.sessions||1)),pendRenew:false};
   for(const v of vs){b.update(S.db.doc("visits/"+v.id),ch);S.visits[v.id]={...v,...ch};if(S.old?.visits?.[v.id])S.old.visits[v.id]={...S.old.visits[v.id],...ch}}
-  b.update(S.db.doc("patients/"+pid),{packs:p.packs.map(x=>x.id===k.id?{...x,used:(x.used||0)+vs.length}:x)});
-  await b.commit();audit("session","حط جلسات مستنية التجديد على باكدج",{target:p.name,info:`${packTitle(k)} · ${vs.map(v=>dmy(v.date)).join("، ")} · خلص ${k.used||0} ← ${(k.used||0)+vs.length}`});closeSheet();toast("اتحطوا على الباكدج");reopenPatient(pid)}
+  b.update(S.db.doc("patients/"+pid),{packs:p.packs.map(x=>x.id===k.id?{...x,used:(x.used||0)+vs.length-cut,preUsed:(x.preUsed||0)-cut}:x)});
+  await b.commit();audit("session","حط جلسات مستنية التجديد على باكدج",{target:p.name,info:`${packTitle(k)} · ${vs.map(v=>dmy(v.date)).join("، ")} · خلص ${k.used||0} ← ${(k.used||0)+vs.length-cut}${cut?` · قبل السيستم ${k.preUsed||0} ← ${(k.preUsed||0)-cut}`:""}`});closeSheet();toast("اتحطوا على الباكدج");reopenPatient(pid)}
 function ratesHtml(pid){
   const r=S.patients[pid]?.rates||{},rd=S.patients[pid]?.rdisc||{},pk=S.patients[pid]?.pkdisc;const ks=[...new Set([...Object.keys(r),...Object.keys(rd)])];if(!ks.length&&!pk?.amt)return "";
   return `<div class="list">${pk?.amt?`<div class="row" style="cursor:default"><span class="t">خصم ثابت على الباكدج <span class="chip c-warn">${money(pk.amt)} كل باكدج</span></span><span class="end bar"><button class="btn sm danger" data-act="rmPkDisc" data-id="${pid}" data-confirm>شيله</button></span><span class="m">${esc(pk.reason||"")} · بيتكتب لوحده لما يشتري باكدج</span><span></span></div>`:""}${ks.map(t=>`<div class="row" style="cursor:default"><span class="t">${esc(typeName(t))} بالجلسة ${r[t]!=null?`<span class="chip c-acc">${money(r[t])} للجلسة</span>`:""} ${rd[t]?`<span class="chip c-warn">خصم ${money(rd[t].amt)} كل جلسة</span>`:""}</span><span class="end bar"><button class="btn sm" data-act="editRate" data-id="${pid}" data-k="${t}">تعديل</button></span><span class="m">كل جلسة ${esc(typeName(t))} من غير باكدج بتتحسب ${r[t]!=null?"بالسعر ده":"بعدد الأعضاء"}${rd[t]?` وناقص ${money(rd[t].amt)} (${esc(rd[t].reason||"")})`:""}</span><span></span></div>`).join("")}</div>`}
