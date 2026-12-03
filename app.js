@@ -10,7 +10,7 @@ const CFG=window.STRIDE_FIREBASE_CONFIG||{};
 const DOMAIN="users.stride-clinic.app";
 const USER_RE=/^[a-z0-9._\-]{3,30}$/;
 const LOG_KEEP_DAYS=60;
-const APP_VERSION="3 ديسمبر · 155";
+const APP_VERSION="3 ديسمبر · 156";
 /* ---------- state ---------- */
 const S={db:null,auth:null,uid:null,profile:null,role:null,mySid:null,settingUp:false,setupDone:null,
   staff:{},types:[],prices:{},pdir:{},patients:{},log:{},config:null,users:{},usernames:{},myUsername:"",
@@ -3525,7 +3525,7 @@ function packsHtml(pid){
     <span class="m">${[k.date||"",`السعر ${k.discount?`${money(k.listPrice)} ← `:""}${money(k.price)}`,k.paid!=null?`دفع ${money(k.paid)}`:"",k.refund?`اتقفل باسترجاع: كان ${k.refund.origSessions} جلسة بـ ${money(k.refund.origPrice)}، اتحاسب ${k.refund.cost?money(k.refund.cost):0}${k.refund.back>0?` ورجعله ${money(k.refund.back)}`:""}`:"",k.old?`من قبل السيستم (كان عمل ${k.preUsed||0}${k.prePaid?`، ودفع ${money(k.prePaid)} قبل الشهر اللي اتسجل فيه`:""})`:"",k.discount?`خصم ${money(k.discount)}: ${[k.reason,...(k.discHist||[]).map(h=>h.reason)].filter(Boolean).join("، ")}`:""].filter(Boolean).map(esc).join(" · ")}</span><span></span></div>`}).join("")}</div>`;
 }
 function pendHtml(pid){const L=pendingVisits(pid);if(!L.length)return "";
-  return `<div class="note" style="border-color:var(--warn,#b7791f)"><b>${L.length} جلسة مستنية التجديد</b> (${L.map(v=>esc(dmy(v.date))).join("، ")}). الباكدج بتاعه خلص. لما تسجله باكدج جديد من «+ باكدج» هتتحسب أول جلساته، أو افتح الجلسة من تحت وخليها «جلسة منفردة».${isAdmin()?`<div class="bar" style="margin-top:6px"><button class="btn sm teal" data-act="pendToPack" data-id="${pid}">حط جلسات منهم على باكدج موجود</button></div>`:""}</div>`}
+  return `<div class="note" style="border-color:var(--warn,#b7791f)"><b>${L.length} جلسة مستنية التجديد</b> (${L.map(v=>esc(dmy(v.date))).join("، ")}). الباكدج بتاعه خلص. لما تسجله باكدج جديد من «+ باكدج» هتتحسب أول جلساته، أو افتح الجلسة من تحت وخليها «جلسة منفردة».${isAdmin()&&(S.patients[pid]?.packs||[]).some(k=>!k.refund&&(k.used||0)<k.sessions)?`<div class="bar" style="margin-top:6px"><button class="btn sm teal" data-act="pendToPack" data-id="${pid}">حط جلسات منهم على باكدج موجود</button></div>`:""}</div>`} // only while one of his packages still has room
 /* sessions waiting for the renewal that really belong to a package he already has (e.g. its «before the system» count was too high) */
 function sheetPendToPack(pid){const p=S.patients[pid],L=pendingVisits(pid),ks=(p?.packs||[]).filter(k=>!k.refund);if(!p||!L.length)return;
   if(!ks.length)return toast("مفيش باكدج في ملفه");
