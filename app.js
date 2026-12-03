@@ -10,7 +10,7 @@ const CFG=window.STRIDE_FIREBASE_CONFIG||{};
 const DOMAIN="users.stride-clinic.app";
 const USER_RE=/^[a-z0-9._\-]{3,30}$/;
 const LOG_KEEP_DAYS=60;
-const APP_VERSION="3 ديسمبر · 156";
+const APP_VERSION="3 ديسمبر · 157";
 /* ---------- state ---------- */
 const S={db:null,auth:null,uid:null,profile:null,role:null,mySid:null,settingUp:false,setupDone:null,
   staff:{},types:[],prices:{},pdir:{},patients:{},log:{},config:null,users:{},usernames:{},myUsername:"",
@@ -3650,15 +3650,19 @@ function acctCheck(p,vs,ps){const vis=vs.filter(v=>v.patientId===p.id),pays=ps.f
   /* the package can't owe more than the whole account: the difference is money paid that never reached it */
   const looseFree=Math.max(0,Math.min(loose.reduce((t,x)=>t+num(x.amount),0),owing.reduce((t,x)=>t+x.o,0)-Math.max(0,Math.round(num(p.charged)-num(p.paid)))));
   if(owing.length&&looseFree>0)issues.push(`فيه ${money(looseFree)} اتدفعوا على «الحساب كله» مش على الباكدج، فالباكدج لسه باين عليه فلوس. (${loose.map(x=>`${money(x.amount)} يوم ${dmy(x.date)}`).join("، ")})`);
+  /* a discount given on the whole account while a package still shows owed: it belongs on the package */
+  let owedLeft=owing.reduce((t,x)=>t+x.o,0)-looseFree;const discMove=[];
+  for(const x of disc.filter(x=>!x.packId).sort((a,b)=>(a.date||"").localeCompare(b.date||"")))if(owing.length&&num(x.amount)>0&&num(x.amount)<=owedLeft+0.5){discMove.push(x);owedLeft-=num(x.amount)}
+  if(discMove.length)issues.push(`فيه خصم ${money(discMove.reduce((t,x)=>t+num(x.amount),0))} اتسجل على «الحساب كله» مش على الباكدج، فالحساب خالص والباكدج لسه باين عليه فلوس. (${discMove.map(x=>`${money(x.amount)} يوم ${dmy(x.date)}${x.reason?` · ${x.reason}`:""}`).join("، ")})`);
   /* a single session with a price while a package had sessions left */
   const susp=vis.filter(v=>!v.packId&&!v.payerId&&num(v.net)>0&&!isExamVisit(v)&&packs.some(k=>(k.date||"")<=v.date&&(k.sessions-(k.used||0))>0&&(!k.typeId||!v.typeId||k.typeId===v.typeId)));
   for(const v of susp)issues.push(`جلسة يوم ${dmy(v.date)} اتسجلت «منفردة» بسعر ${money(v.net)}${v.paid?` ودفع ${money(v.paid)}`:""}، مع إن عنده باكدج لسه فيه جلسات. لو كانت من الباكدج يبقى سعرها اتحسب عليه زيادة.`);
   const sc=Math.round(num(p.charged)),sp=Math.round(num(p.paid)),gap=Math.round((sc-sp)-(ch-pd));
   if(gap){run+=gap;lines.push({d:"",t:"تسويات اتعملت بإيد (من غير دفعة متسجلة)",c:gap,p:0,run})} /* the statement always ends at the real balance */
-  return{issues,lines,ch:Math.round(ch),pd:Math.round(pd),packFix,looseFree,owing,loose,susp,stored:{sc,sp}}}
+  return{issues,lines,ch:Math.round(ch),pd:Math.round(pd),packFix,looseFree,owing,loose,susp,discMove,stored:{sc,sp}}}
 function acctHtml(id,A){const L=A.lines;
   const box=A.issues.length&&isAdmin()?`<div class="note" style="border-color:var(--bad)"><b>⚠️ في حاجة مش مظبوطة في الحساب:</b><ul style="margin:6px 0;padding-inline-start:18px">${A.issues.map(x=>`<li>${esc(x)}</li>`).join("")}</ul>
-    <div class="bar">${A.looseFree>0&&A.owing.length?`<button class="btn sm teal" data-act="acctLink" data-id="${id}">اربط الدفعات بالباكدج</button>`:""}${A.susp.map(v=>`<button class="btn sm" data-act="editVisit" data-id="${v.id}">افتح جلسة ${esc(dmy(v.date))}</button>`).join("")}${Object.keys(A.packFix).length?`<button class="btn sm teal" data-act="acctFix" data-id="${id}">صلّح المدفوع في الباكدج</button>`:""}</div></div>`:"";
+    <div class="bar">${A.looseFree>0&&A.owing.length?`<button class="btn sm teal" data-act="acctLink" data-id="${id}">اربط الدفعات بالباكدج</button>`:""}${A.susp.map(v=>`<button class="btn sm" data-act="editVisit" data-id="${v.id}">افتح جلسة ${esc(dmy(v.date))}</button>`).join("")}${Object.keys(A.packFix).length?`<button class="btn sm teal" data-act="acctFix" data-id="${id}">صلّح المدفوع في الباكدج</button>`:""}${A.discMove?.length?`<button class="btn sm teal" data-act="acctDisc" data-id="${id}">حط الخصم على الباكدج</button>`:""}</div></div>`:"";
   return `${box}<details id="pt_ledger" ${A.issues.length?"open":""}><summary style="cursor:pointer;font-weight:700;padding:6px 0">كشف حساب (كل الحركات)</summary><div id="pt_ledgerBody"></div></details>`}
 function ledgerHtml(A){const L=A.lines;return `<div class="list">${L.map(l=>`<div class="row" style="cursor:default"><span class="t">${esc(l.t)}</span><span class="end money" style="color:${l.run>0?"var(--bad)":"var(--ok)"}">${l.run>0?"عليه ":l.run<0?"ليه ":""}${money(Math.abs(l.run))}</span><span class="m">${esc(dmy(l.d)||"—")}${l.c>0?` · عليه +${money(l.c)}`:l.c<0?` · نزل ${money(-l.c)}`:""}${l.p?` · دفع ${money(l.p)}`:""}</span><span></span></div>`).join("")||`<p class="sub">مفيش حركات.</p>`}</div>`}
 async function acctLink(pid){const A=ACK[pid];if(!A)return;const p=S.patients[pid];const b=S.db.batch(),acc={};let free=A.looseFree;const owing=A.owing.map(x=>({...x}));
@@ -3667,13 +3671,20 @@ async function acctLink(pid){const A=ACK[pid];if(!A)return;const p=S.patients[pi
     else{b.update(S.db.doc("payments/"+x.id),{amount:num(x.amount)-amt});b.set(S.db.collection("payments").doc(),{patientId:pid,patientName:p.name,amount:amt,method:x.method,date:x.date,packId:o.k.id,note:"على "+packTitle(o.k),createdAt:Date.now(),by:S.mySid})}
     pp(acc,pid,{payPack:o.k.id,payAmt:amt});o.o-=amt;free-=amt}
   flushPatients(b,acc);await b.commit();audit("money","ربط دفعات بالباكدج",{target:p.name,info:money(A.looseFree-free)});toast("اتربطت");reopenPatient(pid)}
+/* move a discount from the whole account onto the package that still shows owed (the account total doesn't change) */
+async function acctDisc(pid){const A=ACK[pid];if(!A?.discMove?.length)return;const p=S.patients[pid];let packs=[...(p.packs||[])];const b=S.db.batch(),info=[];
+  for(const x of A.discMove){const o=A.owing.map(y=>({k:packs.find(z=>z.id===y.k.id),o:num(packs.find(z=>z.id===y.k.id).price)-num(packs.find(z=>z.id===y.k.id).paid)})).find(y=>y.o>=num(x.amount)-0.5);if(!o)continue;
+    const d=num(x.amount);packs=packs.map(k=>k.id===o.k.id?{...k,price:num(k.price)-d,discount:num(k.discount)+d,discHist:[...(k.discHist||[]),{amount:d,reason:x.reason||x.note||"",date:x.date,by:x.by||S.mySid,at:Date.now(),moved:true}]}:k);
+    b.delete(S.db.doc("payments/"+x.id));info.push(`${money(d)} (${x.reason||""}) ← ${packTitle(o.k)}`)}
+  if(!info.length)return toast("مفيش باكدج يشيل الخصم");b.update(S.db.doc("patients/"+pid),{packs});await b.commit();
+  audit("money","نقل خصم من الحساب للباكدج",{target:p.name,info:info.join(" · ")});toast("الخصم اتنقل على الباكدج");reopenPatient(pid)}
 async function acctFix(pid){const A=ACK[pid];if(!A)return;const p=S.patients[pid];
   const packs=(p.packs||[]).map(k=>A.packFix[k.id]!=null?{...k,paid:A.packFix[k.id]}:k);
   await S.db.doc("patients/"+pid).update({packs});audit("money","صلّح المدفوع في باكدج",{target:p.name,info:(p.packs||[]).filter(k=>A.packFix[k.id]!=null).map(k=>`${packTitle(k)}: ${money(k.paid)} ← ${money(A.packFix[k.id])}`).join(" · ")});toast("اتصلّح");reopenPatient(pid)}
 /* quick check over all files from the balances alone (no extra reads): a package shows more owed than the whole account */
 function acctSuspects(){return Object.values(S.patients).filter(p=>{const due=Math.round(num(p.charged)-num(p.paid));const po=(p.packs||[]).reduce((t,k)=>t+(k.paid!=null?Math.max(0,num(k.price)-num(k.paid)):0),0);return po>Math.max(0,due)+1})}
 function acctPanel(){if(!isAdmin())return "";const L=acctSuspects();if(!L.length)return "";
-  return `<div class="panel" style="border-color:var(--warn)"><h2>حسابات محتاجة مراجعة</h2><p class="sub" style="margin:0">الباكدج باين عليه فلوس أكتر من اللي على المريض فعلًا، يعني غالبًا دفعة اتسجلت على «الحساب كله» مش على الباكدج. افتح الملف وهتلاقي زرار يصلّحها.</p>
+  return `<div class="panel" style="border-color:var(--warn)"><h2>حسابات محتاجة مراجعة</h2><p class="sub" style="margin:0">الباكدج باين عليه فلوس أكتر من اللي على المريض فعلًا، يعني غالبًا دفعة أو خصم اتسجل على «الحساب كله» مش على الباكدج. افتح الملف، وفوق «كشف حساب» هتلاقي مربع أحمر فيه زرار يصلّحها.</p>
   <div class="list">${L.map(p=>`<button class="row" data-act="openPatient" data-id="${p.id}"><span class="t">${esc(p.name)}</span><span class="end">${patBalChip(p.id)}</span></button>`).join("")}</div></div>`}
 async function loadPhotos(id){
   const el=document.getElementById("pt_photos");if(!el)return;
@@ -3985,7 +3996,7 @@ document.addEventListener("change",e=>{
 });
 const OWNER_ACTS=new Set(["lateEntries","extMarkPaid","editShift","saveShift","shiftCopy","sessCount","expAna","dailyRev","dailyRevPdf","dailyRevWa","dayRep","dayRepWa","dayWa","dayCopy","openDay","waCompare","askReview","reviewLinkSave","rentEdit","rentSave","rentOk","setGeo","toggleGeo","saveCfg","backup","setupAlerts","toggleAlerts","testAlert","setBackfill","stopBackfill","delStaff","lockMonth","unlockMonth","mStat","tagPack","reviewCounts","rvFix","rvPack","lymphFix","mennaFix","mennaMove","mennaAdd","mennaClose","hadeerSave","extMerge","preComm","pcRead","pcSave","attTo10","dropDeduct","newInst","saveInst","payInst","unpayInst","delInst","extUnpayPeriod","octReset","addBonus","saveBonus","delBonus","monthReport","setAdjust","clearAdjust","addFixed","delFixed","pubPay","bkLater","restoreMerge","restoreExact","drawerOpen","okDup","delDupAppt","doImport","hideImport","moveOwner","absence","saveLeave","warnings","saveWarning","delWarning","newExt","editExt","saveExt","extUnpay","addRate","rmRate","extManual","saveExtManual","delExtManual","settleExtManual","extPaste","saveExtPaste"]);
 const ATT_ACTS=new Set(["editAtt","saveAtt","delAtt"]);
-const ADMIN_ACTS=new Set(["pendToPack","savePendToPack","rvOk","rvPreOk","rvPreOkAll","rvPre","rmPkDisc","rvPaper","rvCnt","pastCame","lateExempt","saveLateExempt","rvExam","payerMove","impPaper","impSave","lost","lostRemind","lostBook","lostOff","debts","debtSort","debtRemind","acctLink","acctFix","pendList","pendOpen","quickArrive","quickCancel","doCancel","openSession","saveSession","newWalkin","saveWalkin","newAppt","editAppt","saveAppt","apptConfirm","saveApptConfirm","apptArrive","apptFinish","apptNoShow","apptCancel","sellPack","saveSellPack","cancelPack","doCancelPack","refundPack","saveRefund","discount","saveDiscount","quickAdd","saveQuick","pasteList","savePaste","newPackType","editPackType","savePackType","delPackType","newVisit","editVisit","saveVisit","delVisit","newPay","payFor","payPack","statList","newPayerType","editPayerType","savePayerType","payerPay","savePayerPay","payerBill","payerPreview","payerIssue","payerOldBill","remind","newRate","editRate","saveRate","delRate","editPackUse","savePackUse","newInvoice","newReport","openReport","rpSave","rpDel","extPeriod","extPay","extPayAll","editPay","savePay","delPay","review","reviewDone","approve","reject","newPatient","openPatient","savePatient","delPatient","newExp","editExp","saveExp","delExp","newStaff","editStaff","saveStaff","makeLogin","saveLogin","newType","editType","saveType","delType"]);
+const ADMIN_ACTS=new Set(["acctDisc","pendToPack","savePendToPack","rvOk","rvPreOk","rvPreOkAll","rvPre","rmPkDisc","rvPaper","rvCnt","pastCame","lateExempt","saveLateExempt","rvExam","payerMove","impPaper","impSave","lost","lostRemind","lostBook","lostOff","debts","debtSort","debtRemind","acctLink","acctFix","pendList","pendOpen","quickArrive","quickCancel","doCancel","openSession","saveSession","newWalkin","saveWalkin","newAppt","editAppt","saveAppt","apptConfirm","saveApptConfirm","apptArrive","apptFinish","apptNoShow","apptCancel","sellPack","saveSellPack","cancelPack","doCancelPack","refundPack","saveRefund","discount","saveDiscount","quickAdd","saveQuick","pasteList","savePaste","newPackType","editPackType","savePackType","delPackType","newVisit","editVisit","saveVisit","delVisit","newPay","payFor","payPack","statList","newPayerType","editPayerType","savePayerType","payerPay","savePayerPay","payerBill","payerPreview","payerIssue","payerOldBill","remind","newRate","editRate","saveRate","delRate","editPackUse","savePackUse","newInvoice","newReport","openReport","rpSave","rpDel","extPeriod","extPay","extPayAll","editPay","savePay","delPay","review","reviewDone","approve","reject","newPatient","openPatient","savePatient","delPatient","newExp","editExp","saveExp","delExp","newStaff","editStaff","saveStaff","makeLogin","saveLogin","newType","editType","saveType","delType"]);
 document.addEventListener("click",async e=>{
   const t=e.target.closest("[data-act]");if(!t)return;const a=t.dataset.act,id=t.dataset.id;
   if(a==="bgClose"){if(e.target===t)closeSheet();return}
@@ -4124,6 +4135,7 @@ document.addEventListener("click",async e=>{
     case "rvCnt":guard(t,()=>rvCnt(id));break;
     case "rvPre":guard(t,()=>rvPre(id,t.dataset.k,t.dataset.n));break;
     case "rvOk":guard(t,()=>rvOk(id,t.dataset.k,t.dataset.n));break;
+    case "acctDisc":guard(t,()=>acctDisc(id));break;
     case "lateEntries":sheetLateEntries(t.dataset.m);break;
     case "pendToPack":sheetPendToPack(id);break;
     case "extMarkPaid":guard(t,()=>extMarkPaid(id,t.dataset.k));break;
