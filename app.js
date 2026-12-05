@@ -10,7 +10,7 @@ const CFG=window.STRIDE_FIREBASE_CONFIG||{};
 const DOMAIN="users.stride-clinic.app";
 const USER_RE=/^[a-z0-9._\-]{3,30}$/;
 const LOG_KEEP_DAYS=60;
-const APP_VERSION="3 ديسمبر · 157";
+const APP_VERSION="5 ديسمبر · 158";
 /* ---------- state ---------- */
 const S={db:null,auth:null,uid:null,profile:null,role:null,mySid:null,settingUp:false,setupDone:null,
   staff:{},types:[],prices:{},pdir:{},patients:{},log:{},config:null,users:{},usernames:{},myUsername:"",
@@ -127,7 +127,7 @@ function setupRoleSubs(){
     r.push(sub(c("visits").where("date",">=",winStart()),setLive("visits")));
     r.push(sub(c("payments").where("date",">=",winStart()),setLive("payments")));
     r.push(sub(c("exp").where("date",">=",winStart()),setLive("exp")));
-    r.push(subDoc("cfg/prices",d=>{S.prices={};S.packTypes=d?.packs||[];S.single=d?.single||{};S.parts=d?.parts||{}}));
+    r.push(subDoc("cfg/rules",d=>{S.rules=d||{}}));r.push(subDoc("cfg/prices",d=>{S.prices={};S.packTypes=d?.packs||[];S.single=d?.single||{};S.parts=d?.parts||{}}));
     r.push(subDoc("cfg/ext",d=>{S.ext=d||{}}));
     r.push(subDoc("cfg/drawer",d=>{S.drawer=d?.days||{}}));
     r.push(sub(c("cfg"),o=>{S.payerList=o.payers?.list||[];const acct={};for(const [k,v] of Object.entries(o))if(k.startsWith("payer_"))acct[k.slice(6)]=v;S.payerAcct=acct}));
@@ -2057,11 +2057,16 @@ function vReports(){
   ${acctPanel()}${dailyPanel(m)}${drawerPanel(S.ui.drawerDay||today())}${drawerHistory(m)}${rentPanel(m)}${instPanel(m)}${expensesPanel}${discountsPanel(m)}${sourcesPanel}`;
 }
 /* ---------- views: settings ---------- */
+function latePanel(){const on=lateOn();
+  return `<div class="panel" style="border-color:${on?"var(--bad)":"var(--line,#d9e2ef)"}"><h2>حساب اللغي المتأخر والغياب: ${on?"<span class=\"chip c-bad\">شغال</span>":"<span class=\"chip c-mute\">مقفول</span>"}</h2>
+  <p class="sub" style="margin:0">لما يبقى شغال: العيان اللي يلغي قبل ميعاده بأقل من 24 ساعة، أو ميجيش من غير ما يقول، بتتحسب عليه جلسة <b>مبدئياً</b> (من الباكدج، أو بسعر الجلسة المنفردة، أو مستنية التجديد). أول ما ييجي المرة الجاية، ريهام بتتسأل «كان عنده سبب؟»: لو اتنازلتوا تبقى استثناء وتترجع، ولو لأ تفضل محسوبة. اللي بيلغي قبلها بـ 24 ساعة أو أكتر، أو المركز اللي لغى، مش بيتحسب.</p>
+  <div class="bar"><button class="btn sm ${on?"danger":"teal"}" data-act="toggleLate" data-confirm>${on?"اقفله":"شغّله من دلوقتي"}</button></div>
+  <p class="sub" style="margin:0">التشغيل بيسري على اللي يتسجل من بعده بس، مش على اللي اتسجل قبل كده.</p></div>`}
 function vSettings(){
   const owner=S.role==="owner";
   const st=Object.values(S.staff).filter(s=>!s.deleted).sort((a,b)=>(a.order||0)-(b.order||0));
   const c=cfg();const canManage=s=>owner||s.role==="doctor";
-  return `
+  return `${owner?latePanel():""}
   <div class="panel"><div class="sec-title"><h2>الفريق والحسابات</h2><button class="btn sm" data-act="newStaff">+ إضافة</button></div>
   <div class="list">${owner?`<div class="row" style="cursor:default"><span class="t">د. محي <span class="chip c-teal">صاحب المركز</span></span><span class="end"></span><span class="m">اسم المستخدم: ${esc(S.myUsername||"—")}</span><span></span></div>`:""}
   ${st.map(s=>{const acc=s.uid&&S.users[s.uid]?.active?S.users[s.uid]:null;const un=s.uid?S.usernames[s.uid]:"";return `<div class="row" style="cursor:default"><span class="t">${esc(s.name)} <span class="chip c-mute">${ROLE_NAMES[s.role]||""}</span> ${s.active===false?`<span class="chip c-bad">متوقف</span>`:""}</span>
@@ -2426,7 +2431,9 @@ function remindBtn(a){
   return `<a class="btn sm ${a.remindedAt?"":"teal"}" href="https://wa.me/${num}?text=${encodeURIComponent(remindText(a))}" target="_blank" rel="noopener" data-act="remind" data-id="${a.id}">${a.remindedAt?"اتفكّر ✓":"تذكير واتساب"}</a>`}
 function cancelWho(a){if(a.status==="noshow")return "محضرش من غير ما يبلغ";const r=a.cancelReason||"";
   return /المريض/.test(r)?"المريض لغى":/المركز/.test(r)?"المركز لغى":/اتأجل/.test(r)?"اتأجل لميعاد تاني":r||"اتلغى"}
-function lateChipOf(a){if(!a.lateCancel)return a.cancelBy==="patient"&&a.cancelHrs!=null?`<span class="chip c-ok">لغي بدري · ${esc(hrsTxt(a.cancelHrs))}</span>`:"";
+function lateChipOf(a){if(a.cancelBy==="clinic"&&a.cancelNote)return `<span class="chip c-mute">${esc(a.cancelNote)}</span>`;
+  if(!a.lateCancel)return a.cancelBy==="patient"?`<span class="chip c-ok">لغي بدري${a.cancelHrs!=null?` · ${esc(hrsTxt(a.cancelHrs))}`:" (24 ساعة أو أكتر)"}</span>`:"";
+  const v=S.visits[a.id];if(v?.charge&&!a.lateExempt)return `<span class="chip c-bad">${a.status==="noshow"?"مجاش":"لغي متأخر"} · اتحسبت عليه${v.chargeReviewed?"":" مبدئياً"}</span>`;
   return a.lateExempt?`<span class="chip c-acc">استثناء: ${esc(a.lateExempt.reason||"")}</span>`:`<span class="chip c-warn">لغي متأخر${a.cancelHrs?` · ${esc(hrsTxt(a.cancelHrs))}`:""}</span>`}
 function cancelledList(list,view){ // cancelled / no-show at the end, so the day's full schedule stays visible
   const off=list.filter(a=>["cancelled","noshow"].includes(a.status));if(!off.length)return "";
@@ -3033,6 +3040,19 @@ function vSessions(){
   :`<div class="empty"><b>مفيش جلسات اليوم ده</b>المواعيد اللي اتحجزت لليوم ده بتظهر هنا لوحدها، والحالة اللي جت من غير ميعاد ضيفها من «+ جلسة من غير ميعاد».</div>`}
   ${ps.length?`<div class="panel"><h2>دفعات وخصومات اليوم ده</h2><div class="list">${ps.map(p=>`<button class="row" data-act="editPay" data-id="${p.id}"><span class="t">${esc(p.patientName)} ${p.kind==="discount"?`<span class="chip c-acc">خصم</span>`:""}</span><span class="end money">${money(p.amount)}</span><span class="m">${p.kind==="discount"?esc(p.reason||""):(METHODS[p.method]||"")}${p.kind!=="discount"&&p.note?" · "+esc(p.note):p.kind!=="discount"&&p.packId?" · على "+esc(packTitle((S.patients[p.patientId]?.packs||[]).find(k=>k.id===p.packId)||{name:"باكدج"})):""}</span><span></span></button>`).join("")}</div></div>`:""}`;
 }
+/* the late cancels / no-shows counted on him provisionally: asked about at his next session */
+function openCharges(a){return Object.values(S.visits).filter(v=>v.patientId===a.patientId&&v.charge&&!v.chargeReviewed&&v.id!==a.id&&(v.date||"")<=(a.date||"")).sort((x,y)=>(x.date||"").localeCompare(y.date||""))}
+function chargeAskHtml(a){const L=openCharges(a);if(!L.length||!isAdmin())return "";
+  return `<div class="note" style="border-color:var(--bad);display:grid;gap:6px"><b>قبل الجلسة دي: ${L.map(v=>`${esc(dayShort(v.date))} ${v.status==="noshow"?"مجاش":"لغى متأخر"}`).join("، ")}، واتحسبت عليه ${L.length>1?`${L.length} جلسات`:"جلسة"} مبدئياً. كان عنده سبب؟</b>
+  <label><input type="radio" name="s_chg" value="keep" style="width:auto"> مفيش سبب: تفضل محسوبة</label>
+  <label><input type="radio" name="s_chg" value="waive" style="width:auto"> عنده سبب واتنازلنا (استثناء): تترجع ومتتحسبش</label>
+  <label class="f">السبب (لو استثناء)<input id="s_chgwhy" placeholder="مثلاً كان تعبان، أو ظرف طارئ"></label></div>`}
+/* the answer: kept → stays counted; waived → the provisional session is taken back and the old booking marked as an exception */
+function chargeAnswer(b,acc,a){const L=openCharges(a);if(!L.length)return {ok:true};const r=radio("s_chg");if(!r)return{err:"جاوب: الجلسة اللي اتحسبت عليه المرة اللي فاتت كان ليه سبب ولا لأ"};
+  const why=val("s_chgwhy").trim();if(r==="waive"&&!why)return{err:"اكتب سبب الاستثناء"};
+  for(const v of L){if(r==="keep")b.update(S.db.doc("visits/"+v.id),{chargeReviewed:true,chargeReviewedBy:S.mySid,chargeReviewedAt:Date.now()});
+    else{b.delete(S.db.doc("visits/"+v.id));visitEffect(acc,v,-1);b.update(S.db.doc("appts/"+(v.apptId||v.id)),{lateExempt:{reason:why,by:S.mySid,at:Date.now()}})}}
+  return{ok:true,r,L,why}}
 function sheetSession(id){
   const a=S.appts[id];if(!a)return;const v=S.visits[id];const p=S.patients[a.patientId];
   const prov=provisionalCredit(a);const useVisit=v&&(a.creditSet||!a.startBy);
@@ -3042,6 +3062,7 @@ function sheetSession(id){
   const price=S.prices[v?.typeId||a.typeId];
   openSheet(`${a.patientName}`,`
   <div class="note">${esc(kindOf(a))} · ميعاده ${esc(a.date)} ${esc(tShow(a.time))} ${lateChip(a)}${a.docNote?`<br>كومنت الدكتور: ${esc(a.docNote)}`:""}${a.media?.length?`<div class="photos" style="margin-top:8px">${mediaImgs(a.media)}</div>`:""}</div>
+  ${chargeAskHtml(a)}
   <label class="f">الحالة<select id="s_status">${SESS_STATUS.map(([k,l])=>`<option value="${k}" ${a.status===k?"selected":""}>${l}</option>`).join("")}</select></label>
   <label class="f" id="s_cancelbox" hidden>سبب الإلغاء<select id="s_creason">${["المريض لغى","المركز لغى","اتأجل لميعاد تاني"].map(r=>`<option ${a.cancelReason===r?"selected":""}>${r}</option>`).join("")}</select></label>${cancelWhenHtml("sc",a)}
   <div id="s_body" style="display:grid;gap:12px">
@@ -3068,11 +3089,13 @@ async function saveSession(id){
   const a=S.appts[id];if(!a)return;const old=S.visits[id];const status=val("s_status");if(lockBlock(a.date))return;
   const b=S.db.batch(),acc={};const ref=S.db.doc("appts/"+id);
   if(["noshow","cancelled"].includes(status)){
-    const cf=cancelFields(a,status==="noshow"?"محضرش من غير ما يبلغ":val("s_creason"),`${val("sc_wd")}T${val("sc_wt")}`);if(cf._err)return setErr(cf._err);
+    const cf=cancelFields(a,status==="noshow"?"محضرش من غير ما يبلغ":val("s_creason"),"sc");if(cf._err)return setErr(cf._err);
     b.update(ref,{status,cancelReason:status==="cancelled"?val("s_creason"):null,...cf,cancelRec:Date.now(),cancelRecBy:S.mySid});
-    if(old){b.delete(S.db.doc("visits/"+id));visitEffect(acc,old,-1);flushPatients(b,acc)}
+    if(old){b.delete(S.db.doc("visits/"+id));visitEffect(acc,old,-1)}
+    if(cf.lateCancel)chargeVisit(b,acc,{...a,status});flushPatients(b,acc);
     await b.commit();audit("session",status==="cancelled"?"لغى جلسة":"سجّل إنه محضرش",{target:a.patientName,date:a.date,info:old?`واتمسح تسجيلها (السعر ${money(old.net||0)}، مدفوع ${money(old.paid||0)})`:"",del:!!old&&!!(old.paid)});
-    if(old){delete S.live.visits[id];forget("visits",id)}closeSheet();toast(status==="cancelled"?"اتسجل إنه كنسل":"اتسجل إنه محضرش");return;
+    if(old&&!(cf.lateCancel&&lateOn())){delete S.live.visits[id];forget("visits",id)}closeSheet();toast(status==="cancelled"?"اتسجل إنه كنسل":"اتسجل إنه محضرش");
+    if(status==="cancelled"&&val("s_creason")==="اتأجل لميعاد تاني")setTimeout(()=>sheetAppt(null,a.patientId,{doc:apptDocs(a)[0]}),350);return;
   }
   const doc1=val("s_doc1"),doc2=val("s_doc2")&&val("s_doc2")!==doc1?val("s_doc2"):"";
   const upd={status,arrivedT:val("s_arr")||null,startT:val("s_start")||null,endT:val("s_end")||null,cancelReason:null,doctors:[...new Set([...apptDocs(a),doc1,doc2].filter(Boolean))]};
@@ -3088,7 +3111,10 @@ async function saveSession(id){
     if(document.getElementById("s_no")){const n=Math.round(num(val("s_no")))||null;upd.sessNo=n;upd.kindLabel=withNo(upd.kindLabel||kindOf(a),n)}
     if(mny.parts){const base=String(upd.kindLabel||a.kindLabel||kindOf(a)).replace(/ · (عضو واحد|عضوين|3 أعضاء)$/,"");upd.kindLabel=base+" · "+partsTxt(mny.parts)}
     b.__vis=vis;if(old)b.update(S.db.doc("visits/"+id),vis);else b.set(S.db.doc("visits/"+id),{...vis,createdAt:Date.now()});
-    visitEffect(acc,old,-1);visitEffect(acc,vis,1);keepMoney(b,acc,old,vis,"s");fixDiscFrom(b,"s",a.patientId,type,vis);flushPatients(b,acc);
+    visitEffect(acc,old,-1);visitEffect(acc,vis,1);keepMoney(b,acc,old,vis,"s");fixDiscFrom(b,"s",a.patientId,type,vis);
+    const ca=["arrived","started","done"].includes(status)?chargeAnswer(b,acc,a):{ok:true};if(ca.err)return setErr(ca.err);
+    if(ca.L)audit("session",ca.r==="waive"?"استثناء لغي متأخر/غياب (المرة الجاية)":"الغياب/اللغي المتأخر اتحسب (اتأكد المرة الجاية)",{target:a.patientName,date:a.date,info:ca.L.map(v=>dmy(v.date)).join("، ")+(ca.why?` · ${ca.why}`:"")});
+    flushPatients(b,acc);
     if(a.media?.length&&!a.photosCopied){a.media.forEach((data,i)=>b.set(S.db.doc(`photos/a_${id}_${i}`),{patientId:a.patientId,data,at:Date.now(),from:"session",date:a.date,by:a.endBy||a.startBy||"",note:a.docNote||""}));upd.photosCopied=true}
     upd.visitId=id;upd.credit=doc2?{mode:"split",a:doc1,b:doc2}:{mode:"full",a:doc1};upd.creditSet=status==="done";
   }
@@ -3103,36 +3129,52 @@ async function quickArrive(id){if(lockBlock(S.appts[id]?.date))return;ptChanged(
    nothing is taken from the package or charged until the owner switches that on (cfg lateCharge). An exception (with a reason) never counts */
 const CANCEL_REASONS=["المريض لغى","المركز لغى","اتأجل لميعاد تاني","محضرش من غير ما يبلغ"];
 function apptAt(a){const d=new Date(`${a.date}T${a.time||"12:00"}:00`);return isNaN(d)?null:d}
-function cancelFields(a,reason,when){
-  if(reason==="محضرش من غير ما يبلغ")return{cancelBy:"patient",lateCancel:true,cancelAt:null,cancelHrs:0};
-  if(reason!=="المريض لغى")return{cancelBy:/المركز/.test(reason)?"clinic":"moved",lateCancel:false,cancelAt:null,cancelHrs:null};
-  const at=apptAt(a),w=when?new Date(when):null;if(!at||!w||isNaN(w))return{_err:"اكتب المريض لغى إمتى"};
-  const h=Math.round((at-w)/36e5*10)/10;return{cancelBy:"patient",cancelAt:when,cancelHrs:h,lateCancel:h<24};
-}
+function cancelFields(a,reason,pfx){
+  if(reason==="محضرش من غير ما يبلغ")return{cancelBy:"patient",lateCancel:true,cancelWhen:"noshow",cancelAt:Date.now(),cancelHrs:null,cancelNote:null};
+  if(reason==="المريض لغى"){const w=pfx?radio(pfx+"_when"):"";if(!w)return{_err:"اختار: لغى قبل الميعاد بـ 24 ساعة أو أكتر، ولا أقل"};return{cancelBy:"patient",lateCancel:w==="late",cancelWhen:w,cancelAt:Date.now(),cancelHrs:null,cancelNote:null}}
+  if(reason==="المركز لغى"){const why=pfx?val(pfx+"_why").trim():"";if(!why)return{_err:"اكتب المركز لغى ليه"};return{cancelBy:"clinic",lateCancel:false,cancelWhen:null,cancelNote:why,cancelAt:Date.now(),cancelHrs:null}}
+  return{cancelBy:"moved",lateCancel:false,cancelWhen:null,cancelNote:null,cancelAt:Date.now(),cancelHrs:null}}
 function hrsTxt(h){if(h==null)return "";if(h<=0)return "بعد الميعاد";if(h<1)return `قبلها بـ ${Math.max(1,Math.round(h*60))} دقيقة`;if(h<48)return `قبلها بـ ${Math.round(h)} ساعة`;return `قبلها بـ ${Math.round(h/24)} يوم`}
-function cancelWhenHtml(pfx,a){const n=new Date(),d=n.toLocaleDateString("en-CA"),t=nowHM();
-  return `<div id="${pfx}_whenbox" class="grid2" hidden><label class="f">المريض لغى يوم<input type="date" id="${pfx}_wd" value="${a.date<d?a.date:d}"></label><label class="f">الساعة<input type="time" id="${pfx}_wt" value="${a.date<d?(a.time||t):t}"></label></div><div class="note" id="${pfx}_wnote" hidden></div>`}
-function wireCancelWhen(pfx,a,getReason){const box=document.getElementById(pfx+"_whenbox"),nt=document.getElementById(pfx+"_wnote");if(!box)return;
-  const upd=()=>{const r=getReason();box.hidden=r!=="المريض لغى";const f=r?cancelFields(a,r,`${val(pfx+"_wd")}T${val(pfx+"_wt")}`):null;nt.hidden=!f||!(r==="المريض لغى"||r==="محضرش من غير ما يبلغ");
-    if(f&&!f._err)nt.innerHTML=f.lateCancel?`<b style="color:var(--bad)">لغي متأخر</b>${r==="المريض لغى"?` (${esc(hrsTxt(f.cancelHrs))})`:" (مجاش من غير ما يقول)"}. بيتسجل بس، ومش بيتخصم من الباكدج ولا بيتحاسب لحد ما د. محي يفعّل ده.`:`<b>لغي بدري</b> (${esc(hrsTxt(f.cancelHrs))}): مش بيتحسب.`};
-  [pfx+"_wd",pfx+"_wt"].forEach(i=>document.getElementById(i).addEventListener("input",upd));return upd}
+/* late cancels and no-shows count against the patient only once the owner switches it on (cfg/rules lateCharge) */
+function lateOn(){return !!S.rules?.lateCharge}
+function cancelWhenHtml(pfx,a){
+  return `<div id="${pfx}_whenbox" style="display:grid;gap:6px" hidden><label class="btn" style="justify-content:flex-start"><input type="radio" name="${pfx}_when" value="early" style="width:auto"> لغى قبل الميعاد بـ 24 ساعة أو أكتر</label><label class="btn" style="justify-content:flex-start"><input type="radio" name="${pfx}_when" value="late" style="width:auto"> لغى قبل الميعاد بأقل من 24 ساعة</label></div>
+  <label class="f" id="${pfx}_whybox" hidden>المركز لغى ليه؟ (لازم)<input id="${pfx}_why" placeholder="مثلاً الدكتور اعتذر، أو الكهربا قاطعة"></label><div class="note" id="${pfx}_wnote" hidden></div>`}
+function wireCancelWhen(pfx,a,getReason){const box=document.getElementById(pfx+"_whenbox"),why=document.getElementById(pfx+"_whybox"),nt=document.getElementById(pfx+"_wnote");if(!box)return;
+  const upd=()=>{const r=getReason(),w=radio(pfx+"_when");box.hidden=r!=="المريض لغى";why.hidden=r!=="المركز لغى";
+    const late=r==="محضرش من غير ما يبلغ"||(r==="المريض لغى"&&w==="late"),early=r==="المريض لغى"&&w==="early";nt.hidden=!(late||early||r==="اتأجل لميعاد تاني"||r==="المركز لغى");
+    nt.innerHTML=late?(a.lateExempt?`<b>استثناء</b>: مش هتتحسب.`:lateOn()?`<b style="color:var(--bad)">${r==="محضرش من غير ما يبلغ"?"مجاش من غير ما يقول":"لغي متأخر"}</b>: هتتحسب عليه جلسة <b>مبدئياً</b>. المرة الجاية لما ييجي هتتسأل: كان عنده سبب؟ لو اتنازلتوا تبقى استثناء ومتتحسبش.`:`<b style="color:var(--bad)">${r==="محضرش من غير ما يبلغ"?"مجاش من غير ما يقول":"لغي متأخر"}</b>: بيتسجل بس، ومش بيتحسب لحد ما د. محي يفعّل «حساب اللغي المتأخر» من الإعدادات.`)
+      :early?`<b>لغي بدري</b>: مش بيتحسب.`:r==="اتأجل لميعاد تاني"?`بعد ما تسجّل هيفتحلك حجز جديد لنفس العيان تختار ميعاده.`:r==="المركز لغى"?`لغي من المركز: مش بيتحسب على العيان.`:""};
+  box.querySelectorAll(`input[name="${pfx}_when"]`).forEach(x=>x.addEventListener("change",upd));return upd}
+/* a late cancel / no-show counted against him (when switched on): a session on his package, or the single price, or waiting for his renewal. No doctor gets anything for it */
+function chargeVisit(b,acc,a){const p=S.patients[a.patientId];if(!p||!lateOn()||a.lateExempt||payerOf(a.patientId))return null;const tid=a.typeId||"";
+  const base={date:a.date,time:a.time||"",patientId:a.patientId,patientName:a.patientName,doctorId:null,doctor2Id:null,typeId:tid,typeName:tid?typeName(tid):"جلسة",apptId:a.id,kind:"session",charge:true,chargeReviewed:false,status:a.status,by:S.mySid,createdAt:Date.now()};
+  const k=packsFor(a.patientId,tid)[0];let vis;
+  if(k)vis={...base,packId:k.id,packName:k.name,packValue:Math.round((k.price||0)/(k.sessions||1)),price:0,discount:0,net:0,paid:0,method:"",discountReason:""};
+  else if(packPatient(a.patientId,tid))vis={...base,pendRenew:true,price:0,discount:0,net:0,paid:0,method:"",discountReason:""};
+  else{const pr=pendPrice(a.patientId,tid)||singleDefault(tid)||0;vis={...base,price:pr,discount:0,net:pr,paid:0,method:"",discountReason:"",parts:partsType(tid)?lastParts(a.patientId,tid):null}}
+  b.set(S.db.doc("visits/"+a.id),vis);visitEffect(acc,vis,1);return vis}
 function sheetQuickCancel(id){const a=S.appts[id];if(!a)return;
   openSheet(`إلغاء ${a.patientName}`,`<p class="sub" style="margin:0">${esc(dayShort(a.date))} ${esc(tShow(a.time))} · ${esc(kindOf(a))}</p>
   <div style="display:grid;gap:8px">${CANCEL_REASONS.map(r=>`<label class="btn" style="justify-content:flex-start"><input type="radio" name="qc_r" value="${r}" style="width:auto"> ${r}</label>`).join("")}</div>
   ${cancelWhenHtml("qc",a)}<div class="err" id="formErr"></div><button class="btn danger" data-act="doCancel" data-id="${id}">سجّل</button>`,
   ()=>{const upd=wireCancelWhen("qc",a,()=>radio("qc_r"));document.querySelectorAll('input[name="qc_r"]').forEach(x=>x.addEventListener("change",upd));upd()})}
 async function doCancel(id){const a=S.appts[id],old=S.visits[id];if(!a)return;if(lockBlock(a.date))return;const reason=radio("qc_r");if(!reason)return setErr("اختار حصل إيه");
-  const noshow=reason==="محضرش من غير ما يبلغ";const cf=cancelFields(a,reason,`${val("qc_wd")}T${val("qc_wt")}`);if(cf._err)return setErr(cf._err);
-  const b=S.db.batch(),acc={};b.update(S.db.doc("appts/"+id),{status:noshow?"noshow":"cancelled",cancelReason:noshow?null:reason,...cf,cancelRec:Date.now(),cancelRecBy:S.mySid});
-  if(old){b.delete(S.db.doc("visits/"+id));visitEffect(acc,old,-1);flushPatients(b,acc)}
-  await b.commit();audit("session",noshow?"سجّل إنه محضرش":"لغى جلسة",{target:a.patientName,date:a.date,info:[reason,cf.cancelBy==="patient"?(cf.lateCancel?"لغي متأخر":"لغي بدري")+(cf.cancelHrs?` (${hrsTxt(cf.cancelHrs)})`:""):"",old?`واتمسح تسجيلها (مدفوع ${money(old.paid||0)})`:""].filter(Boolean).join(" · "),del:!!old&&!!old.paid});
-  if(old){delete S.live.visits[id];forget("visits",id)}closeSheet();toast(noshow?"اتسجل إنه محضرش":"اتلغى")}
+  const noshow=reason==="محضرش من غير ما يبلغ";const cf=cancelFields(a,reason,"qc");if(cf._err)return setErr(cf._err);
+  const status=noshow?"noshow":"cancelled",b=S.db.batch(),acc={};b.update(S.db.doc("appts/"+id),{status,cancelReason:noshow?null:reason,...cf,cancelRec:Date.now(),cancelRecBy:S.mySid});
+  if(old){b.delete(S.db.doc("visits/"+id));visitEffect(acc,old,-1)}
+  const ch=cf.lateCancel?chargeVisit(b,acc,{...a,status}):null;flushPatients(b,acc);
+  await b.commit();audit("session",noshow?"سجّل إنه محضرش":"لغى جلسة",{target:a.patientName,date:a.date,info:[reason,cf.cancelBy==="patient"?(cf.lateCancel?(noshow?"مجاش":"لغي متأخر (أقل من 24 ساعة)"):"لغي بدري (24 ساعة أو أكتر)"):"",cf.cancelNote||"",ch?"اتحسبت عليه جلسة مبدئياً":"",old?`واتمسح تسجيلها (مدفوع ${money(old.paid||0)})`:""].filter(Boolean).join(" · "),del:!!old&&!!old.paid});
+  if(old&&!ch){delete S.live.visits[id];forget("visits",id)}closeSheet();toast(noshow?"اتسجل إنه محضرش":"اتلغى");
+  if(reason==="اتأجل لميعاد تاني")setTimeout(()=>{sheetAppt(null,a.patientId,{doc:apptDocs(a)[0]});const t=document.getElementById("ap_type");if(t&&a.typeId){t.value=a.typeId;t.dispatchEvent(new Event("change"))}},350)}
 function sheetLateExempt(id){const a=S.appts[id];if(!a)return;const x=a.lateExempt;
   openSheet(`استثناء · ${a.patientName}`,`<p class="sub" style="margin:0">لغي متأخر يوم ${esc(dayShort(a.date))} ${esc(tShow(a.time))}${a.cancelHrs?` (${esc(hrsTxt(a.cancelHrs))})`:""}. الاستثناء معناه إنه عمره ما يتحسب، حتى بعد ما حساب اللغي المتأخر يتفعّل.</p>
   <label class="f">سبب الاستثناء (لازم)<input id="lx_reason" value="${esc(x?.reason||"")}" placeholder="مثلاً ظرف طارئ، أو المركز اتأخر عليه"></label><div class="err" id="formErr"></div>
   <div class="bar"><button class="btn primary grow" data-act="saveLateExempt" data-id="${id}">${x?"حفظ":"اعمله استثناء"}</button>${x?`<button class="btn danger" data-act="saveLateExempt" data-id="${id}" data-k="del" data-confirm>شيل الاستثناء</button>`:""}</div>`)}
 async function saveLateExempt(id,del){const a=S.appts[id];if(!a)return;const r=val("lx_reason").trim();if(!del&&!r)return setErr("اكتب سبب الاستثناء");
-  await S.db.doc("appts/"+id).update({lateExempt:del?null:{reason:r,by:S.mySid,at:Date.now()}});audit("session",del?"شال استثناء لغي متأخر":"استثناء لغي متأخر",{target:a.patientName,date:a.date,info:r});closeSheet();toast(del?"اتشال":"اتسجل استثناء")}
+  const b=S.db.batch(),acc={},v=S.visits[id];b.update(S.db.doc("appts/"+id),{lateExempt:del?null:{reason:r,by:S.mySid,at:Date.now()}});
+  if(!del&&v?.charge){b.delete(S.db.doc("visits/"+id));visitEffect(acc,v,-1)} // the provisional session goes back
+  if(del&&!v&&a.lateCancel)chargeVisit(b,acc,{...a,lateExempt:null});flushPatients(b,acc);await b.commit();audit("session",del?"شال استثناء لغي متأخر":"استثناء لغي متأخر",{target:a.patientName,date:a.date,info:r});closeSheet();toast(del?"اتشال":"اتسجل استثناء")}
 /* first visit = كشف: a new patient, or one with no exam, no session and no package yet, is booked as an exam; pick «جلسة» for a first session without an exam */
 function firstVisit(p,exceptId){if(!p)return true;if(num(p.exams)||p.examDate||num(p.count)||(p.packs||[]).length)return false;
   return !Object.values(S.appts).some(a=>a.id!==exceptId&&a.patientId===p.id&&!["cancelled","noshow"].includes(a.status))}
@@ -3628,7 +3670,7 @@ async function loadHistory(id){
     const vs=v.docs.map(rowOf),ps=p.docs.map(rowOf);vs.forEach(x=>{if(!S.visits[x.id])S.old.visits[x.id]=x});ps.forEach(x=>{if(!S.payments[x.id])S.old.payments[x.id]=x});merge();
     const hist=[...vs.map(x=>({d:x.date,t:"v",x})),...ps.map(x=>({d:x.date,t:"p",x}))].sort((a,c)=>(c.d||"").localeCompare(a.d||""));
     if(isAdmin()&&S.patients[id]){const A=acctCheck(S.patients[id],vs,ps);ACK[id]=A;const box=document.getElementById("pt_acct");if(box){box.innerHTML=acctHtml(id,A);const dt=document.getElementById("pt_ledger"),fill=()=>{if(dt.open&&!dt.dataset.f){dt.dataset.f="1";document.getElementById("pt_ledgerBody").innerHTML=ledgerHtml(A)}};dt.addEventListener("toggle",fill);fill()}}
-    el.innerHTML=hist.length?`<div class="hr"></div><h3 style="font-size:15px;margin-bottom:8px">الجلسات والدفعات</h3><div class="list">${hist.map(h=>h.t==="v"?`<button class="row" data-act="editVisit" data-id="${h.x.id}"><span class="t">${esc(h.x.typeName)} ${h.x.completion==="half"?`<span class="chip c-warn">نص</span>`:""}</span><span class="end money">${h.x.packId?`<span class="chip c-teal">باكدج</span>`:h.x.pendRenew?`<span class="chip c-warn">مستنية التجديد · أو ${money(pendPrice(h.x.patientId,h.x.typeId)||0)}</span>`:money(h.x.net)}</span><span class="m">${esc(h.x.date)} · ${esc(staffName(h.x.doctorId))}</span><span class="end m">${h.x.packId?esc(h.x.packName||""):`دفع ${money(h.x.paid)} ${METHODS[h.x.method]||""}`}${h.x.discount?` · خصم ${money(h.x.discount)}`:""}</span></button>`:`<button class="row" data-act="editPay" data-id="${h.x.id}"><span class="t">${h.x.kind==="discount"?`<span class="chip c-acc">خصم</span> ${esc(h.x.reason||"")}`:`دفعة ${h.x.note?"· "+esc(h.x.note):""}`}</span><span class="end money">${money(h.x.amount)}</span><span class="m">${esc(h.x.date)} · ${METHODS[h.x.method]||""}</span><span></span></button>`).join("")}</div>`:"";
+    el.innerHTML=hist.length?`<div class="hr"></div><h3 style="font-size:15px;margin-bottom:8px">الجلسات والدفعات</h3><div class="list">${hist.map(h=>h.t==="v"?`<button class="row" data-act="editVisit" data-id="${h.x.id}"><span class="t">${esc(h.x.typeName)} ${h.x.completion==="half"?`<span class="chip c-warn">نص</span>`:""}</span><span class="end money">${h.x.charge?`<span class="chip c-bad">${h.x.status==="noshow"?"مجاش":"لغي متأخر"} · اتحسبت${h.x.chargeReviewed?"":" مبدئياً"}</span> `:""}${h.x.packId?`<span class="chip c-teal">باكدج</span>`:h.x.pendRenew?`<span class="chip c-warn">مستنية التجديد · أو ${money(pendPrice(h.x.patientId,h.x.typeId)||0)}</span>`:money(h.x.net)}</span><span class="m">${esc(h.x.date)} · ${esc(staffName(h.x.doctorId))}</span><span class="end m">${h.x.packId?esc(h.x.packName||""):`دفع ${money(h.x.paid)} ${METHODS[h.x.method]||""}`}${h.x.discount?` · خصم ${money(h.x.discount)}`:""}</span></button>`:`<button class="row" data-act="editPay" data-id="${h.x.id}"><span class="t">${h.x.kind==="discount"?`<span class="chip c-acc">خصم</span> ${esc(h.x.reason||"")}`:`دفعة ${h.x.note?"· "+esc(h.x.note):""}`}</span><span class="end money">${money(h.x.amount)}</span><span class="m">${esc(h.x.date)} · ${METHODS[h.x.method]||""}</span><span></span></button>`).join("")}</div>`:"";
   }catch(e){el.innerHTML=`<p class="sub">سجل الجلسات مش متاح دلوقتي.</p>`}
 }
 /* account check: rebuilds a patient's balance from the records themselves and says in words what doesn't add up */
@@ -3994,7 +4036,7 @@ document.addEventListener("change",e=>{
   if(id==="auWho"||id==="auKind"){S.ui[id]=e.target.value;e.target.blur();render()}
   if(e.target.dataset.act==="srcScope"){S.ui.srcAll=e.target.value==="all";e.target.blur();render()}
 });
-const OWNER_ACTS=new Set(["lateEntries","extMarkPaid","editShift","saveShift","shiftCopy","sessCount","expAna","dailyRev","dailyRevPdf","dailyRevWa","dayRep","dayRepWa","dayWa","dayCopy","openDay","waCompare","askReview","reviewLinkSave","rentEdit","rentSave","rentOk","setGeo","toggleGeo","saveCfg","backup","setupAlerts","toggleAlerts","testAlert","setBackfill","stopBackfill","delStaff","lockMonth","unlockMonth","mStat","tagPack","reviewCounts","rvFix","rvPack","lymphFix","mennaFix","mennaMove","mennaAdd","mennaClose","hadeerSave","extMerge","preComm","pcRead","pcSave","attTo10","dropDeduct","newInst","saveInst","payInst","unpayInst","delInst","extUnpayPeriod","octReset","addBonus","saveBonus","delBonus","monthReport","setAdjust","clearAdjust","addFixed","delFixed","pubPay","bkLater","restoreMerge","restoreExact","drawerOpen","okDup","delDupAppt","doImport","hideImport","moveOwner","absence","saveLeave","warnings","saveWarning","delWarning","newExt","editExt","saveExt","extUnpay","addRate","rmRate","extManual","saveExtManual","delExtManual","settleExtManual","extPaste","saveExtPaste"]);
+const OWNER_ACTS=new Set(["toggleLate","lateEntries","extMarkPaid","editShift","saveShift","shiftCopy","sessCount","expAna","dailyRev","dailyRevPdf","dailyRevWa","dayRep","dayRepWa","dayWa","dayCopy","openDay","waCompare","askReview","reviewLinkSave","rentEdit","rentSave","rentOk","setGeo","toggleGeo","saveCfg","backup","setupAlerts","toggleAlerts","testAlert","setBackfill","stopBackfill","delStaff","lockMonth","unlockMonth","mStat","tagPack","reviewCounts","rvFix","rvPack","lymphFix","mennaFix","mennaMove","mennaAdd","mennaClose","hadeerSave","extMerge","preComm","pcRead","pcSave","attTo10","dropDeduct","newInst","saveInst","payInst","unpayInst","delInst","extUnpayPeriod","octReset","addBonus","saveBonus","delBonus","monthReport","setAdjust","clearAdjust","addFixed","delFixed","pubPay","bkLater","restoreMerge","restoreExact","drawerOpen","okDup","delDupAppt","doImport","hideImport","moveOwner","absence","saveLeave","warnings","saveWarning","delWarning","newExt","editExt","saveExt","extUnpay","addRate","rmRate","extManual","saveExtManual","delExtManual","settleExtManual","extPaste","saveExtPaste"]);
 const ATT_ACTS=new Set(["editAtt","saveAtt","delAtt"]);
 const ADMIN_ACTS=new Set(["acctDisc","pendToPack","savePendToPack","rvOk","rvPreOk","rvPreOkAll","rvPre","rmPkDisc","rvPaper","rvCnt","pastCame","lateExempt","saveLateExempt","rvExam","payerMove","impPaper","impSave","lost","lostRemind","lostBook","lostOff","debts","debtSort","debtRemind","acctLink","acctFix","pendList","pendOpen","quickArrive","quickCancel","doCancel","openSession","saveSession","newWalkin","saveWalkin","newAppt","editAppt","saveAppt","apptConfirm","saveApptConfirm","apptArrive","apptFinish","apptNoShow","apptCancel","sellPack","saveSellPack","cancelPack","doCancelPack","refundPack","saveRefund","discount","saveDiscount","quickAdd","saveQuick","pasteList","savePaste","newPackType","editPackType","savePackType","delPackType","newVisit","editVisit","saveVisit","delVisit","newPay","payFor","payPack","statList","newPayerType","editPayerType","savePayerType","payerPay","savePayerPay","payerBill","payerPreview","payerIssue","payerOldBill","remind","newRate","editRate","saveRate","delRate","editPackUse","savePackUse","newInvoice","newReport","openReport","rpSave","rpDel","extPeriod","extPay","extPayAll","editPay","savePay","delPay","review","reviewDone","approve","reject","newPatient","openPatient","savePatient","delPatient","newExp","editExp","saveExp","delExp","newStaff","editStaff","saveStaff","makeLogin","saveLogin","newType","editType","saveType","delType"]);
 document.addEventListener("click",async e=>{
@@ -4135,6 +4177,7 @@ document.addEventListener("click",async e=>{
     case "rvCnt":guard(t,()=>rvCnt(id));break;
     case "rvPre":guard(t,()=>rvPre(id,t.dataset.k,t.dataset.n));break;
     case "rvOk":guard(t,()=>rvOk(id,t.dataset.k,t.dataset.n));break;
+    case "toggleLate":guard(t,async()=>{const on=!lateOn();await S.db.doc("cfg/rules").set({lateCharge:on,lateAt:Date.now(),lateBy:S.mySid},{merge:true});audit("settings",on?"شغّل حساب اللغي المتأخر والغياب":"قفل حساب اللغي المتأخر والغياب",{});toast(on?"اتشغّل":"اتقفل")});break;
     case "acctDisc":guard(t,()=>acctDisc(id));break;
     case "lateEntries":sheetLateEntries(t.dataset.m);break;
     case "pendToPack":sheetPendToPack(id);break;
