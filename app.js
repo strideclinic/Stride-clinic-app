@@ -10,7 +10,7 @@ const CFG=window.STRIDE_FIREBASE_CONFIG||{};
 const DOMAIN="users.stride-clinic.app";
 const USER_RE=/^[a-z0-9._\-]{3,30}$/;
 const LOG_KEEP_DAYS=60;
-const APP_VERSION="5 ديسمبر · 158";
+const APP_VERSION="5 ديسمبر · 159";
 /* ---------- state ---------- */
 const S={db:null,auth:null,uid:null,profile:null,role:null,mySid:null,settingUp:false,setupDone:null,
   staff:{},types:[],prices:{},pdir:{},patients:{},log:{},config:null,users:{},usernames:{},myUsername:"",
@@ -3137,9 +3137,12 @@ function cancelFields(a,reason,pfx){
 function hrsTxt(h){if(h==null)return "";if(h<=0)return "بعد الميعاد";if(h<1)return `قبلها بـ ${Math.max(1,Math.round(h*60))} دقيقة`;if(h<48)return `قبلها بـ ${Math.round(h)} ساعة`;return `قبلها بـ ${Math.round(h/24)} يوم`}
 /* late cancels and no-shows count against the patient only once the owner switches it on (cfg/rules lateCharge) */
 function lateOn(){return !!S.rules?.lateCharge}
-function cancelWhenHtml(pfx,a){
-  return `<div id="${pfx}_whenbox" style="display:grid;gap:6px" hidden><label class="btn" style="justify-content:flex-start"><input type="radio" name="${pfx}_when" value="early" style="width:auto"> لغى قبل الميعاد بـ 24 ساعة أو أكتر</label><label class="btn" style="justify-content:flex-start"><input type="radio" name="${pfx}_when" value="late" style="width:auto"> لغى قبل الميعاد بأقل من 24 ساعة</label></div>
-  <label class="f" id="${pfx}_whybox" hidden>المركز لغى ليه؟ (لازم)<input id="${pfx}_why" placeholder="مثلاً الدكتور اعتذر، أو الكهربا قاطعة"></label><div class="note" id="${pfx}_wnote" hidden></div>`}
+/* small follow-up questions under the reason they belong to (part: when / why / note; none = all three) */
+function cancelWhenHtml(pfx,a,part){const sm="font-size:13px;font-weight:400;display:flex;gap:6px;align-items:center";
+  const when=`<div id="${pfx}_whenbox" style="display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center;margin:-2px 10px 4px;padding:6px 10px;border-inline-start:3px solid var(--line,#d9e2ef)" hidden><span class="sub" style="font-size:12px">لغى إمتى؟</span><label style="${sm}"><input type="radio" name="${pfx}_when" value="early" style="width:auto"> قبلها بـ 24 ساعة أو أكتر</label><label style="${sm}"><input type="radio" name="${pfx}_when" value="late" style="width:auto"> قبلها بأقل من 24 ساعة</label></div>`;
+  const why=`<label class="f" id="${pfx}_whybox" style="margin:-2px 10px 4px;font-size:13px" hidden>المركز لغى ليه؟ (لازم)<input id="${pfx}_why" placeholder="مثلاً الدكتور اعتذر، أو الكهربا قاطعة"></label>`;
+  const note=`<div class="note" id="${pfx}_wnote" style="font-size:13px" hidden></div>`;
+  return part==="when"?when:part==="why"?why:part==="note"?note:when+why+note}
 function wireCancelWhen(pfx,a,getReason){const box=document.getElementById(pfx+"_whenbox"),why=document.getElementById(pfx+"_whybox"),nt=document.getElementById(pfx+"_wnote");if(!box)return;
   const upd=()=>{const r=getReason(),w=radio(pfx+"_when");box.hidden=r!=="المريض لغى";why.hidden=r!=="المركز لغى";
     const late=r==="محضرش من غير ما يبلغ"||(r==="المريض لغى"&&w==="late"),early=r==="المريض لغى"&&w==="early";nt.hidden=!(late||early||r==="اتأجل لميعاد تاني"||r==="المركز لغى");
@@ -3156,8 +3159,8 @@ function chargeVisit(b,acc,a){const p=S.patients[a.patientId];if(!p||!lateOn()||
   b.set(S.db.doc("visits/"+a.id),vis);visitEffect(acc,vis,1);return vis}
 function sheetQuickCancel(id){const a=S.appts[id];if(!a)return;
   openSheet(`إلغاء ${a.patientName}`,`<p class="sub" style="margin:0">${esc(dayShort(a.date))} ${esc(tShow(a.time))} · ${esc(kindOf(a))}</p>
-  <div style="display:grid;gap:8px">${CANCEL_REASONS.map(r=>`<label class="btn" style="justify-content:flex-start"><input type="radio" name="qc_r" value="${r}" style="width:auto"> ${r}</label>`).join("")}</div>
-  ${cancelWhenHtml("qc",a)}<div class="err" id="formErr"></div><button class="btn danger" data-act="doCancel" data-id="${id}">سجّل</button>`,
+  <div style="display:grid;gap:8px">${CANCEL_REASONS.map(r=>`<label class="btn" style="justify-content:flex-start"><input type="radio" name="qc_r" value="${r}" style="width:auto"> ${r}</label>${r==="المريض لغى"?cancelWhenHtml("qc",a,"when"):r==="المركز لغى"?cancelWhenHtml("qc",a,"why"):""}`).join("")}</div>
+  ${cancelWhenHtml("qc",a,"note")}<div class="err" id="formErr"></div><button class="btn danger" data-act="doCancel" data-id="${id}">سجّل</button>`,
   ()=>{const upd=wireCancelWhen("qc",a,()=>radio("qc_r"));document.querySelectorAll('input[name="qc_r"]').forEach(x=>x.addEventListener("change",upd));upd()})}
 async function doCancel(id){const a=S.appts[id],old=S.visits[id];if(!a)return;if(lockBlock(a.date))return;const reason=radio("qc_r");if(!reason)return setErr("اختار حصل إيه");
   const noshow=reason==="محضرش من غير ما يبلغ";const cf=cancelFields(a,reason,"qc");if(cf._err)return setErr(cf._err);
