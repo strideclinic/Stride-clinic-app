@@ -10,7 +10,7 @@ const CFG=window.STRIDE_FIREBASE_CONFIG||{};
 const DOMAIN="users.stride-clinic.app";
 const USER_RE=/^[a-z0-9._\-]{3,30}$/;
 const LOG_KEEP_DAYS=60;
-const APP_VERSION="5 ديسمبر · 159";
+const APP_VERSION="5 ديسمبر · 160";
 /* ---------- state ---------- */
 const S={db:null,auth:null,uid:null,profile:null,role:null,mySid:null,settingUp:false,setupDone:null,
   staff:{},types:[],prices:{},pdir:{},patients:{},log:{},config:null,users:{},usernames:{},myUsername:"",
@@ -2432,9 +2432,9 @@ function remindBtn(a){
 function cancelWho(a){if(a.status==="noshow")return "محضرش من غير ما يبلغ";const r=a.cancelReason||"";
   return /المريض/.test(r)?"المريض لغى":/المركز/.test(r)?"المركز لغى":/اتأجل/.test(r)?"اتأجل لميعاد تاني":r||"اتلغى"}
 function lateChipOf(a){if(a.cancelBy==="clinic"&&a.cancelNote)return `<span class="chip c-mute">${esc(a.cancelNote)}</span>`;
-  if(!a.lateCancel)return a.cancelBy==="patient"?`<span class="chip c-ok">لغي بدري${a.cancelHrs!=null?` · ${esc(hrsTxt(a.cancelHrs))}`:" (24 ساعة أو أكتر)"}</span>`:"";
-  const v=S.visits[a.id];if(v?.charge&&!a.lateExempt)return `<span class="chip c-bad">${a.status==="noshow"?"مجاش":"لغي متأخر"} · اتحسبت عليه${v.chargeReviewed?"":" مبدئياً"}</span>`;
-  return a.lateExempt?`<span class="chip c-acc">استثناء: ${esc(a.lateExempt.reason||"")}</span>`:`<span class="chip c-warn">لغي متأخر${a.cancelHrs?` · ${esc(hrsTxt(a.cancelHrs))}`:""}</span>`}
+  if(!a.lateCancel)return a.cancelBy==="patient"||(a.cancelBy==="moved"&&a.cancelWhen)?`<span class="chip c-ok">${a.cancelBy==="moved"?"أجّل بدري":"لغي بدري"}${a.cancelHrs!=null?` · ${esc(hrsTxt(a.cancelHrs))}`:" (24 ساعة أو أكتر)"}</span>`:"";
+  const v=S.visits[a.id];if(v?.charge&&!a.lateExempt)return `<span class="chip c-bad">${a.status==="noshow"?"مجاش":(a.cancelBy==="moved"?"أجّل متأخر":"لغي متأخر")} · اتحسبت عليه${v.chargeReviewed?"":" مبدئياً"}</span>`;
+  return a.lateExempt?`<span class="chip c-acc">استثناء: ${esc(a.lateExempt.reason||"")}</span>`:`<span class="chip c-warn">${a.cancelBy==="moved"?"أجّل متأخر":"لغي متأخر"}${a.cancelHrs?` · ${esc(hrsTxt(a.cancelHrs))}`:""}</span>`}
 function cancelledList(list,view){ // cancelled / no-show at the end, so the day's full schedule stays visible
   const off=list.filter(a=>["cancelled","noshow"].includes(a.status));if(!off.length)return "";
   return `<h3 style="font-size:14px;margin:14px 0 6px">اتلغوا أو محضروش (${off.length})</h3><div class="list">${off.map(a=>`<div class="row stack" style="cursor:default;opacity:.85"><span class="t">${esc(tShow(a.time))} · ${view==="admin"?patLink(a):esc(a.patientName)} <span class="chip ${a.status==="noshow"?"c-warn":"c-bad"}">${esc(cancelWho(a))}</span> ${view==="admin"?lateChipOf(a):""}</span>
@@ -3095,7 +3095,7 @@ async function saveSession(id){
     if(cf.lateCancel)chargeVisit(b,acc,{...a,status});flushPatients(b,acc);
     await b.commit();audit("session",status==="cancelled"?"لغى جلسة":"سجّل إنه محضرش",{target:a.patientName,date:a.date,info:old?`واتمسح تسجيلها (السعر ${money(old.net||0)}، مدفوع ${money(old.paid||0)})`:"",del:!!old&&!!(old.paid)});
     if(old&&!(cf.lateCancel&&lateOn())){delete S.live.visits[id];forget("visits",id)}closeSheet();toast(status==="cancelled"?"اتسجل إنه كنسل":"اتسجل إنه محضرش");
-    if(status==="cancelled"&&val("s_creason")==="اتأجل لميعاد تاني")setTimeout(()=>sheetAppt(null,a.patientId,{doc:apptDocs(a)[0]}),350);return;
+    if(status==="cancelled"&&val("s_creason")==="اتأجل لميعاد تاني")setTimeout(()=>rebook(a,cf.movedTo),350);return;
   }
   const doc1=val("s_doc1"),doc2=val("s_doc2")&&val("s_doc2")!==doc1?val("s_doc2"):"";
   const upd={status,arrivedT:val("s_arr")||null,startT:val("s_start")||null,endT:val("s_end")||null,cancelReason:null,doctors:[...new Set([...apptDocs(a),doc1,doc2].filter(Boolean))]};
@@ -3133,6 +3133,8 @@ function cancelFields(a,reason,pfx){
   if(reason==="محضرش من غير ما يبلغ")return{cancelBy:"patient",lateCancel:true,cancelWhen:"noshow",cancelAt:Date.now(),cancelHrs:null,cancelNote:null};
   if(reason==="المريض لغى"){const w=pfx?radio(pfx+"_when"):"";if(!w)return{_err:"اختار: لغى قبل الميعاد بـ 24 ساعة أو أكتر، ولا أقل"};return{cancelBy:"patient",lateCancel:w==="late",cancelWhen:w,cancelAt:Date.now(),cancelHrs:null,cancelNote:null}}
   if(reason==="المركز لغى"){const why=pfx?val(pfx+"_why").trim():"";if(!why)return{_err:"اكتب المركز لغى ليه"};return{cancelBy:"clinic",lateCancel:false,cancelWhen:null,cancelNote:why,cancelAt:Date.now(),cancelHrs:null}}
+  if(reason==="اتأجل لميعاد تاني"){const w=pfx?radio(pfx+"_mwhen"):"";if(pfx&&!w)return{_err:"اختار: أجّل قبل الميعاد بـ 24 ساعة أو أكتر، ولا أقل"};
+    return{cancelBy:"moved",lateCancel:w==="late",cancelWhen:w||null,cancelNote:null,cancelAt:Date.now(),cancelHrs:null,movedTo:pfx?{date:val(pfx+"_nd")||a.date||"",time:val(pfx+"_nt")||""}:null}}
   return{cancelBy:"moved",lateCancel:false,cancelWhen:null,cancelNote:null,cancelAt:Date.now(),cancelHrs:null}}
 function hrsTxt(h){if(h==null)return "";if(h<=0)return "بعد الميعاد";if(h<1)return `قبلها بـ ${Math.max(1,Math.round(h*60))} دقيقة`;if(h<48)return `قبلها بـ ${Math.round(h)} ساعة`;return `قبلها بـ ${Math.round(h/24)} يوم`}
 /* late cancels and no-shows count against the patient only once the owner switches it on (cfg/rules lateCharge) */
@@ -3142,13 +3144,18 @@ function cancelWhenHtml(pfx,a,part){const sm="font-size:13px;font-weight:400;dis
   const when=`<div id="${pfx}_whenbox" style="display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center;margin:-2px 10px 4px;padding:6px 10px;border-inline-start:3px solid var(--line,#d9e2ef)" hidden><span class="sub" style="font-size:12px">لغى إمتى؟</span><label style="${sm}"><input type="radio" name="${pfx}_when" value="early" style="width:auto"> قبلها بـ 24 ساعة أو أكتر</label><label style="${sm}"><input type="radio" name="${pfx}_when" value="late" style="width:auto"> قبلها بأقل من 24 ساعة</label></div>`;
   const why=`<label class="f" id="${pfx}_whybox" style="margin:-2px 10px 4px;font-size:13px" hidden>المركز لغى ليه؟ (لازم)<input id="${pfx}_why" placeholder="مثلاً الدكتور اعتذر، أو الكهربا قاطعة"></label>`;
   const note=`<div class="note" id="${pfx}_wnote" style="font-size:13px" hidden></div>`;
-  return part==="when"?when:part==="why"?why:part==="note"?note:when+why+note}
-function wireCancelWhen(pfx,a,getReason){const box=document.getElementById(pfx+"_whenbox"),why=document.getElementById(pfx+"_whybox"),nt=document.getElementById(pfx+"_wnote");if(!box)return;
-  const upd=()=>{const r=getReason(),w=radio(pfx+"_when");box.hidden=r!=="المريض لغى";why.hidden=r!=="المركز لغى";
-    const late=r==="محضرش من غير ما يبلغ"||(r==="المريض لغى"&&w==="late"),early=r==="المريض لغى"&&w==="early";nt.hidden=!(late||early||r==="اتأجل لميعاد تاني"||r==="المركز لغى");
+  const move=`<div id="${pfx}_movebox" style="display:grid;gap:6px;margin:-2px 10px 4px;padding:6px 10px;border-inline-start:3px solid var(--line,#d9e2ef)" hidden>
+    <div style="display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center"><span class="sub" style="font-size:12px">أجّل إمتى؟</span><label style="${sm}"><input type="radio" name="${pfx}_mwhen" value="early" style="width:auto"> قبلها بـ 24 ساعة أو أكتر</label><label style="${sm}"><input type="radio" name="${pfx}_mwhen" value="late" style="width:auto"> قبلها بأقل من 24 ساعة</label></div>
+    <div style="display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center"><span class="sub" style="font-size:12px">اتأجل لـ</span><label style="${sm}"><input type="radio" name="${pfx}_mto" value="time" style="width:auto"> ساعة تانية نفس اليوم</label><label style="${sm}"><input type="radio" name="${pfx}_mto" value="day" style="width:auto"> يوم تاني</label></div>
+    <div class="grid2" style="font-size:13px"><label class="f" id="${pfx}_ndbox" hidden>اليوم الجديد<input type="date" id="${pfx}_nd" value="${esc(a.date||"")}"></label><label class="f">الساعة الجديدة<input type="time" id="${pfx}_nt" value=""></label></div></div>`;
+  return part==="when"?when:part==="why"?why:part==="note"?note:part==="move"?move:when+why+move+note}
+function wireCancelWhen(pfx,a,getReason){const box=document.getElementById(pfx+"_whenbox"),why=document.getElementById(pfx+"_whybox"),mv=document.getElementById(pfx+"_movebox"),nt=document.getElementById(pfx+"_wnote");if(!box)return;
+  const upd=()=>{const r=getReason(),w=radio(pfx+"_when"),mw=radio(pfx+"_mwhen");box.hidden=r!=="المريض لغى";why.hidden=r!=="المركز لغى";if(mv){mv.hidden=r!=="اتأجل لميعاد تاني";const nd=document.getElementById(pfx+"_ndbox");if(nd)nd.hidden=radio(pfx+"_mto")!=="day";if(radio(pfx+"_mto")==="time")document.getElementById(pfx+"_nd").value=a.date||""}
+    const late=r==="محضرش من غير ما يبلغ"||(r==="المريض لغى"&&w==="late")||(r==="اتأجل لميعاد تاني"&&mw==="late"),early=(r==="المريض لغى"&&w==="early")||(r==="اتأجل لميعاد تاني"&&mw==="early");nt.hidden=!(late||early||r==="اتأجل لميعاد تاني"||r==="المركز لغى");
+    if(late&&r==="اتأجل لميعاد تاني"){nt.innerHTML=(a.lateExempt?`<b>استثناء</b>: مش هتتحسب.`:lateOn()?`<b style="color:var(--bad)">أجّل متأخر</b> (أقل من 24 ساعة): هتتحسب عليه الجلسة دي <b>مبدئياً</b>، والمرة الجاية هتتسأل كان عنده سبب.`:`<b style="color:var(--bad)">أجّل متأخر</b> (أقل من 24 ساعة): بيتسجل بس، ومش بيتحسب لحد ما د. محي يفعّل «حساب اللغي المتأخر».`)+` بعد ما تسجّل هيفتحلك الحجز الجديد.`;return}
     nt.innerHTML=late?(a.lateExempt?`<b>استثناء</b>: مش هتتحسب.`:lateOn()?`<b style="color:var(--bad)">${r==="محضرش من غير ما يبلغ"?"مجاش من غير ما يقول":"لغي متأخر"}</b>: هتتحسب عليه جلسة <b>مبدئياً</b>. المرة الجاية لما ييجي هتتسأل: كان عنده سبب؟ لو اتنازلتوا تبقى استثناء ومتتحسبش.`:`<b style="color:var(--bad)">${r==="محضرش من غير ما يبلغ"?"مجاش من غير ما يقول":"لغي متأخر"}</b>: بيتسجل بس، ومش بيتحسب لحد ما د. محي يفعّل «حساب اللغي المتأخر» من الإعدادات.`)
-      :early?`<b>لغي بدري</b>: مش بيتحسب.`:r==="اتأجل لميعاد تاني"?`بعد ما تسجّل هيفتحلك حجز جديد لنفس العيان تختار ميعاده.`:r==="المركز لغى"?`لغي من المركز: مش بيتحسب على العيان.`:""};
-  box.querySelectorAll(`input[name="${pfx}_when"]`).forEach(x=>x.addEventListener("change",upd));return upd}
+      :early?`<b>${r==="اتأجل لميعاد تاني"?"أجّل بدري":"لغي بدري"}</b>: مش بيتحسب.${r==="اتأجل لميعاد تاني"?" بعد ما تسجّل هيفتحلك الحجز الجديد بالميعاد ده تأكده.":""}`:r==="اتأجل لميعاد تاني"?`بعد ما تسجّل هيفتحلك الحجز الجديد بالميعاد ده تأكده.`:r==="المركز لغى"?`لغي من المركز: مش بيتحسب على العيان.`:""};
+  box.querySelectorAll(`input[name="${pfx}_when"]`).forEach(x=>x.addEventListener("change",upd));mv?.querySelectorAll(`input[name="${pfx}_mwhen"],input[name="${pfx}_mto"]`).forEach(x=>x.addEventListener("change",upd));return upd}
 /* a late cancel / no-show counted against him (when switched on): a session on his package, or the single price, or waiting for his renewal. No doctor gets anything for it */
 function chargeVisit(b,acc,a){const p=S.patients[a.patientId];if(!p||!lateOn()||a.lateExempt||payerOf(a.patientId))return null;const tid=a.typeId||"";
   const base={date:a.date,time:a.time||"",patientId:a.patientId,patientName:a.patientName,doctorId:null,doctor2Id:null,typeId:tid,typeName:tid?typeName(tid):"جلسة",apptId:a.id,kind:"session",charge:true,chargeReviewed:false,status:a.status,by:S.mySid,createdAt:Date.now()};
@@ -3159,7 +3166,7 @@ function chargeVisit(b,acc,a){const p=S.patients[a.patientId];if(!p||!lateOn()||
   b.set(S.db.doc("visits/"+a.id),vis);visitEffect(acc,vis,1);return vis}
 function sheetQuickCancel(id){const a=S.appts[id];if(!a)return;
   openSheet(`إلغاء ${a.patientName}`,`<p class="sub" style="margin:0">${esc(dayShort(a.date))} ${esc(tShow(a.time))} · ${esc(kindOf(a))}</p>
-  <div style="display:grid;gap:8px">${CANCEL_REASONS.map(r=>`<label class="btn" style="justify-content:flex-start"><input type="radio" name="qc_r" value="${r}" style="width:auto"> ${r}</label>${r==="المريض لغى"?cancelWhenHtml("qc",a,"when"):r==="المركز لغى"?cancelWhenHtml("qc",a,"why"):""}`).join("")}</div>
+  <div style="display:grid;gap:8px">${CANCEL_REASONS.map(r=>`<label class="btn" style="justify-content:flex-start"><input type="radio" name="qc_r" value="${r}" style="width:auto"> ${r}</label>${r==="المريض لغى"?cancelWhenHtml("qc",a,"when"):r==="المركز لغى"?cancelWhenHtml("qc",a,"why"):r==="اتأجل لميعاد تاني"?cancelWhenHtml("qc",a,"move"):""}`).join("")}</div>
   ${cancelWhenHtml("qc",a,"note")}<div class="err" id="formErr"></div><button class="btn danger" data-act="doCancel" data-id="${id}">سجّل</button>`,
   ()=>{const upd=wireCancelWhen("qc",a,()=>radio("qc_r"));document.querySelectorAll('input[name="qc_r"]').forEach(x=>x.addEventListener("change",upd));upd()})}
 async function doCancel(id){const a=S.appts[id],old=S.visits[id];if(!a)return;if(lockBlock(a.date))return;const reason=radio("qc_r");if(!reason)return setErr("اختار حصل إيه");
@@ -3169,7 +3176,11 @@ async function doCancel(id){const a=S.appts[id],old=S.visits[id];if(!a)return;if
   const ch=cf.lateCancel?chargeVisit(b,acc,{...a,status}):null;flushPatients(b,acc);
   await b.commit();audit("session",noshow?"سجّل إنه محضرش":"لغى جلسة",{target:a.patientName,date:a.date,info:[reason,cf.cancelBy==="patient"?(cf.lateCancel?(noshow?"مجاش":"لغي متأخر (أقل من 24 ساعة)"):"لغي بدري (24 ساعة أو أكتر)"):"",cf.cancelNote||"",ch?"اتحسبت عليه جلسة مبدئياً":"",old?`واتمسح تسجيلها (مدفوع ${money(old.paid||0)})`:""].filter(Boolean).join(" · "),del:!!old&&!!old.paid});
   if(old&&!ch){delete S.live.visits[id];forget("visits",id)}closeSheet();toast(noshow?"اتسجل إنه محضرش":"اتلغى");
-  if(reason==="اتأجل لميعاد تاني")setTimeout(()=>{sheetAppt(null,a.patientId,{doc:apptDocs(a)[0]});const t=document.getElementById("ap_type");if(t&&a.typeId){t.value=a.typeId;t.dispatchEvent(new Event("change"))}},350)}
+  if(reason==="اتأجل لميعاد تاني")setTimeout(()=>rebook(a,cf.movedTo),350)}
+/* «اتأجل»: the booking sheet opens for the same patient, doctor and type, at the new day / time picked (still to confirm and save there) */
+function rebook(a,to){const d0=S.ui.date;if(to?.date)S.ui.date=to.date;sheetAppt(null,a.patientId,{doc:apptDocs(a)[0],time:to?.time||""});S.ui.date=d0;
+  const t=document.getElementById("ap_type");if(t&&a.typeId){t.value=a.typeId;t.dispatchEvent(new Event("change"))}
+  const dd=document.getElementById("ap_date");if(dd&&to?.date){dd.value=to.date;dd.dispatchEvent(new Event("change"))}const tt=document.getElementById("ap_time");if(tt&&to?.time){tt.value=to.time;tt.dispatchEvent(new Event("change"))}}
 function sheetLateExempt(id){const a=S.appts[id];if(!a)return;const x=a.lateExempt;
   openSheet(`استثناء · ${a.patientName}`,`<p class="sub" style="margin:0">لغي متأخر يوم ${esc(dayShort(a.date))} ${esc(tShow(a.time))}${a.cancelHrs?` (${esc(hrsTxt(a.cancelHrs))})`:""}. الاستثناء معناه إنه عمره ما يتحسب، حتى بعد ما حساب اللغي المتأخر يتفعّل.</p>
   <label class="f">سبب الاستثناء (لازم)<input id="lx_reason" value="${esc(x?.reason||"")}" placeholder="مثلاً ظرف طارئ، أو المركز اتأخر عليه"></label><div class="err" id="formErr"></div>
