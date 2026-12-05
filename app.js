@@ -10,7 +10,7 @@ const CFG=window.STRIDE_FIREBASE_CONFIG||{};
 const DOMAIN="users.stride-clinic.app";
 const USER_RE=/^[a-z0-9._\-]{3,30}$/;
 const LOG_KEEP_DAYS=60;
-const APP_VERSION="5 ديسمبر · 160";
+const APP_VERSION="5 ديسمبر · 161";
 /* ---------- state ---------- */
 const S={db:null,auth:null,uid:null,profile:null,role:null,mySid:null,settingUp:false,setupDone:null,
   staff:{},types:[],prices:{},pdir:{},patients:{},log:{},config:null,users:{},usernames:{},myUsername:"",
@@ -189,7 +189,7 @@ function tabsFor(){
 }
 function render(){
   const who=document.getElementById("who"),tabs=document.getElementById("tabs"),main=document.getElementById("main");
-  if(!S.auth)return;if(S.role==="owner")setTimeout(autoPublishPay,4000);
+  if(!S.auth)return;S._vdK=null;if(S.role==="owner")setTimeout(autoPublishPay,4000);
   if(!S.uid){who.textContent="المعادي";tabs.hidden=true;main.innerHTML=S.setupDone===false?vSetup():S.setupDone==null?`<div class="empty"><b>بيحمّل…</b></div>`:vLogin();return}
   if(S.role==="none"){who.textContent="";tabs.hidden=true;main.innerHTML=`<div class="empty"><b>الحساب ده مش مفعّل</b>ممكن يكون اتوقف أو اتعمله باسورد جديد. كلم د. محي.<div style="margin-top:12px"><button class="btn" data-act="logout">خروج</button></div></div>`;return}
   if(!S.role){main.innerHTML=`<div class="empty"><b>بيحمّل…</b></div>`;return}
@@ -2944,11 +2944,14 @@ function dueChip(a){
   return `<span class="chip c-warn">هيدفع ${money(cur)}${disc}</span>`;
 }
 /* a booking whose day passed and nobody closed it (came / didn't come): counted nowhere until the owner or Reham closes it */
-function pastOpen(a){return (a.date||"")<today()&&!a.walkin&&!["cancelled","noshow"].includes(a.status)&&!S.visits[a.id]&&!a.confirmed&&shownAppt(a)}
+const CLOSED_BEFORE="2026-12-01"; // نوفمبر اتقفل: الحجوزات المفتوحة قبل كده اتقفلت زي ما هي (مش بتتحسب ومش بتظهر في التنبيهات)
+function visDays(){const k=Object.keys(S.visits).length+":"+Object.keys(S.appts).length;if(S._vdK!==k){S._vdK=k;S._vd=new Set(Object.values(S.visits).map(v=>v.patientId+"|"+v.date))}return S._vd}
+function pastOpen(a){return (a.date||"")>=CLOSED_BEFORE&&!visDays().has(a.patientId+"|"+a.date)&&(a.date||"")<today()&&!a.walkin&&!["cancelled","noshow"].includes(a.status)&&!S.visits[a.id]&&!a.confirmed&&shownAppt(a)}
 function pastOpenPanel(){const L=Object.values(S.appts).filter(pastOpen).sort((a,b)=>((a.date||"")+(a.time||"")).localeCompare((b.date||"")+(b.time||"")));if(!L.length)return "";
-  return `<div class="panel" style="border-color:var(--bad)"><h2>حجوزات عدّى معادها ولسه مفتوحة (${L.length})</h2><p class="sub" style="margin:0">مش بتتحسب في أي رقم، لا الباكدج ولا رقم الجلسة الجاية، لحد ما تتقفل. «جه» تسجّلها وتختار على الباكدج ولا منفردة. «مجاش / لغى» تكتب لغى إمتى.</p>
+  if(!S.ui.pastOpen)return `<button class="note tap" data-act="pastToggle" style="display:block;width:100%;text-align:start;cursor:pointer;font:inherit;color:inherit;border-color:var(--bad)">فيه <b>${L.length}</b> حجز عدّى معاده ولسه مفتوح (من ${esc(dayShort(L[0].date))}). <b style="color:var(--bad)">دوس هنا تقفلهم ›</b></button>`;
+  return `<div class="panel" style="border-color:var(--bad)"><div class="bar"><h2 class="grow" style="margin:0">حجوزات عدّى معادها ولسه مفتوحة (${L.length})</h2><button class="btn sm" data-act="pastToggle">اقفل القايمة</button></div><p class="sub" style="margin:0">مش بتتحسب في أي رقم، لا الباكدج ولا رقم الجلسة الجاية، لحد ما تتقفل. «جه» تسجّلها وتختار على الباكدج ولا منفردة. «مجاش / لغى» تكتب لغى إمتى.</p>
   <div class="list">${L.map(a=>`<div class="row stack" style="cursor:default"><span class="t">${esc(dayShort(a.date))} ${esc(tShow(a.time))} · ${esc(a.patientName)}</span><span class="end bar"><button class="btn sm teal" data-act="pastCame" data-id="${a.id}">جه</button><button class="btn sm danger" data-act="quickCancel" data-id="${a.id}">مجاش / لغى</button></span><span class="m">${esc([a.kind==="exam"?"كشف":(a.typeName||"جلسة"),apptDocs(a).map(staffName).join(" + ")].filter(Boolean).join(" · "))}</span><span></span></div>`).join("")}</div></div>`}
-function needsRecord(a){return a.status==="done"&&(!S.visits[a.id]||!a.creditSet)&&shownAppt(a)} // finished, but Reham hasn't settled doctor + money yet
+function needsRecord(a){return (a.date||"")>=CLOSED_BEFORE&&a.status==="done"&&(!S.visits[a.id]||!a.creditSet)&&shownAppt(a)} // finished, but Reham hasn't settled doctor + money yet
 function sameSlot(x,a){return x.patientId===a.patientId&&x.date===a.date&&(x.time===a.time||(!!a.typeId&&x.typeId===a.typeId))}
 function dupOf(a){ // an earlier booking for the same patient, same day, same time or same session type → this one is a duplicate
   if(!a||a.dupOk||["cancelled","noshow"].includes(a.status))return null;
@@ -4052,7 +4055,7 @@ document.addEventListener("change",e=>{
 });
 const OWNER_ACTS=new Set(["toggleLate","lateEntries","extMarkPaid","editShift","saveShift","shiftCopy","sessCount","expAna","dailyRev","dailyRevPdf","dailyRevWa","dayRep","dayRepWa","dayWa","dayCopy","openDay","waCompare","askReview","reviewLinkSave","rentEdit","rentSave","rentOk","setGeo","toggleGeo","saveCfg","backup","setupAlerts","toggleAlerts","testAlert","setBackfill","stopBackfill","delStaff","lockMonth","unlockMonth","mStat","tagPack","reviewCounts","rvFix","rvPack","lymphFix","mennaFix","mennaMove","mennaAdd","mennaClose","hadeerSave","extMerge","preComm","pcRead","pcSave","attTo10","dropDeduct","newInst","saveInst","payInst","unpayInst","delInst","extUnpayPeriod","octReset","addBonus","saveBonus","delBonus","monthReport","setAdjust","clearAdjust","addFixed","delFixed","pubPay","bkLater","restoreMerge","restoreExact","drawerOpen","okDup","delDupAppt","doImport","hideImport","moveOwner","absence","saveLeave","warnings","saveWarning","delWarning","newExt","editExt","saveExt","extUnpay","addRate","rmRate","extManual","saveExtManual","delExtManual","settleExtManual","extPaste","saveExtPaste"]);
 const ATT_ACTS=new Set(["editAtt","saveAtt","delAtt"]);
-const ADMIN_ACTS=new Set(["acctDisc","pendToPack","savePendToPack","rvOk","rvPreOk","rvPreOkAll","rvPre","rmPkDisc","rvPaper","rvCnt","pastCame","lateExempt","saveLateExempt","rvExam","payerMove","impPaper","impSave","lost","lostRemind","lostBook","lostOff","debts","debtSort","debtRemind","acctLink","acctFix","pendList","pendOpen","quickArrive","quickCancel","doCancel","openSession","saveSession","newWalkin","saveWalkin","newAppt","editAppt","saveAppt","apptConfirm","saveApptConfirm","apptArrive","apptFinish","apptNoShow","apptCancel","sellPack","saveSellPack","cancelPack","doCancelPack","refundPack","saveRefund","discount","saveDiscount","quickAdd","saveQuick","pasteList","savePaste","newPackType","editPackType","savePackType","delPackType","newVisit","editVisit","saveVisit","delVisit","newPay","payFor","payPack","statList","newPayerType","editPayerType","savePayerType","payerPay","savePayerPay","payerBill","payerPreview","payerIssue","payerOldBill","remind","newRate","editRate","saveRate","delRate","editPackUse","savePackUse","newInvoice","newReport","openReport","rpSave","rpDel","extPeriod","extPay","extPayAll","editPay","savePay","delPay","review","reviewDone","approve","reject","newPatient","openPatient","savePatient","delPatient","newExp","editExp","saveExp","delExp","newStaff","editStaff","saveStaff","makeLogin","saveLogin","newType","editType","saveType","delType"]);
+const ADMIN_ACTS=new Set(["acctDisc","pendToPack","savePendToPack","rvOk","rvPreOk","rvPreOkAll","rvPre","rmPkDisc","rvPaper","rvCnt","pastCame","pastToggle","lateExempt","saveLateExempt","rvExam","payerMove","impPaper","impSave","lost","lostRemind","lostBook","lostOff","debts","debtSort","debtRemind","acctLink","acctFix","pendList","pendOpen","quickArrive","quickCancel","doCancel","openSession","saveSession","newWalkin","saveWalkin","newAppt","editAppt","saveAppt","apptConfirm","saveApptConfirm","apptArrive","apptFinish","apptNoShow","apptCancel","sellPack","saveSellPack","cancelPack","doCancelPack","refundPack","saveRefund","discount","saveDiscount","quickAdd","saveQuick","pasteList","savePaste","newPackType","editPackType","savePackType","delPackType","newVisit","editVisit","saveVisit","delVisit","newPay","payFor","payPack","statList","newPayerType","editPayerType","savePayerType","payerPay","savePayerPay","payerBill","payerPreview","payerIssue","payerOldBill","remind","newRate","editRate","saveRate","delRate","editPackUse","savePackUse","newInvoice","newReport","openReport","rpSave","rpDel","extPeriod","extPay","extPayAll","editPay","savePay","delPay","review","reviewDone","approve","reject","newPatient","openPatient","savePatient","delPatient","newExp","editExp","saveExp","delExp","newStaff","editStaff","saveStaff","makeLogin","saveLogin","newType","editType","saveType","delType"]);
 document.addEventListener("click",async e=>{
   const t=e.target.closest("[data-act]");if(!t)return;const a=t.dataset.act,id=t.dataset.id;
   if(a==="bgClose"){if(e.target===t)closeSheet();return}
@@ -4073,6 +4076,7 @@ document.addEventListener("click",async e=>{
     case "pendOpen":PENDBACK=true;sheetSession(id);break;
     case "quickArrive":guard(t,()=>quickArrive(id));break;
     case "quickCancel":sheetQuickCancel(id);break;
+    case "pastToggle":S.ui.pastOpen=!S.ui.pastOpen;render();break;
     case "pastCame":{sheetSession(id);const st=document.getElementById("s_status");if(st){st.value="done";st.dispatchEvent(new Event("change"))}break}
     case "lateExempt":sheetLateExempt(id);break;
     case "saveLateExempt":guard(t,()=>saveLateExempt(id,t.dataset.k==="del"));break;
