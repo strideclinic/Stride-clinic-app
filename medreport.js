@@ -28,6 +28,7 @@ function parse(body){
   for(const raw of String(body||"").split(/\r?\n/)){
     const t=raw.trim();
     if(!t){end();continue}
+    if(/^[-•*·●!>#|]+$/.test(t))continue; // an empty bullet / mark left from the starting skeleton
     let m;
     if((m=t.match(/^!\s*(.*)$/))){tbl=null;if(!box){box={k:"box",lines:[]};out.push(box)}box.lines.push(m[1]);continue}
     if(/^\|.*\|?$/.test(t)&&t.includes("|",1)){box=null;const cells=t.replace(/^\|/,"").replace(/\|$/,"").split("|").map(c=>c.trim());
@@ -175,7 +176,8 @@ function build(jsPDF,spec,A){
     if(L.sub)para(L.sub,{size:9,lead:12,color:GREY,after:0});
     y+=8;infoTable(lang);
     let n=0;
-    for(const b of parse(L.body)){
+    const blocks=parse(L.body).filter((b,i,a)=>!(b.k==="h2"&&(!a[i+1]||a[i+1].k==="h2"))); // a heading left empty is not printed
+    for(const b of blocks){
       if(b.k==="h2")heading(b.t,++n);
       else if(b.k==="h3")sub(b.t);
       else if(b.k==="li")para(b.t,{indent:14,bullet:"•",after:2});

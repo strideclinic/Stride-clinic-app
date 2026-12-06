@@ -10,7 +10,7 @@ const CFG=window.STRIDE_FIREBASE_CONFIG||{};
 const DOMAIN="users.stride-clinic.app";
 const USER_RE=/^[a-z0-9._\-]{3,30}$/;
 const LOG_KEEP_DAYS=60;
-const APP_VERSION="6 ديسمبر · 162";
+const APP_VERSION="6 ديسمبر · 163";
 /* ---------- state ---------- */
 const S={db:null,auth:null,uid:null,profile:null,role:null,mySid:null,settingUp:false,setupDone:null,
   staff:{},types:[],prices:{},pdir:{},patients:{},log:{},config:null,users:{},usernames:{},myUsername:"",
@@ -193,7 +193,7 @@ function render(){
   if(!S.uid){who.textContent="المعادي";tabs.hidden=true;main.innerHTML=S.setupDone===false?vSetup():S.setupDone==null?`<div class="empty"><b>بيحمّل…</b></div>`:vLogin();return}
   if(S.role==="none"){who.textContent="";tabs.hidden=true;main.innerHTML=`<div class="empty"><b>الحساب ده مش مفعّل</b>ممكن يكون اتوقف أو اتعمله باسورد جديد. كلم د. محي.<div style="margin-top:12px"><button class="btn" data-act="logout">خروج</button></div></div>`;return}
   if(!S.role){main.innerHTML=`<div class="empty"><b>بيحمّل…</b></div>`;return}
-  who.innerHTML=`<div class="hbtns"><span><b>${esc(staffName(S.mySid))}</b> · ${ROLE_NAMES[S.role]||""}</span>${S.role==="owner"||S.role==="secretary"?`<button class="btn sm" data-act="medReports">📄 تقارير</button>`:""}<button class="btn sm" data-act="guide" aria-label="إزاي أستخدم الأبلكيشن">؟</button><button class="btn sm" data-act="myAccount">حسابي</button><button class="btn sm" data-act="logout">خروج</button></div>`;
+  who.innerHTML=`<div class="hbtns"><span><b>${esc(staffName(S.mySid))}</b> · ${ROLE_NAMES[S.role]||""}</span>${mrCan()?`<button class="btn sm" data-act="medReports">📄 تقارير</button>`:""}<button class="btn sm" data-act="guide" aria-label="إزاي أستخدم الأبلكيشن">؟</button><button class="btn sm" data-act="myAccount">حسابي</button><button class="btn sm" data-act="logout">خروج</button></div>`;
   const tl=tabsFor();
   tabs.innerHTML=tl.map(([k,l,b])=>`<button class="tab" role="tab" data-act="tab" data-k="${k}" aria-selected="${S.tab===k}">${l}${b?`<span class="badge">${b}</span>`:""}</button>`).join("");
   tabs.hidden=false;
@@ -1627,28 +1627,60 @@ Exercise Program (Progressive):
 - علاج يدوي للفقرات العنقية السفلية والفقرات الصدرية العلوية.
 - تقوية العضلات العميقة للرقبة (Chin tuck).
 - تمارين ثبات لوح الكتف بالتدرج حسب قدرة المريض.`};
-const MR_DEF={en:{title:"Assessment & Treatment Plan"},ar:{title:"التقييم والخطة العلاجية"}};
-let MR={pid:null,rid:null};
-function mrList(pid){const rs=(S.patients[pid]?.medReports||[]).slice().sort((a,b)=>b.at-a.at);if(!rs.length)return "";
-  return `<div class="sub" style="margin-top:2px">تقارير قبل كده للحالة دي</div><div class="list">${rs.map(r=>`<button class="row" type="button" data-act="mrOpen" data-id="${pid}" data-k="${r.id}"><span class="t">${esc((r.lang==="en"?r.en?.title:r.ar?.title||r.en?.title)||"تقرير")}</span><span class="end sub">${esc(dmy(r.date||""))}</span><span class="m">${{both:"عربي وإنجليزي",ar:"عربي",en:"English"}[r.lang]||""}</span><span></span></button>`).join("")}</div>`}
+/* report kinds: each fills its own title and a starting skeleton the writer completes */
+const MR_TYPES={
+  treat:{l:"تقرير فيه خطة علاج",
+    en:{title:"Assessment & Treatment Plan",body:()=>"Diagnosis:\n- \n\nTreatment Plan:\n- \n\nRecommendations:\n- "},
+    ar:{title:"التقييم والخطة العلاجية",body:()=>"التشخيص:\n- \n\nخطة العلاج:\n- \n\nالتوصيات:\n- "}},
+  cond:{l:"تقرير بالحالة بس",
+    en:{title:"Medical Report",body:()=>"Complaint:\n- \n\nClinical Findings:\n- \n\nDiagnosis:\n- "},
+    ar:{title:"تقرير طبي",body:()=>"الشكوى:\n- \n\nالفحص:\n- \n\nالتشخيص:\n- "}},
+  sess:{l:"إفادة جلسة وشكوى",
+    en:{title:"Session Attendance Report",body:d=>`This is to certify that the above patient attended a physiotherapy session at Stride Clinic on ${d}.\n\nComplaint:\n- \n\nRecommendations:\n- `},
+    ar:{title:"إفادة حضور جلسة",body:d=>`نفيد بأن المريض المذكور أعلاه حضر جلسة علاج طبيعي بمركز خطوات (Stride Clinic) بتاريخ ${d}.\n\nالشكوى:\n- \n\nالتوصيات:\n- `}}};
+let MR={pid:null,rid:null,list:[],type:"treat",applied:{}};
+const mrCan=()=>["owner","secretary","doctor"].includes(S.role);
+/* patients come from the shared directory so doctors can pick too (no phones or money in it) */
+function mrLabel(pid){const n=S.pdir?.[pid]?.name||S.patients?.[pid]?.name||"",ph=S.patients?.[pid]?.phone;return ph?`${n} — ${ph}`:n}
+function mrPicker(cur){const ids=Object.keys(S.pdir||{}).sort((a,b)=>(S.pdir[a].name||"").localeCompare(S.pdir[b].name||"","ar"));
+  return `<input id="mr_pat" list="mr_pat_dl" value="${esc(cur||"")}" placeholder="اكتب اسم الحالة" autocomplete="off"><datalist id="mr_pat_dl">${ids.map(id=>`<option value="${esc(mrLabel(id))}"></option>`).join("")}</datalist>`}
+function mrFind(v){v=(v||"").trim();if(!v)return null;const ids=Object.keys(S.pdir||{});
+  let id=ids.find(i=>mrLabel(i)===v)||ids.find(i=>S.pdir[i].name===v);if(id)return id;
+  const n=normName(v.replace(/\s+—\s+.*$/,"")),m=ids.filter(i=>normName(S.pdir[i].name)===n);return m.length===1?m[0]:null}
+async function mrLoad(pid){let list=[];try{const x=await S.db.doc("plans/"+pid).get();list=[...((x.exists&&x.data().medReports)||[])]}catch(e){}
+  const old=(isAdmin()&&S.patients?.[pid]?.medReports)||[];old.forEach(r=>{if(!list.some(x=>x.id===r.id))list.push({...r,legacy:true})});return list}
+function mrList(pid){const rs=MR.list.slice().sort((a,b)=>b.at-a.at);if(!rs.length)return "";
+  return `<div class="sub" style="margin-top:2px">تقارير قبل كده للحالة دي</div><div class="list">${rs.map(r=>`<button class="row" type="button" data-act="mrOpen" data-id="${pid}" data-k="${r.id}"><span class="t">${esc((r.lang==="en"?r.en?.title:r.ar?.title||r.en?.title)||"تقرير")}</span><span class="end sub">${esc(dmy(r.date||""))}</span><span class="m">${esc(MR_TYPES[r.type||"treat"]?.l||"")} · ${{both:"عربي وإنجليزي",ar:"عربي",en:"English"}[r.lang]||""}${r.byName?" · "+esc(r.byName):""}</span><span></span></button>`).join("")}</div>`}
 function mrLangBlock(k,r){const L=r?.[k]||{},en=k==="en",dir=en?"ltr":"rtl";
   return `<div class="panel" id="mr_${k}" style="gap:10px"><h2>${en?"English":"العربي"}</h2>
   <div class="grid2"><label class="f">${en?"اسم المريض بالإنجليزي":"اسم المريض بالعربي"}<input id="mr_${k}_name" dir="${dir}" value="${esc(L.name||"")}"></label>
   <label class="f">${en?"المنطقة (Region)":"المنطقة"}<input id="mr_${k}_region" dir="${dir}" value="${esc(L.region||"")}"></label></div>
-  <label class="f">العنوان<input id="mr_${k}_title" dir="${dir}" value="${esc(L.title??MR_DEF[k].title)}"></label>
+  <label class="f">العنوان<input id="mr_${k}_title" dir="${dir}" value="${esc(L.title||"")}"></label>
   <label class="f">سطر تحت العنوان (التشخيص باختصار)<input id="mr_${k}_sub" dir="${dir}" value="${esc(L.sub||"")}"></label>
   <label class="f">التقرير<textarea id="mr_${k}_body" dir="${dir}" style="min-height:240px;font-size:15px;line-height:1.6">${esc(L.body||"")}</textarea></label></div>`}
-function sheetMedReport(pid,rid){
-  const p=pid?S.patients[pid]:null,r=rid?(p?.medReports||[]).find(x=>x.id===rid):null;MR={pid:pid||null,rid:r?r.id:null};
+/* put the chosen kind's title and skeleton in, without wiping what someone already wrote */
+function mrApply(type,ask){const date=document.getElementById("mr_date")?.value||today();
+  const T=MR_TYPES[type],allTitles=Object.values(MR_TYPES).flatMap(t=>[t.en.title,t.ar.title]);
+  for(const k of ["en","ar"]){const b=document.getElementById(`mr_${k}_body`),ti=document.getElementById(`mr_${k}_title`);if(!b)continue;
+    const fresh=T[k].body(mrDate(date,k==="en")),cur=b.value.trim(),untouched=!cur||cur===(MR.applied[k]||"").trim();
+    if(untouched||(ask&&confirm(`تحط قالب «${T.l}» مكان الكلام ${k==="en"?"الإنجليزي":"العربي"} اللي مكتوب؟`))){b.value=fresh;MR.applied[k]=fresh}
+    if(!ti.value.trim()||allTitles.includes(ti.value.trim()))ti.value=T[k].title}}
+async function sheetMedReport(pid,rid){
+  MR={pid:pid||null,rid:null,list:[],type:"treat",applied:{}};
+  if(pid)MR.list=await mrLoad(pid);
+  const r=rid?MR.list.find(x=>x.id===rid):null;if(r){MR.rid=r.id;MR.type=r.type||"treat"}
   const lang=r?.lang||"both";
   openSheet(r?"تقرير طبي":"تقرير جديد",`
-  <label class="f">الحالة${patientPicker("mr_pat",p?pLabel(p):"")}</label>
+  <label class="f">الحالة${mrPicker(pid?mrLabel(pid):"")}</label>
   <div id="mr_prev">${pid?mrList(pid):""}</div>
+  <label class="f">نوع التقرير</label>
+  <div class="seg">${Object.entries(MR_TYPES).map(([v,t])=>`<label><input type="radio" name="mr_type" value="${v}" ${MR.type===v?"checked":""}> ${t.l}</label>`).join("")}</div>
+  <label class="f">اللغة</label>
   <div class="seg">${[["both","عربي وإنجليزي"],["ar","عربي بس"],["en","English بس"]].map(([v,l])=>`<label><input type="radio" name="mr_lang" value="${v}" ${lang===v?"checked":""}> ${l}</label>`).join("")}</div>
   <div class="grid2"><label class="f">التاريخ<input id="mr_date" type="date" value="${esc(r?.date||today())}"></label><label class="f">السن<input id="mr_age" inputmode="numeric" value="${esc(r?.age||"")}"></label>
   <label class="f">محوّل من<input id="mr_ref" value="${esc(r?.referred||"")}"></label><label class="f">المعالج<input id="mr_ther" dir="ltr" value="${esc(r?.therapist??CLINIC.sign)}"></label></div>
   <details class="note"><summary style="cursor:pointer"><b>إزاي تكتب التقرير</b></summary><div style="margin-top:6px;display:grid;gap:3px;direction:rtl">
-  <div>سطر آخره <b>:</b> ← عنوان أزرق متنمّر (1. 2. 3.)</div><div>سطر أوله <b>##</b> ← عنوان صغير (زي A. Soft tissue)</div><div>سطر أوله <b>-</b> ← نقطة</div>
+  <div>سطر آخره <b>:</b> ← عنوان أزرق متنمّر (1. 2. 3.)</div><div>سطر أوله <b>##</b> ← عنوان صغير (زي A. Soft tissue)</div><div>سطر أوله <b>-</b> ← نقطة (النقطة الفاضية مش بتطلع)</div>
   <div>سطر أوله <b>!</b> ← بوكس تحذير أحمر (لو أول سطر فيه آخره : يبقى عنوان البوكس)</div><div>سطور فيها <b>|</b> زي <span dir="ltr">| Phase | Focus |</span> ← جدول، أول سطر هو العناوين</div>
   <div>سطر أوله <b>&gt;</b> ← ملحوظة صغيرة رمادي</div><div>كلمة بين <b>**</b> و<b>**</b> ← تتكتب بولد</div>
   <div><button class="btn sm" type="button" data-act="mrSample">حط مثال تقرير عباس</button></div></div></details>
@@ -1657,14 +1689,17 @@ function sheetMedReport(pid,rid){
   <div class="bar"><button class="btn primary" type="button" data-act="mrPdf">اعمل PDF</button><button class="btn" type="button" data-act="mrSave">احفظ في ملف الحالة</button>${r?`<button class="btn danger" type="button" data-act="mrDel">امسح التقرير</button>`:""}</div>`,sh=>{
     const upd=()=>{const v=radio("mr_lang");sh.querySelector("#mr_en").hidden=v==="ar";sh.querySelector("#mr_ar").hidden=v==="en"};
     sh.querySelectorAll('input[name="mr_lang"]').forEach(x=>x.addEventListener("change",upd));upd();
-    const pi=sh.querySelector("#mr_pat");const pick=()=>{const q=findPatient(pi.value);MR.pid=q?q.id:null;if(!MR.rid||!q||q.id!==pid){MR.rid=null}
-      sh.querySelector("#mr_prev").innerHTML=q?mrList(q.id):(pi.value.trim()?`<div class="note">مش في المرضى. التقرير هيطلع PDF عادي، بس مش هيتحفظ في ملف.</div>`:"");
-      const an=sh.querySelector("#mr_ar_name");if(q&&!an.value.trim())an.value=q.name||""};
-    pi.addEventListener("change",pick);pi.addEventListener("input",()=>{if(findPatient(pi.value))pick()});if(p&&!r)pick()})}
+    sh.querySelectorAll('input[name="mr_type"]').forEach(x=>x.addEventListener("change",()=>{MR.type=radio("mr_type")||"treat";mrApply(MR.type,true)}));
+    sh.querySelector("#mr_date").addEventListener("change",()=>mrApply(MR.type,false));
+    if(!r)mrApply(MR.type,false);
+    const pi=sh.querySelector("#mr_pat");const pick=async()=>{const id=mrFind(pi.value);if(id!==MR.pid){MR.rid=null;MR.list=id?await mrLoad(id):[]}MR.pid=id;
+      sh.querySelector("#mr_prev").innerHTML=id?mrList(id):(pi.value.trim()?`<div class="note">مش في المرضى. التقرير هيطلع PDF عادي، بس مش هيتحفظ في ملف.</div>`:"");
+      const an=sh.querySelector("#mr_ar_name");if(id&&!an.value.trim())an.value=S.pdir[id]?.name||""};
+    pi.addEventListener("change",pick);pi.addEventListener("input",()=>{if(mrFind(pi.value))pick()});if(pid&&!r)pick()})}
 function mrRead(){const g=id=>(document.getElementById(id)?.value||"").trim(),lang=radio("mr_lang")||"both";
   const blk=k=>({name:g(`mr_${k}_name`),region:g(`mr_${k}_region`),title:g(`mr_${k}_title`),sub:g(`mr_${k}_sub`),body:document.getElementById(`mr_${k}_body`)?.value||""});
-  const raw=g("mr_pat"),q=findPatient(raw);
-  return{lang,date:g("mr_date")||today(),age:g("mr_age"),referred:g("mr_ref"),therapist:g("mr_ther"),en:blk("en"),ar:blk("ar"),pid:q?q.id:null,pname:q?q.name:raw.replace(/\s+—\s+.*$/,"")}}
+  const raw=g("mr_pat"),id=mrFind(raw);
+  return{type:radio("mr_type")||"treat",lang,date:g("mr_date")||today(),age:g("mr_age"),referred:g("mr_ref"),therapist:g("mr_ther"),en:blk("en"),ar:blk("ar"),pid:id,pname:id?(S.pdir[id]?.name||""):raw.replace(/\s+—\s+.*$/,"")}}
 function mrDate(iso,en){try{return new Date(iso+"T12:00:00").toLocaleDateString(en?"en-GB":"ar-EG-u-nu-latn",{day:"numeric",month:"long",year:"numeric"})}catch(e){return iso}}
 async function mrPdf(btn){const r=mrRead();
   if(!r.pname&&!r.en.name&&!r.ar.name)return setErr("اختار الحالة الأول");
@@ -1681,12 +1716,17 @@ async function mrPdf(btn){const r=mrRead();
   catch(e){console.warn("medpdf",e);toast("مقدرتش أعمل الـ PDF، جرب تاني.")}
   finally{if(btn){btn.disabled=false;btn.textContent=label}}}
 async function mrSave(){const r=mrRead();if(!r.pid)return setErr("اختار حالة من المرضى عشان التقرير يتحفظ في ملفها");
-  const p=S.patients[r.pid],rec={id:(MR.pid===r.pid&&MR.rid)||randId(),at:Date.now(),by:S.mySid,lang:r.lang,date:r.date,age:r.age,referred:r.referred,therapist:r.therapist,en:r.en,ar:r.ar};
-  const old=p.medReports||[],list=old.some(x=>x.id===rec.id)?old.map(x=>x.id===rec.id?rec:x):[...old,rec];
-  await S.db.doc("patients/"+r.pid).update({medReports:list});MR={pid:r.pid,rid:rec.id};toast("اتحفظ في ملف الحالة");
+  const same=MR.pid===r.pid&&MR.rid,rec={id:same||randId(),type:r.type,at:Date.now(),by:S.mySid||S.role,byName:meName(),lang:r.lang,date:r.date,age:r.age,referred:r.referred,therapist:r.therapist,en:r.en,ar:r.ar};
+  const fresh=await mrLoad(r.pid),mine=fresh.filter(x=>!x.legacy&&x.id!==rec.id).map(({legacy,...x})=>x);
+  await S.db.doc("plans/"+r.pid).set({pid:r.pid,name:r.pname,medReports:[...mine,rec]},{merge:true});
+  const leg=S.patients?.[r.pid]?.medReports;if(isAdmin()&&leg?.some(x=>x.id===rec.id))await S.db.doc("patients/"+r.pid).update({medReports:leg.filter(x=>x.id!==rec.id)});
+  MR.pid=r.pid;MR.rid=rec.id;MR.list=await mrLoad(r.pid);toast("اتحفظ في ملف الحالة");
   const pv=document.getElementById("mr_prev");if(pv)pv.innerHTML=mrList(r.pid)}
-async function mrDel(){if(!MR.pid||!MR.rid)return;if(!confirm("تمسح التقرير ده؟"))return;const p=S.patients[MR.pid];
-  await S.db.doc("patients/"+MR.pid).update({medReports:(p.medReports||[]).filter(x=>x.id!==MR.rid)});toast("اتمسح");closeSheet()}
+async function mrDel(){if(!MR.pid||!MR.rid)return;if(!confirm("تمسح التقرير ده؟"))return;
+  const fresh=await mrLoad(MR.pid),mine=fresh.filter(x=>!x.legacy&&x.id!==MR.rid).map(({legacy,...x})=>x);
+  await S.db.doc("plans/"+MR.pid).set({medReports:mine},{merge:true});
+  const leg=S.patients?.[MR.pid]?.medReports;if(isAdmin()&&leg?.some(x=>x.id===MR.rid))await S.db.doc("patients/"+MR.pid).update({medReports:leg.filter(x=>x.id!==MR.rid)});
+  toast("اتمسح");closeSheet()}
 function mrSample(){["en","ar"].forEach(k=>{const b=document.getElementById(`mr_${k}_body`);if(b&&(!b.value.trim()||confirm(k==="en"?"تكتب المثال مكان الكلام الإنجليزي اللي مكتوب؟":"تكتب المثال مكان الكلام العربي اللي مكتوب؟")))b.value=MR_SAMPLE[k]})}
 function reportsHtml(pid){const rs=S.patients[pid]?.reports||[];if(!rs.length)return "";
   return `<div class="list">${rs.slice().sort((a,b)=>b.at-a.at).map(r=>`<button class="row" data-act="openReport" data-id="${pid}" data-k="${r.id}"><span class="t">${esc(r.title||"تقرير")} ${r.showTable?`<span class="chip c-teal">${r.rows.length} جلسة</span>`:""}</span><span class="end sub">${new Date(r.at).toLocaleDateString("ar-EG-u-nu-latn")}</span><span class="m">${esc(r.lang==="en"?"English":"عربي")}${r.showTable&&r.showPrices?` · ${money(r.rows.reduce((s,x)=>s+num(x.price),0))}`:""}</span><span></span></button>`).join("")}</div>`}
@@ -4150,7 +4190,7 @@ document.addEventListener("change",e=>{
 });
 const OWNER_ACTS=new Set(["toggleLate","lateEntries","extMarkPaid","editShift","saveShift","shiftCopy","sessCount","expAna","dailyRev","dailyRevPdf","dailyRevWa","dayRep","dayRepWa","dayWa","dayCopy","openDay","waCompare","askReview","reviewLinkSave","rentEdit","rentSave","rentOk","setGeo","toggleGeo","saveCfg","backup","setupAlerts","toggleAlerts","testAlert","setBackfill","stopBackfill","delStaff","lockMonth","unlockMonth","mStat","tagPack","reviewCounts","rvFix","rvPack","lymphFix","mennaFix","mennaMove","mennaAdd","mennaClose","hadeerSave","extMerge","preComm","pcRead","pcSave","attTo10","dropDeduct","newInst","saveInst","payInst","unpayInst","delInst","extUnpayPeriod","octReset","addBonus","saveBonus","delBonus","monthReport","setAdjust","clearAdjust","addFixed","delFixed","pubPay","bkLater","restoreMerge","restoreExact","drawerOpen","okDup","delDupAppt","doImport","hideImport","moveOwner","absence","saveLeave","warnings","saveWarning","delWarning","newExt","editExt","saveExt","extUnpay","addRate","rmRate","extManual","saveExtManual","delExtManual","settleExtManual","extPaste","saveExtPaste"]);
 const ATT_ACTS=new Set(["editAtt","saveAtt","delAtt"]);
-const ADMIN_ACTS=new Set(["medReports","mrOpen","mrSave","mrDel","mrPdf","mrSample","acctDisc","pendToPack","savePendToPack","rvOk","rvPreOk","rvPreOkAll","rvPre","rmPkDisc","rvPaper","rvCnt","pastCame","pastToggle","lateExempt","saveLateExempt","rvExam","payerMove","impPaper","impSave","lost","lostRemind","lostBook","lostOff","debts","debtSort","debtRemind","acctLink","acctFix","pendList","pendOpen","quickArrive","quickCancel","doCancel","openSession","saveSession","newWalkin","saveWalkin","newAppt","editAppt","saveAppt","apptConfirm","saveApptConfirm","apptArrive","apptFinish","apptNoShow","apptCancel","sellPack","saveSellPack","cancelPack","doCancelPack","refundPack","saveRefund","discount","saveDiscount","quickAdd","saveQuick","pasteList","savePaste","newPackType","editPackType","savePackType","delPackType","newVisit","editVisit","saveVisit","delVisit","newPay","payFor","payPack","statList","newPayerType","editPayerType","savePayerType","payerPay","savePayerPay","payerBill","payerPreview","payerIssue","payerOldBill","remind","newRate","editRate","saveRate","delRate","editPackUse","savePackUse","newInvoice","newReport","openReport","rpSave","rpDel","extPeriod","extPay","extPayAll","editPay","savePay","delPay","review","reviewDone","approve","reject","newPatient","openPatient","savePatient","delPatient","newExp","editExp","saveExp","delExp","newStaff","editStaff","saveStaff","makeLogin","saveLogin","newType","editType","saveType","delType"]);
+const ADMIN_ACTS=new Set(["acctDisc","pendToPack","savePendToPack","rvOk","rvPreOk","rvPreOkAll","rvPre","rmPkDisc","rvPaper","rvCnt","pastCame","pastToggle","lateExempt","saveLateExempt","rvExam","payerMove","impPaper","impSave","lost","lostRemind","lostBook","lostOff","debts","debtSort","debtRemind","acctLink","acctFix","pendList","pendOpen","quickArrive","quickCancel","doCancel","openSession","saveSession","newWalkin","saveWalkin","newAppt","editAppt","saveAppt","apptConfirm","saveApptConfirm","apptArrive","apptFinish","apptNoShow","apptCancel","sellPack","saveSellPack","cancelPack","doCancelPack","refundPack","saveRefund","discount","saveDiscount","quickAdd","saveQuick","pasteList","savePaste","newPackType","editPackType","savePackType","delPackType","newVisit","editVisit","saveVisit","delVisit","newPay","payFor","payPack","statList","newPayerType","editPayerType","savePayerType","payerPay","savePayerPay","payerBill","payerPreview","payerIssue","payerOldBill","remind","newRate","editRate","saveRate","delRate","editPackUse","savePackUse","newInvoice","newReport","openReport","rpSave","rpDel","extPeriod","extPay","extPayAll","editPay","savePay","delPay","review","reviewDone","approve","reject","newPatient","openPatient","savePatient","delPatient","newExp","editExp","saveExp","delExp","newStaff","editStaff","saveStaff","makeLogin","saveLogin","newType","editType","saveType","delType"]);
 document.addEventListener("click",async e=>{
   const t=e.target.closest("[data-act]");if(!t)return;const a=t.dataset.act,id=t.dataset.id;
   if(a==="bgClose"){if(e.target===t)closeSheet();return}
