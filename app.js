@@ -10,7 +10,7 @@ const CFG=window.STRIDE_FIREBASE_CONFIG||{};
 const DOMAIN="users.stride-clinic.app";
 const USER_RE=/^[a-z0-9._\-]{3,30}$/;
 const LOG_KEEP_DAYS=60;
-const APP_VERSION="5 ديسمبر · 161";
+const APP_VERSION="6 ديسمبر · 162";
 /* ---------- state ---------- */
 const S={db:null,auth:null,uid:null,profile:null,role:null,mySid:null,settingUp:false,setupDone:null,
   staff:{},types:[],prices:{},pdir:{},patients:{},log:{},config:null,users:{},usernames:{},myUsername:"",
@@ -193,7 +193,7 @@ function render(){
   if(!S.uid){who.textContent="المعادي";tabs.hidden=true;main.innerHTML=S.setupDone===false?vSetup():S.setupDone==null?`<div class="empty"><b>بيحمّل…</b></div>`:vLogin();return}
   if(S.role==="none"){who.textContent="";tabs.hidden=true;main.innerHTML=`<div class="empty"><b>الحساب ده مش مفعّل</b>ممكن يكون اتوقف أو اتعمله باسورد جديد. كلم د. محي.<div style="margin-top:12px"><button class="btn" data-act="logout">خروج</button></div></div>`;return}
   if(!S.role){main.innerHTML=`<div class="empty"><b>بيحمّل…</b></div>`;return}
-  who.innerHTML=`<div class="hbtns"><span><b>${esc(staffName(S.mySid))}</b> · ${ROLE_NAMES[S.role]||""}</span><button class="btn sm" data-act="guide" aria-label="إزاي أستخدم الأبلكيشن">؟</button><button class="btn sm" data-act="myAccount">حسابي</button><button class="btn sm" data-act="logout">خروج</button></div>`;
+  who.innerHTML=`<div class="hbtns"><span><b>${esc(staffName(S.mySid))}</b> · ${ROLE_NAMES[S.role]||""}</span>${S.role==="owner"||S.role==="secretary"?`<button class="btn sm" data-act="medReports">📄 تقارير</button>`:""}<button class="btn sm" data-act="guide" aria-label="إزاي أستخدم الأبلكيشن">؟</button><button class="btn sm" data-act="myAccount">حسابي</button><button class="btn sm" data-act="logout">خروج</button></div>`;
   const tl=tabsFor();
   tabs.innerHTML=tl.map(([k,l,b])=>`<button class="tab" role="tab" data-act="tab" data-k="${k}" aria-selected="${S.tab===k}">${l}${b?`<span class="badge">${b}</span>`:""}</button>`).join("");
   tabs.hidden=false;
@@ -1593,6 +1593,101 @@ async function rpSave(id){
   await S.db.doc("patients/"+RP.pid).update({reports:list});toast("اتحفظ في ملف المريض");reopenPatient(RP.pid);
 }
 async function rpDel(id){const p=S.patients[RP.pid];await S.db.doc("patients/"+RP.pid).update({reports:(p.reports||[]).filter(r=>r.id!==id)});toast("اتحذف");reopenPatient(RP.pid)}
+/* ---------- medical reports (تقارير): written here, laid out as the clinic's A4 letterhead PDF (medreport.js) ---------- */
+const MR_SAMPLE={
+  en:`Clinical Impression:
+The patient presents with **cervical instability affecting the upper three cervical segments (C1-C3)**, causing **cervicogenic dizziness**.
+
+Treatment Goals:
+- Reduce dizziness episodes and neck symptoms.
+- Restore deep neck flexor and extensor endurance.
+
+! PRECAUTION - UPPER CERVICAL SPINE (C1-C3):
+! No mobilization, no manipulation and no manual release of the upper cervical paraspinal muscles.
+
+Manual Therapy:
+## A. Lower cervical & upper thoracic spine
+- Joint mobilization of the lower cervical segments and the upper thoracic spine.
+## B. Soft tissue
+- Manual release of the **interscapular muscles** and the **upper trapezius**.
+
+Exercise Program (Progressive):
+| Phase | Focus | Exercises | Progress when |
+| 1 | Cervical core | Chin tuck; chin tuck with extension. | Good form, no dizziness. |
+| 2 | Scapular stabilization | Graded, as tolerated. | Current grade done comfortably. |
+> Each phase builds on the previous one.`,
+  ar:`التشخيص:
+- عدم ثبات بالفقرات العنقية العلوية يؤثر على **الفقرات الثلاث الأولى**.
+- دوخة عنقية المنشأ ناتجة عن عدم الثبات.
+
+! تحذير:
+! ممنوع تحريك أو إرخاء العضلات المجاورة للفقرات العنقية العلوية.
+
+التوصيات:
+- علاج يدوي للفقرات العنقية السفلية والفقرات الصدرية العلوية.
+- تقوية العضلات العميقة للرقبة (Chin tuck).
+- تمارين ثبات لوح الكتف بالتدرج حسب قدرة المريض.`};
+const MR_DEF={en:{title:"Assessment & Treatment Plan"},ar:{title:"التقييم والخطة العلاجية"}};
+let MR={pid:null,rid:null};
+function mrList(pid){const rs=(S.patients[pid]?.medReports||[]).slice().sort((a,b)=>b.at-a.at);if(!rs.length)return "";
+  return `<div class="sub" style="margin-top:2px">تقارير قبل كده للحالة دي</div><div class="list">${rs.map(r=>`<button class="row" type="button" data-act="mrOpen" data-id="${pid}" data-k="${r.id}"><span class="t">${esc((r.lang==="en"?r.en?.title:r.ar?.title||r.en?.title)||"تقرير")}</span><span class="end sub">${esc(dmy(r.date||""))}</span><span class="m">${{both:"عربي وإنجليزي",ar:"عربي",en:"English"}[r.lang]||""}</span><span></span></button>`).join("")}</div>`}
+function mrLangBlock(k,r){const L=r?.[k]||{},en=k==="en",dir=en?"ltr":"rtl";
+  return `<div class="panel" id="mr_${k}" style="gap:10px"><h2>${en?"English":"العربي"}</h2>
+  <div class="grid2"><label class="f">${en?"اسم المريض بالإنجليزي":"اسم المريض بالعربي"}<input id="mr_${k}_name" dir="${dir}" value="${esc(L.name||"")}"></label>
+  <label class="f">${en?"المنطقة (Region)":"المنطقة"}<input id="mr_${k}_region" dir="${dir}" value="${esc(L.region||"")}"></label></div>
+  <label class="f">العنوان<input id="mr_${k}_title" dir="${dir}" value="${esc(L.title??MR_DEF[k].title)}"></label>
+  <label class="f">سطر تحت العنوان (التشخيص باختصار)<input id="mr_${k}_sub" dir="${dir}" value="${esc(L.sub||"")}"></label>
+  <label class="f">التقرير<textarea id="mr_${k}_body" dir="${dir}" style="min-height:240px;font-size:15px;line-height:1.6">${esc(L.body||"")}</textarea></label></div>`}
+function sheetMedReport(pid,rid){
+  const p=pid?S.patients[pid]:null,r=rid?(p?.medReports||[]).find(x=>x.id===rid):null;MR={pid:pid||null,rid:r?r.id:null};
+  const lang=r?.lang||"both";
+  openSheet(r?"تقرير طبي":"تقرير جديد",`
+  <label class="f">الحالة${patientPicker("mr_pat",p?pLabel(p):"")}</label>
+  <div id="mr_prev">${pid?mrList(pid):""}</div>
+  <div class="seg">${[["both","عربي وإنجليزي"],["ar","عربي بس"],["en","English بس"]].map(([v,l])=>`<label><input type="radio" name="mr_lang" value="${v}" ${lang===v?"checked":""}> ${l}</label>`).join("")}</div>
+  <div class="grid2"><label class="f">التاريخ<input id="mr_date" type="date" value="${esc(r?.date||today())}"></label><label class="f">السن<input id="mr_age" inputmode="numeric" value="${esc(r?.age||"")}"></label>
+  <label class="f">محوّل من<input id="mr_ref" value="${esc(r?.referred||"")}"></label><label class="f">المعالج<input id="mr_ther" dir="ltr" value="${esc(r?.therapist??CLINIC.sign)}"></label></div>
+  <details class="note"><summary style="cursor:pointer"><b>إزاي تكتب التقرير</b></summary><div style="margin-top:6px;display:grid;gap:3px;direction:rtl">
+  <div>سطر آخره <b>:</b> ← عنوان أزرق متنمّر (1. 2. 3.)</div><div>سطر أوله <b>##</b> ← عنوان صغير (زي A. Soft tissue)</div><div>سطر أوله <b>-</b> ← نقطة</div>
+  <div>سطر أوله <b>!</b> ← بوكس تحذير أحمر (لو أول سطر فيه آخره : يبقى عنوان البوكس)</div><div>سطور فيها <b>|</b> زي <span dir="ltr">| Phase | Focus |</span> ← جدول، أول سطر هو العناوين</div>
+  <div>سطر أوله <b>&gt;</b> ← ملحوظة صغيرة رمادي</div><div>كلمة بين <b>**</b> و<b>**</b> ← تتكتب بولد</div>
+  <div><button class="btn sm" type="button" data-act="mrSample">حط مثال تقرير عباس</button></div></div></details>
+  ${mrLangBlock("en",r)}${mrLangBlock("ar",r)}
+  <p id="formErr" class="err" role="alert"></p>
+  <div class="bar"><button class="btn primary" type="button" data-act="mrPdf">اعمل PDF</button><button class="btn" type="button" data-act="mrSave">احفظ في ملف الحالة</button>${r?`<button class="btn danger" type="button" data-act="mrDel">امسح التقرير</button>`:""}</div>`,sh=>{
+    const upd=()=>{const v=radio("mr_lang");sh.querySelector("#mr_en").hidden=v==="ar";sh.querySelector("#mr_ar").hidden=v==="en"};
+    sh.querySelectorAll('input[name="mr_lang"]').forEach(x=>x.addEventListener("change",upd));upd();
+    const pi=sh.querySelector("#mr_pat");const pick=()=>{const q=findPatient(pi.value);MR.pid=q?q.id:null;if(!MR.rid||!q||q.id!==pid){MR.rid=null}
+      sh.querySelector("#mr_prev").innerHTML=q?mrList(q.id):(pi.value.trim()?`<div class="note">مش في المرضى. التقرير هيطلع PDF عادي، بس مش هيتحفظ في ملف.</div>`:"");
+      const an=sh.querySelector("#mr_ar_name");if(q&&!an.value.trim())an.value=q.name||""};
+    pi.addEventListener("change",pick);pi.addEventListener("input",()=>{if(findPatient(pi.value))pick()});if(p&&!r)pick()})}
+function mrRead(){const g=id=>(document.getElementById(id)?.value||"").trim(),lang=radio("mr_lang")||"both";
+  const blk=k=>({name:g(`mr_${k}_name`),region:g(`mr_${k}_region`),title:g(`mr_${k}_title`),sub:g(`mr_${k}_sub`),body:document.getElementById(`mr_${k}_body`)?.value||""});
+  const raw=g("mr_pat"),q=findPatient(raw);
+  return{lang,date:g("mr_date")||today(),age:g("mr_age"),referred:g("mr_ref"),therapist:g("mr_ther"),en:blk("en"),ar:blk("ar"),pid:q?q.id:null,pname:q?q.name:raw.replace(/\s+—\s+.*$/,"")}}
+function mrDate(iso,en){try{return new Date(iso+"T12:00:00").toLocaleDateString(en?"en-GB":"ar-EG-u-nu-latn",{day:"numeric",month:"long",year:"numeric"})}catch(e){return iso}}
+async function mrPdf(btn){const r=mrRead();
+  if(!r.pname&&!r.en.name&&!r.ar.name)return setErr("اختار الحالة الأول");
+  if((r.lang!=="ar"&&!r.en.body.trim())||(r.lang!=="en"&&!r.ar.body.trim()))return setErr(r.lang==="both"?"اكتب التقرير بالعربي والإنجليزي، أو اختار لغة واحدة":"اكتب التقرير الأول");
+  setErr("");const label=btn?.textContent;if(btn){btn.disabled=true;btn.textContent="بيجهّز…"}
+  try{await Promise.all([loadScript("vendor/jspdf.umd.min.js"),loadScript("medreport.js")]);const {jsPDF}=window.jspdf;
+    const [ar,arb,wm,sg,head,foot]=await Promise.all([b64("fonts/IBMPlexSansArabic-Regular.ttf"),b64("fonts/IBMPlexSansArabic-Bold.ttf"),imgData("icons/watermark.png"),imgData("icons/signature.png"),imgData("icons/rep-head.png"),imgData("icons/rep-foot.png")]);
+    const spec={lang:r.lang,name:r.pname,age:r.age,date:mrDate(r.date,true),referred:r.referred,therapist:r.therapist,
+      en:{...r.en,name:r.en.name||r.pname,date:mrDate(r.date,true)},ar:{...r.ar,name:r.ar.name||r.pname,date:mrDate(r.date,false)}};
+    const d=window.MedReport.build(jsPDF,spec,{ar,arb,wm,wmDisk:410,wmCx:335,wmCy:346,sg,head,foot});
+    const name=`تقرير ${(r.ar.name||r.pname||r.en.name||"").replace(/[\\/:*?"<>|#&']/g,"").trim()}.pdf`,blob=d.output("blob"),file=new File([blob],name,{type:"application/pdf"});
+    if(navigator.canShare&&navigator.canShare({files:[file]})){try{await navigator.share({files:[file],title:name});return}catch(e){if(e&&e.name==="AbortError")return}}
+    const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},3000);toast("الـ PDF اتحفظ")}
+  catch(e){console.warn("medpdf",e);toast("مقدرتش أعمل الـ PDF، جرب تاني.")}
+  finally{if(btn){btn.disabled=false;btn.textContent=label}}}
+async function mrSave(){const r=mrRead();if(!r.pid)return setErr("اختار حالة من المرضى عشان التقرير يتحفظ في ملفها");
+  const p=S.patients[r.pid],rec={id:(MR.pid===r.pid&&MR.rid)||randId(),at:Date.now(),by:S.mySid,lang:r.lang,date:r.date,age:r.age,referred:r.referred,therapist:r.therapist,en:r.en,ar:r.ar};
+  const old=p.medReports||[],list=old.some(x=>x.id===rec.id)?old.map(x=>x.id===rec.id?rec:x):[...old,rec];
+  await S.db.doc("patients/"+r.pid).update({medReports:list});MR={pid:r.pid,rid:rec.id};toast("اتحفظ في ملف الحالة");
+  const pv=document.getElementById("mr_prev");if(pv)pv.innerHTML=mrList(r.pid)}
+async function mrDel(){if(!MR.pid||!MR.rid)return;if(!confirm("تمسح التقرير ده؟"))return;const p=S.patients[MR.pid];
+  await S.db.doc("patients/"+MR.pid).update({medReports:(p.medReports||[]).filter(x=>x.id!==MR.rid)});toast("اتمسح");closeSheet()}
+function mrSample(){["en","ar"].forEach(k=>{const b=document.getElementById(`mr_${k}_body`);if(b&&(!b.value.trim()||confirm(k==="en"?"تكتب المثال مكان الكلام الإنجليزي اللي مكتوب؟":"تكتب المثال مكان الكلام العربي اللي مكتوب؟")))b.value=MR_SAMPLE[k]})}
 function reportsHtml(pid){const rs=S.patients[pid]?.reports||[];if(!rs.length)return "";
   return `<div class="list">${rs.slice().sort((a,b)=>b.at-a.at).map(r=>`<button class="row" data-act="openReport" data-id="${pid}" data-k="${r.id}"><span class="t">${esc(r.title||"تقرير")} ${r.showTable?`<span class="chip c-teal">${r.rows.length} جلسة</span>`:""}</span><span class="end sub">${new Date(r.at).toLocaleDateString("ar-EG-u-nu-latn")}</span><span class="m">${esc(r.lang==="en"?"English":"عربي")}${r.showTable&&r.showPrices?` · ${money(r.rows.reduce((s,x)=>s+num(x.price),0))}`:""}</span><span></span></button>`).join("")}</div>`}
 /* ---------- payers who settle later on an invoice (e.g. a football club) ---------- */
@@ -4055,7 +4150,7 @@ document.addEventListener("change",e=>{
 });
 const OWNER_ACTS=new Set(["toggleLate","lateEntries","extMarkPaid","editShift","saveShift","shiftCopy","sessCount","expAna","dailyRev","dailyRevPdf","dailyRevWa","dayRep","dayRepWa","dayWa","dayCopy","openDay","waCompare","askReview","reviewLinkSave","rentEdit","rentSave","rentOk","setGeo","toggleGeo","saveCfg","backup","setupAlerts","toggleAlerts","testAlert","setBackfill","stopBackfill","delStaff","lockMonth","unlockMonth","mStat","tagPack","reviewCounts","rvFix","rvPack","lymphFix","mennaFix","mennaMove","mennaAdd","mennaClose","hadeerSave","extMerge","preComm","pcRead","pcSave","attTo10","dropDeduct","newInst","saveInst","payInst","unpayInst","delInst","extUnpayPeriod","octReset","addBonus","saveBonus","delBonus","monthReport","setAdjust","clearAdjust","addFixed","delFixed","pubPay","bkLater","restoreMerge","restoreExact","drawerOpen","okDup","delDupAppt","doImport","hideImport","moveOwner","absence","saveLeave","warnings","saveWarning","delWarning","newExt","editExt","saveExt","extUnpay","addRate","rmRate","extManual","saveExtManual","delExtManual","settleExtManual","extPaste","saveExtPaste"]);
 const ATT_ACTS=new Set(["editAtt","saveAtt","delAtt"]);
-const ADMIN_ACTS=new Set(["acctDisc","pendToPack","savePendToPack","rvOk","rvPreOk","rvPreOkAll","rvPre","rmPkDisc","rvPaper","rvCnt","pastCame","pastToggle","lateExempt","saveLateExempt","rvExam","payerMove","impPaper","impSave","lost","lostRemind","lostBook","lostOff","debts","debtSort","debtRemind","acctLink","acctFix","pendList","pendOpen","quickArrive","quickCancel","doCancel","openSession","saveSession","newWalkin","saveWalkin","newAppt","editAppt","saveAppt","apptConfirm","saveApptConfirm","apptArrive","apptFinish","apptNoShow","apptCancel","sellPack","saveSellPack","cancelPack","doCancelPack","refundPack","saveRefund","discount","saveDiscount","quickAdd","saveQuick","pasteList","savePaste","newPackType","editPackType","savePackType","delPackType","newVisit","editVisit","saveVisit","delVisit","newPay","payFor","payPack","statList","newPayerType","editPayerType","savePayerType","payerPay","savePayerPay","payerBill","payerPreview","payerIssue","payerOldBill","remind","newRate","editRate","saveRate","delRate","editPackUse","savePackUse","newInvoice","newReport","openReport","rpSave","rpDel","extPeriod","extPay","extPayAll","editPay","savePay","delPay","review","reviewDone","approve","reject","newPatient","openPatient","savePatient","delPatient","newExp","editExp","saveExp","delExp","newStaff","editStaff","saveStaff","makeLogin","saveLogin","newType","editType","saveType","delType"]);
+const ADMIN_ACTS=new Set(["medReports","mrOpen","mrSave","mrDel","mrPdf","mrSample","acctDisc","pendToPack","savePendToPack","rvOk","rvPreOk","rvPreOkAll","rvPre","rmPkDisc","rvPaper","rvCnt","pastCame","pastToggle","lateExempt","saveLateExempt","rvExam","payerMove","impPaper","impSave","lost","lostRemind","lostBook","lostOff","debts","debtSort","debtRemind","acctLink","acctFix","pendList","pendOpen","quickArrive","quickCancel","doCancel","openSession","saveSession","newWalkin","saveWalkin","newAppt","editAppt","saveAppt","apptConfirm","saveApptConfirm","apptArrive","apptFinish","apptNoShow","apptCancel","sellPack","saveSellPack","cancelPack","doCancelPack","refundPack","saveRefund","discount","saveDiscount","quickAdd","saveQuick","pasteList","savePaste","newPackType","editPackType","savePackType","delPackType","newVisit","editVisit","saveVisit","delVisit","newPay","payFor","payPack","statList","newPayerType","editPayerType","savePayerType","payerPay","savePayerPay","payerBill","payerPreview","payerIssue","payerOldBill","remind","newRate","editRate","saveRate","delRate","editPackUse","savePackUse","newInvoice","newReport","openReport","rpSave","rpDel","extPeriod","extPay","extPayAll","editPay","savePay","delPay","review","reviewDone","approve","reject","newPatient","openPatient","savePatient","delPatient","newExp","editExp","saveExp","delExp","newStaff","editStaff","saveStaff","makeLogin","saveLogin","newType","editType","saveType","delType"]);
 document.addEventListener("click",async e=>{
   const t=e.target.closest("[data-act]");if(!t)return;const a=t.dataset.act,id=t.dataset.id;
   if(a==="bgClose"){if(e.target===t)closeSheet();return}
@@ -4322,6 +4417,12 @@ document.addEventListener("click",async e=>{
     case "rpClose":{PRINTSPEC=null;const r=document.getElementById("printRoot");if(r){r.hidden=true;r.innerHTML=""}break}
     case "rpSave":guard(t,()=>rpSave(id||null));break;
     case "rpDel":guard(t,()=>rpDel(id));break;
+    case "medReports":sheetMedReport(null,null);break;
+    case "mrOpen":sheetMedReport(id,t.dataset.k);break;
+    case "mrPdf":mrPdf(t);break;
+    case "mrSave":guard(t,()=>mrSave());break;
+    case "mrDel":guard(t,()=>mrDel());break;
+    case "mrSample":mrSample();break;
     case "editRate":sheetRate(id,t.dataset.k);break;
     case "saveRate":guard(t,()=>saveRate(id,t.dataset.k||null,false));break;
     case "delRate":guard(t,()=>saveRate(id,t.dataset.k,true));break;
