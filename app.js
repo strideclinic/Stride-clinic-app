@@ -10,7 +10,7 @@ const CFG=window.STRIDE_FIREBASE_CONFIG||{};
 const DOMAIN="users.stride-clinic.app";
 const USER_RE=/^[a-z0-9._\-]{3,30}$/;
 const LOG_KEEP_DAYS=60;
-const APP_VERSION="6 ديسمبر · 163";
+const APP_VERSION="13 ديسمبر · 164";
 /* ---------- state ---------- */
 const S={db:null,auth:null,uid:null,profile:null,role:null,mySid:null,settingUp:false,setupDone:null,
   staff:{},types:[],prices:{},pdir:{},patients:{},log:{},config:null,users:{},usernames:{},myUsername:"",
@@ -193,7 +193,7 @@ function render(){
   if(!S.uid){who.textContent="المعادي";tabs.hidden=true;main.innerHTML=S.setupDone===false?vSetup():S.setupDone==null?`<div class="empty"><b>بيحمّل…</b></div>`:vLogin();return}
   if(S.role==="none"){who.textContent="";tabs.hidden=true;main.innerHTML=`<div class="empty"><b>الحساب ده مش مفعّل</b>ممكن يكون اتوقف أو اتعمله باسورد جديد. كلم د. محي.<div style="margin-top:12px"><button class="btn" data-act="logout">خروج</button></div></div>`;return}
   if(!S.role){main.innerHTML=`<div class="empty"><b>بيحمّل…</b></div>`;return}
-  who.innerHTML=`<div class="hbtns"><span><b>${esc(staffName(S.mySid))}</b> · ${ROLE_NAMES[S.role]||""}</span>${mrCan()?`<button class="btn sm" data-act="medReports">📄 تقارير</button>`:""}<button class="btn sm" data-act="guide" aria-label="إزاي أستخدم الأبلكيشن">؟</button><button class="btn sm" data-act="myAccount">حسابي</button><button class="btn sm" data-act="logout">خروج</button></div>`;
+  who.innerHTML=`<div class="hbtns"><span><b>${esc(staffName(S.mySid))}</b> · ${ROLE_NAMES[S.role]||""}</span>${isAdmin()?`<button class="btn sm" data-act="search" aria-label="بحث">🔍 بحث</button>`:""}${mrCan()?`<button class="btn sm" data-act="medReports">📄 تقارير</button>`:""}<button class="btn sm" data-act="guide" aria-label="إزاي أستخدم الأبلكيشن">؟</button><button class="btn sm" data-act="myAccount">حسابي</button><button class="btn sm" data-act="logout">خروج</button></div>`;
   const tl=tabsFor();
   tabs.innerHTML=tl.map(([k,l,b])=>`<button class="tab" role="tab" data-act="tab" data-k="${k}" aria-selected="${S.tab===k}">${l}${b?`<span class="badge">${b}</span>`:""}</button>`).join("");
   tabs.hidden=false;
@@ -2290,6 +2290,51 @@ function openSheet(title,body,mount){patWarned=false;lockOk=false;
   const f=root.querySelector("input,select,textarea");if(f&&matchMedia("(min-width:700px)").matches)f.focus();
 }
 function closeSheet(){const r=document.getElementById("sheetRoot");if(r)r.innerHTML="";if(needRender){needRender=false;render()}}
+/* ---------- search (owner + reception): one box for patients, money, expenses, staff and the app's sections ---------- */
+const SEARCH_SECTIONS=[
+  {k:"sessions",t:"جلسات اليوم",w:"جلسات جلسه النهارده اليوم"},
+  {k:"appts",t:"الحجز",w:"حجز حجوزات مواعيد ميعاد"},
+  {k:"patients",t:"المرضى والكشف",w:"مرضي مريض عيان عيانين كشف"},
+  {k:"ext",t:"الدكاترة من بره",w:"دكاتره بره خزنه منه"},
+  {k:"att",t:"الحضور",w:"حضور انصراف اتصراف غياب تاخير شيفت اجازه"},
+  {k:"myatt",t:"حضوري",w:"حضوري حضور انصراف اتصراف"},
+  {k:"mypay",t:"مرتبي",w:"مرتبي مرتب قبض"},
+  {k:"reports",h:"المصروفات",t:"المصروفات",w:"مصروف مصروفات مصاريف ايجار كهربا مستلزمات اعلانات"},
+  {k:"reports",h:"المرتبات",t:"المرتبات",w:"مرتب مرتبات رواتب قبض نسبه نسبة اوفر تايم",owner:1},
+  {k:"reports",t:"الحسابات",w:"حسابات ايراد دخل خرج خزنه تقفيل شهر"},
+  {k:"audit",t:"سجل التعديلات",w:"سجل تعديلات مين عدل"},
+  {k:"settings",t:"الإعدادات",w:"اعدادات باكدج باكدجات اسعار انواع جلسات"},
+  {act:"debts",t:"اللي عليهم فلوس",w:"ديون عليهم فلوس متاخرات فلوس"},
+  {act:"expAna",t:"تحليل المصروفات",w:"تحليل مصروفات عاليه مصاريف",owner:1}];
+function qn(s){return normName(s).toLowerCase()}
+function sheetSearch(){
+  openSheet("دوّر على أي حاجة",`<input id="q_in" type="search" enterkeyhint="search" autocomplete="off" placeholder="اسم عيان، تليفون، مبلغ، مصروف، مرتبات، حضور…" value="${esc(S.ui.sq||"")}" style="width:100%">
+  <div id="q_res" style="display:grid;gap:12px"></div>`,root=>{const i=root.querySelector("#q_in"),r=root.querySelector("#q_res");
+    const go=()=>{S.ui.sq=i.value;r.innerHTML=searchHtml(i.value)};i.addEventListener("input",go);go();i.focus();if(i.value)i.select()});
+}
+function searchRefresh(){const i=document.getElementById("q_in"),r=document.getElementById("q_res");if(i&&r)r.innerHTML=searchHtml(i.value)}
+function searchHtml(q){
+  const n=qn(q).trim(),digits=nd(q).replace(/\D/g,""),isNum=/^[\d\s,.]+$/.test(nd(q).trim())&&digits.length>0,amt=isNum?num(q):0;
+  if(n.length<2&&!isNum)return `<p class="sub" style="margin:0">اكتب حرفين على الأقل: اسم عيان أو تليفونه، مبلغ (مثلاً 4800)، بند مصروف، أو اسم قسم زي «مرتبات» و«حضور».</p>`;
+  const owner=S.role==="owner",tabs=new Set(tabsFor().map(x=>x[0])),has=s=>qn(s).includes(n),G=[];
+  const grp=(title,rows,max=8)=>{if(!rows.length)return;G.push(`<div><h3 style="margin:0 0 6px;font-size:15px">${title} <span class="sub">(${rows.length})</span></h3><div class="list">${rows.slice(0,max).join("")}</div>${rows.length>max?`<p class="sub" style="margin:4px 0 0">و ${rows.length-max} كمان. كمّل الكلمة عشان تقلّلهم.</p>`:""}</div>`)};
+  const row=(act,id,t,end,m,extra="")=>`<button class="row" data-act="${act}" data-id="${esc(id)}" ${extra}><span class="t">${t}</span><span class="end">${end||""}</span><span class="m">${m||""}</span><span></span></button>`;
+  const byDate=(a,b)=>((b.date||"")+(b.time||"")).localeCompare((a.date||"")+(a.time||""));
+  if(!isNum)grp("أقسام",SEARCH_SECTIONS.filter(s=>(!s.owner||owner)&&(s.act||tabs.has(s.k))&&(qn(s.t+" "+s.w).includes(n)||qn(s.w).split(" ").some(w=>w.length>2&&n.includes(w)))).map(s=>s.act?row(s.act,s.act==="expAna"?today().slice(0,7):"",esc(s.t),"›",""):row("sGo","",esc(s.t),"›","",`data-k="${s.k}" data-h="${esc(s.h||"")}"`)));
+  const bal=balances();
+  grp("المرضى",patientsSorted().filter(p=>has(p.name||"")||(digits.length>=3&&nd(p.phone||"").replace(/\D/g,"").includes(digits))).map(p=>row("openPatient",p.id,esc(p.name),balChip(bal[p.id]),esc(p.phone||""))));
+  if(owner)grp("الفريق",Object.values(S.staff).filter(s=>s.active!==false&&has(s.name||"")).map(s=>`<div class="row" style="cursor:default"><span class="t">${esc(s.name)}</span><span class="end bar"><button class="btn sm" data-act="sGo" data-k="att">الحضور</button><button class="btn sm" data-act="sGo" data-k="reports" data-h="المرتبات">المرتب</button><button class="btn sm" data-act="editStaff" data-id="${s.id}">بياناته</button></span><span class="m">${esc(ROLE_NAMES[s.role]||"")}</span><span></span></div>`));
+  const mth=x=>x==="instapay"?"InstaPay":"كاش";
+  grp("الدفعات",Object.values(S.payments).filter(p=>isNum?Math.round(num(p.amount))===Math.round(amt):has([p.patientName,p.payerName,p.note].filter(Boolean).join(" "))).sort(byDate).map(p=>row("editPay",p.id,esc(p.patientName||p.payerName||"—"),`<span class="money">${money(p.amount)}</span>`,`${esc(p.date||"")} · ${p.kind==="discount"?"خصم":mth(p.method)}${p.note?" · "+esc(p.note):""}`)));
+  grp("المصروفات",Object.values(S.expenses).filter(x=>isNum?Math.round(num(x.amount))===Math.round(amt):has((x.category||"")+" "+(x.note||""))).sort(byDate).map(x=>row("editExp",x.id,esc(x.category||"مصروف"),`<span class="money">${money(x.amount)}</span>`,`${esc(x.date||"")}${x.note?" · "+esc(x.note):""}`)));
+  if(!isNum){
+    grp("الحجوزات الجاية",Object.values(S.appts).filter(a=>(a.date||"")>=today()&&!["cancelled","noshow"].includes(a.status)&&shownAppt(a)&&has(a.patientName||"")).sort((a,b)=>-byDate(a,b)).map(a=>row("editAppt",a.id,esc(a.patientName),esc(tShow(a.time)),`${esc(dayLabel(a.date))} · ${esc(a.kind==="exam"?"كشف":(a.typeName||"جلسة"))}`)),5);
+    grp("الجلسات",Object.values(S.visits).filter(v=>has(v.patientName||"")).sort(byDate).map(v=>row("editVisit",v.id,esc(v.patientName),v.packId?`<span class="chip c-teal">باكدج</span>`:`<span class="money">${money(v.net||0)}</span>`,`${esc(dayLabel(v.date))} · ${esc(v.typeName||"جلسة")} · ${esc(staffName(v.doctorId))}`)),5);
+  }
+  const older=[2,3,4,5,6,7].map(k=>prevMonth(today().slice(0,7),k)).filter(m=>!S.loadedMonths[m]);
+  const more=older.length?`<button class="btn sm" data-act="sMore">دوّر كمان في الشهور اللي فاتت (لحد ${esc(monthLabel(older[older.length-1]))})</button>`:"";
+  return (G.length?G.join(""):`<div class="empty"><b>مفيش حاجة بالاسم ده</b>جرّب جزء من الاسم، أو من غير همزة.</div>`)+`<p class="sub" style="margin:0">الدفعات والمصروفات والجلسات بتتدوّر في الشهر ده واللي قبله${Object.values(S.loadedMonths).some(x=>x===true)?" والشهور اللي اتحمّلت":""}.</p>${more}`;
+}
 const val=id=>{const e=document.getElementById(id);return e?e.value:""};
 const radio=n=>document.querySelector(`input[name="${n}"]:checked`)?.value;
 function setErr(msg){const e=document.getElementById("formErr");if(e)e.textContent=msg||""}
@@ -3746,7 +3791,10 @@ function ratesHtml(pid){
 function packRec(k){return Math.max(0,(k.used||0)-(k.preUsed||0))} // sessions recorded on it in the system
 function sheetPackUse(pid,kid){
   const p=S.patients[pid],k=(p?.packs||[]).find(x=>x.id===kid);if(!k)return;const rec=packRec(k);
-  openSheet(`تعديل ${packTitle(k)} · ${p.name}`,`<p class="sub" style="margin:0">اللي خلص من الباكدج بيتحسب لوحده: الجلسات المتسجلة عليه هنا + «قبل السيستم». اللي بيتعدّل بالإيد: قبل السيستم، وعدد جلسات الباكدج كله، وسعره. والكشف عمره ما بيتحسب جلسة.</p>
+  openSheet(`تعديل ${packTitle(k)} · ${p.name}`,`<p class="sub" style="margin:0">اللي خلص من الباكدج بيتحسب لوحده: الجلسات المتسجلة عليه هنا + «قبل السيستم». اللي بيتعدّل بالإيد: نوع الباكدج واسمه، وقبل السيستم، وعدد جلسات الباكدج كله، وسعره. والكشف عمره ما بيتحسب جلسة.</p>
+  ${(S.packTypes||[]).length?`<label class="f">غيّر الباكدج لـ<select id="pu_type"><option value="">زي ما هو: ${esc(packTitle(k))}${k.typeId?` (${esc(typeName(k.typeId))})`:""}</option>${[...new Set((S.packTypes||[]).map(t=>t.typeId||""))].map(ty=>`<optgroup label="${esc(ty?typeName(ty):"من غير نوع")}">${(S.packTypes||[]).filter(t=>(t.typeId||"")===ty).map(t=>`<option value="${t.id}">${esc(t.name)}${nd(t.name||"").includes(String(t.sessions))?"":` · ${t.sessions} جلسة`} · ${money(t.price)}</option>`).join("")}</optgroup>`).join("")}</select></label>`:""}
+  <label class="f">اسم الباكدج<input id="pu_name" value="${esc(k.name||"")}"></label>
+  <div class="note" id="pu_tnote" hidden></div>
   <div class="grid2"><label class="f">جلسات قبل السيستم<input id="pu_pre" inputmode="numeric" value="${k.preUsed||0}"></label><label class="f">عدد جلسات الباكدج كله<input id="pu_n" inputmode="numeric" value="${k.sessions}"></label>
   <label class="f">سعر الباكدج (بعد الخصم)<input id="pu_price" inputmode="decimal" value="${Math.round(k.price||0)}"></label><span class="f" style="align-self:end"><button type="button" class="btn sm" id="pu_stop">وقف الباكدج على اللي خده</button></span></div>
   ${exts(true).length&&S.role==="owner"?`<label class="f">الباكدج ده مع<select id="pu_ext"><option value="">المركز (دكاترتنا)</option>${exts(true).map(x=>`<option value="${x.id}" ${k.ext===x.id?"selected":""}>${esc(x.name)} · فلوسه في خزنتها</option>`).join("")}</select></label>`:""}
@@ -3755,6 +3803,10 @@ function sheetPackUse(pid,kid){
     const f=()=>{const a=Math.round(num(u.value)),b=Math.round(num(n.value)),t=rec+a,np=Math.round(num(pr.value)),d=np-(k.paid||0);
       sm.innerHTML=b?`متسجل عليه هنا <b>${rec}</b> + قبل السيستم <b>${a}</b> = خلص <b>${t} من ${b}</b>. ${t>=b?"الباكدج كده خلص.":`الجلسة الجاية <b>جلسة ${t+1} من ${b}</b>.`}
         <br>السعر <b>${money(np)}</b>${np!==Math.round(k.price||0)?` (كان ${money(k.price||0)})`:""} · دفع <b>${money(k.paid||0)}</b> · ${d>0?`<b style="color:var(--bad)">عليه ${money(d)}</b>`:d<0?`<b style="color:var(--ok,#1f7a4d)">ليه ${money(-d)}</b>: رجّعهوله من «استرجاع»، أو يفضلوا في حسابه`:"<b>خالص</b>"}`:""};
+    const ty=document.getElementById("pu_type");if(ty)ty.addEventListener("change",()=>{const t=(S.packTypes||[]).find(x=>x.id===ty.value),nt=document.getElementById("pu_tnote");
+      if(!t){document.getElementById("pu_name").value=k.name||"";n.value=k.sessions;pr.value=Math.round(k.price||0);nt.hidden=true;f();return}
+      document.getElementById("pu_name").value=t.name;n.value=t.sessions;pr.value=Math.round(t.price||0);nt.hidden=false;
+      nt.innerHTML=`هيتغير من <b>${esc(packTitle(k))}</b> (${k.sessions} جلسة بـ ${money(k.price||0)}) لـ <b>${esc(packTitle(t))}</b> (${t.sessions} جلسة بـ ${money(t.price)})${(t.typeId||"")!==(k.typeId||"")?` · نوع الجلسة هيبقى <b>${esc(typeName(t.typeId))}</b>`:""}. الجلسات اللي خدها بتفضل محسوبة عليه.${(k.discount||0)>0?` كان عليه خصم ${money(k.discount)}: لو لسه ساري، نزّله من السعر تحت.`:""}`;f()});
     document.getElementById("pu_stop").addEventListener("click",()=>{const t=rec+Math.round(num(u.value));n.value=t;pr.value=Math.round(per*t);f()});
     [u,n,pr].forEach(x=>x.addEventListener("input",f));f()});
 }
@@ -3764,9 +3816,12 @@ async function savePackUse(pid,kid){
   if(n<1)return setErr("اكتب عدد جلسات الباكدج");if(pre<0)return setErr("جلسات قبل السيستم مينفعش تبقى بالسالب");if(rec+pre>n)return setErr(`متسجل عليه ${rec} + قبل السيستم ${pre} أكتر من ${n}`);
   const ex=document.getElementById("pu_ext")?val("pu_ext"):k0?.ext||"";const op=Math.round(k0.price||0),np=document.getElementById("pu_price")?Math.round(num(val("pu_price"))):op;
   if(np<0)return setErr("السعر مينفعش يبقى بالسالب");if(np!==op&&lockBlock(today()))return;
-  const u={packs:p.packs.map(k=>k.id===kid?{...k,used:rec+pre,preUsed:pre,sessions:n,ext:ex,...(np!==op?{price:np,priceHist:[...(k.priceHist||[]),{from:op,to:np,sessions:[k.sessions,n],at:Date.now(),by:S.mySid}]}:{})}:k)};
+  const tp=document.getElementById("pu_type")?(S.packTypes||[]).find(x=>x.id===val("pu_type")):null,nm=(document.getElementById("pu_name")?val("pu_name").trim():"")||k0.name;
+  const chg=tp||nm!==k0.name?{name:nm,...(tp?{typeId:tp.typeId||k0.typeId||null,typeName:tp.typeId?typeName(tp.typeId):(k0.typeName||""),listPrice:tp.price,packTypeId:tp.id}:{}),changeHist:[...(k0.changeHist||[]),{from:{name:k0.name,typeId:k0.typeId||null,sessions:k0.sessions,price:k0.price||0},to:{name:nm,typeId:tp?.typeId||k0.typeId||null,sessions:n,price:np},at:Date.now(),by:S.mySid}]}:{};
+  const u={packs:p.packs.map(k=>k.id===kid?{...k,...chg,used:rec+pre,preUsed:pre,sessions:n,ext:ex,...(np!==op?{price:np,priceHist:[...(k.priceHist||[]),{from:op,to:np,sessions:[k.sessions,n],at:Date.now(),by:S.mySid}]}:{})}:k)};
   if(np!==op)u.charged=inc(np-op); // his account follows the package's new price
   await S.db.doc("patients/"+pid).update(u);
+  if(chg.name)audit("money","غيّر الباكدج",{target:p.name,before:`${packTitle(k0)}${k0.typeId?` (${typeName(k0.typeId)})`:""}`,after:`${packTitle({name:nm})}${chg.typeId?` (${typeName(chg.typeId)})`:""}`});
   if(np!==op||n!==k0.sessions)audit("money","عدّل الباكدج (العدد/السعر)",{target:p.name,info:packTitle(k0),before:`${k0.sessions} جلسة بـ ${money(op)}`,after:`${n} جلسة بـ ${money(np)} · دفع ${money(k0.paid||0)}`});
   if((k0?.ext||"")!==ex)audit("money","غيّر الباكدج مع مين",{target:p.name,info:packTitle(k0||{name:""}),before:k0?.ext?staffName(k0.ext):"المركز",after:ex?staffName(ex):"المركز"});
   audit("money","عدّل جلسات قبل السيستم",{target:p.name,info:packTitle(k0||{name:""}),before:`قبل السيستم ${k0.preUsed||0} · خلص ${k0.used||0} من ${k0.sessions}`,after:`قبل السيستم ${pre} · خلص ${rec+pre} من ${n}`});toast("اتعدّل");reopenPatient(pid);
@@ -4190,7 +4245,7 @@ document.addEventListener("change",e=>{
 });
 const OWNER_ACTS=new Set(["toggleLate","lateEntries","extMarkPaid","editShift","saveShift","shiftCopy","sessCount","expAna","dailyRev","dailyRevPdf","dailyRevWa","dayRep","dayRepWa","dayWa","dayCopy","openDay","waCompare","askReview","reviewLinkSave","rentEdit","rentSave","rentOk","setGeo","toggleGeo","saveCfg","backup","setupAlerts","toggleAlerts","testAlert","setBackfill","stopBackfill","delStaff","lockMonth","unlockMonth","mStat","tagPack","reviewCounts","rvFix","rvPack","lymphFix","mennaFix","mennaMove","mennaAdd","mennaClose","hadeerSave","extMerge","preComm","pcRead","pcSave","attTo10","dropDeduct","newInst","saveInst","payInst","unpayInst","delInst","extUnpayPeriod","octReset","addBonus","saveBonus","delBonus","monthReport","setAdjust","clearAdjust","addFixed","delFixed","pubPay","bkLater","restoreMerge","restoreExact","drawerOpen","okDup","delDupAppt","doImport","hideImport","moveOwner","absence","saveLeave","warnings","saveWarning","delWarning","newExt","editExt","saveExt","extUnpay","addRate","rmRate","extManual","saveExtManual","delExtManual","settleExtManual","extPaste","saveExtPaste"]);
 const ATT_ACTS=new Set(["editAtt","saveAtt","delAtt"]);
-const ADMIN_ACTS=new Set(["acctDisc","pendToPack","savePendToPack","rvOk","rvPreOk","rvPreOkAll","rvPre","rmPkDisc","rvPaper","rvCnt","pastCame","pastToggle","lateExempt","saveLateExempt","rvExam","payerMove","impPaper","impSave","lost","lostRemind","lostBook","lostOff","debts","debtSort","debtRemind","acctLink","acctFix","pendList","pendOpen","quickArrive","quickCancel","doCancel","openSession","saveSession","newWalkin","saveWalkin","newAppt","editAppt","saveAppt","apptConfirm","saveApptConfirm","apptArrive","apptFinish","apptNoShow","apptCancel","sellPack","saveSellPack","cancelPack","doCancelPack","refundPack","saveRefund","discount","saveDiscount","quickAdd","saveQuick","pasteList","savePaste","newPackType","editPackType","savePackType","delPackType","newVisit","editVisit","saveVisit","delVisit","newPay","payFor","payPack","statList","newPayerType","editPayerType","savePayerType","payerPay","savePayerPay","payerBill","payerPreview","payerIssue","payerOldBill","remind","newRate","editRate","saveRate","delRate","editPackUse","savePackUse","newInvoice","newReport","openReport","rpSave","rpDel","extPeriod","extPay","extPayAll","editPay","savePay","delPay","review","reviewDone","approve","reject","newPatient","openPatient","savePatient","delPatient","newExp","editExp","saveExp","delExp","newStaff","editStaff","saveStaff","makeLogin","saveLogin","newType","editType","saveType","delType"]);
+const ADMIN_ACTS=new Set(["acctDisc","pendToPack","savePendToPack","rvOk","rvPreOk","rvPreOkAll","rvPre","rmPkDisc","rvPaper","rvCnt","pastCame","pastToggle","search","sGo","sMore","lateExempt","saveLateExempt","rvExam","payerMove","impPaper","impSave","lost","lostRemind","lostBook","lostOff","debts","debtSort","debtRemind","acctLink","acctFix","pendList","pendOpen","quickArrive","quickCancel","doCancel","openSession","saveSession","newWalkin","saveWalkin","newAppt","editAppt","saveAppt","apptConfirm","saveApptConfirm","apptArrive","apptFinish","apptNoShow","apptCancel","sellPack","saveSellPack","cancelPack","doCancelPack","refundPack","saveRefund","discount","saveDiscount","quickAdd","saveQuick","pasteList","savePaste","newPackType","editPackType","savePackType","delPackType","newVisit","editVisit","saveVisit","delVisit","newPay","payFor","payPack","statList","newPayerType","editPayerType","savePayerType","payerPay","savePayerPay","payerBill","payerPreview","payerIssue","payerOldBill","remind","newRate","editRate","saveRate","delRate","editPackUse","savePackUse","newInvoice","newReport","openReport","rpSave","rpDel","extPeriod","extPay","extPayAll","editPay","savePay","delPay","review","reviewDone","approve","reject","newPatient","openPatient","savePatient","delPatient","newExp","editExp","saveExp","delExp","newStaff","editStaff","saveStaff","makeLogin","saveLogin","newType","editType","saveType","delType"]);
 document.addEventListener("click",async e=>{
   const t=e.target.closest("[data-act]");if(!t)return;const a=t.dataset.act,id=t.dataset.id;
   if(a==="bgClose"){if(e.target===t)closeSheet();return}
@@ -4211,6 +4266,9 @@ document.addEventListener("click",async e=>{
     case "pendOpen":PENDBACK=true;sheetSession(id);break;
     case "quickArrive":guard(t,()=>quickArrive(id));break;
     case "quickCancel":sheetQuickCancel(id);break;
+    case "search":sheetSearch();break;
+    case "sGo":{const k=t.dataset.k,h=t.dataset.h;closeSheet();S.tab=k;render();saveView();if(h){const el=[...document.querySelectorAll("#main h2")].find(x=>x.textContent.trim()===h);if(el)el.scrollIntoView({block:"start"});else window.scrollTo(0,0)}else window.scrollTo(0,0);break}
+    case "sMore":{t.disabled=true;t.textContent="بيحمّل…";Promise.all([2,3,4,5,6,7].map(k=>ensureMonth(prevMonth(today().slice(0,7),k)))).then(searchRefresh,searchRefresh);break}
     case "pastToggle":S.ui.pastOpen=!S.ui.pastOpen;render();break;
     case "pastCame":{sheetSession(id);const st=document.getElementById("s_status");if(st){st.value="done";st.dispatchEvent(new Event("change"))}break}
     case "lateExempt":sheetLateExempt(id);break;
