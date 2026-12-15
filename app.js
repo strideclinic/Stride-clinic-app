@@ -10,7 +10,7 @@ const CFG=window.STRIDE_FIREBASE_CONFIG||{};
 const DOMAIN="users.stride-clinic.app";
 const USER_RE=/^[a-z0-9._\-]{3,30}$/;
 const LOG_KEEP_DAYS=60;
-const APP_VERSION="13 ديسمبر · 164";
+const APP_VERSION="15 ديسمبر · 165";
 /* ---------- state ---------- */
 const S={db:null,auth:null,uid:null,profile:null,role:null,mySid:null,settingUp:false,setupDone:null,
   staff:{},types:[],prices:{},pdir:{},patients:{},log:{},config:null,users:{},usernames:{},myUsername:"",
@@ -130,7 +130,7 @@ function setupRoleSubs(){
     r.push(subDoc("cfg/rules",d=>{S.rules=d||{}}));r.push(subDoc("cfg/prices",d=>{S.prices={};S.packTypes=d?.packs||[];S.single=d?.single||{};S.parts=d?.parts||{}}));
     r.push(subDoc("cfg/ext",d=>{S.ext=d||{}}));
     r.push(subDoc("cfg/drawer",d=>{S.drawer=d?.days||{}}));
-    r.push(sub(c("cfg"),o=>{S.payerList=o.payers?.list||[];const acct={};for(const [k,v] of Object.entries(o))if(k.startsWith("payer_"))acct[k.slice(6)]=v;S.payerAcct=acct}));
+    r.push(sub(c("cfg"),o=>{const cl={};for(const [k,v] of Object.entries(o))if(k.startsWith("call_"))cl[k]={...v,id:k};S.calls=cl;S.payerList=o.payers?.list||[];const acct={};for(const [k,v] of Object.entries(o))if(k.startsWith("payer_"))acct[k.slice(6)]=v;S.payerAcct=acct}));
     r.push(sub(c("patients"),o=>S.patients=o));
     r.push(sub(c("users"),o=>S.users=o));
     r.push(c("usernames").onSnapshot(s=>{const m={};s.docs.forEach(d=>m[d.data().uid]=d.id);S.usernames=m;sched()},()=>{}));
@@ -183,7 +183,7 @@ function defaultTab(){return {owner:"sessions",secretary:"sessions",doctor:"myap
 function tabsFor(){
   if(S.role==="doctor"){const old=myEntriesList().length;return [["myappts","جلساتي",Object.values(S.appts).filter(a=>a.date===today()&&["booked","arrived","started"].includes(a.status)&&apptDocs(a).includes(S.mySid)&&shownAppt(a)).length],...(old?[["mine","تسجيلاتي القديمة",myFresh()]]:[]),...(S.staff[S.mySid]?.me?[]:[["myatt","حضوري"],["mypay","مرتبي"]])]}
   const pend=pendingEntries().length;
-  const base=[["sessions","جلسات اليوم",Object.values(S.appts).filter(needsRecord).length],["appts","الحجز"],...(pend?[["review","تسجيلات الدكاترة",pend]]:[]),["patients","المرضى والكشف"],...(exts().length?[["ext","الدكاترة من بره"]]:[])];
+  const base=[["sessions","جلسات اليوم",Object.values(S.appts).filter(needsRecord).length],["appts","الحجز"],...(pend?[["review","تسجيلات الدكاترة",pend]]:[]),["patients","المرضى والكشف"],["calls","المتابعة",(S.calls?callsOpen().filter(c=>c.due<=today()).length:0)],...(exts().length?[["ext","الدكاترة من بره"]]:[])];
   if(S.role==="owner")return [...base,["att","الحضور"],["reports","الحسابات والمرتبات"],["audit","سجل التعديلات"],["settings","الإعدادات"]];
   return [...base,["myatt","حضوري"],["mypay","مرتبي"],...(backfillOn()?[["att","حضور الفريق (مؤقت)"]]:[]),["reports","دخل وخرج اليوم"],["settings","الإعدادات"]];
 }
@@ -197,7 +197,7 @@ function render(){
   const tl=tabsFor();
   tabs.innerHTML=tl.map(([k,l,b])=>`<button class="tab" role="tab" data-act="tab" data-k="${k}" aria-selected="${S.tab===k}">${l}${b?`<span class="badge">${b}</span>`:""}</button>`).join("");
   tabs.hidden=false;
-  const fn={sessions:vSessions,appts:vAppts,myappts:vMyAppts,visits:vVisits,review:vReview,patients:vPatients,att:vAtt,reports:vReports,ext:vExt,audit:vAudit,settings:vSettings,mine:vMine,myatt:vMyAtt,mypay:vMyPay}[S.tab];
+  const fn={sessions:vSessions,appts:vAppts,myappts:vMyAppts,visits:vVisits,review:vReview,patients:vPatients,calls:vCalls,att:vAtt,reports:vReports,ext:vExt,audit:vAudit,settings:vSettings,mine:vMine,myatt:vMyAtt,mypay:vMyPay}[S.tab];
   main.innerHTML=(fn?rulesNag()+backupNag()+drawerNag()+rentNag():"")+(fn?fn():"");
   if(S.tab==="patients")renderPatientList();enhanceTimes(main);
 }
@@ -2283,18 +2283,90 @@ function lockBlock(...dates){ // true = stop; the owner is asked once, everyone 
   if(!dates.some(isLocked))return false;const say=m=>{if(document.getElementById("formErr"))setErr(m);else toast(m)};
   if(S.role==="owner"){if(lockOk)return false;lockOk=true;say(`شهر ${monthLabel(dates.find(isLocked).slice(0,7))} مقفول. لو متأكد إنك عايز تعدّل فيه دوس تاني، والتعديل هيتسجل في سجل التعديلات.`);return true}
   say(`شهر ${monthLabel(dates.find(isLocked).slice(0,7))} مقفول، مينفعش يتعدّل فيه. لو فيه حاجة اتنست، سجلها بتاريخ النهارده واكتب ملاحظة، أو كلم د. محي.`);return true}
-function openSheet(title,body,mount){patWarned=false;lockOk=false;
+function openSheet(title,body,mount){patWarned=false;lockOk=false;CALLBOOK=null;
   const root=document.getElementById("sheetRoot");
   root.innerHTML=`<div class="sheet-bg" data-act="bgClose"><div class="sheet" dir="rtl" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="sheet-h"><h2>${esc(title)}</h2><button class="btn ghost" data-act="close" aria-label="إغلاق">✕</button></div>${body}</div></div>`;
   enhanceTimes(root);mount&&mount(root.querySelector(".sheet"));enhanceTimes(root);
   const f=root.querySelector("input,select,textarea");if(f&&matchMedia("(min-width:700px)").matches)f.focus();
 }
-function closeSheet(){const r=document.getElementById("sheetRoot");if(r)r.innerHTML="";if(needRender){needRender=false;render()}}
+function closeSheet(){CALLBOOK=null;const r=document.getElementById("sheetRoot");if(r)r.innerHTML="";if(needRender){needRender=false;render()}}
+/* ---------- المتابعة: calls to make (owner + Reham). Stored as cfg/call_* so no new security rules are needed ---------- */
+const CALL_WHY=["نحجز ميعاد","نسأل عليه","نفكّره بالتجديد","نرد على سؤال","أخرى"];
+let CALLBOOK=null; // the call a booking is being made from; closed when that booking is saved
+function callShowFrom(due){let d=addDays(due,-1);if(wday(d)===5)d=addDays(d,-1);return d} // a day before; Friday is off, so Thursday
+function callsOpen(){return Object.values(S.calls||{}).filter(c=>c.status==="open"&&c.due)}
+function callsDue(){const t=today();return callsOpen().filter(c=>t>=callShowFrom(c.due)).sort((a,b)=>a.due.localeCompare(b.due))}
+function callWho(c){const p=c.patientId&&S.patients[c.patientId];return p?.name||c.name||c.phone||"—"}
+function callChip(c){const t=today();if(c.status==="booked")return `<span class="chip c-ok">اتحجز${c.bookedFor?" "+esc(dayShort(c.bookedFor)):""}</span>`;if(c.status==="closed")return `<span class="chip c-mute">اتقفلت</span>`;
+  return c.due<t?`<span class="chip c-bad">فات معادها ${esc(dayShort(c.due))}</span>`:c.due===t?`<span class="chip c-bad">النهارده</span>`:t>=callShowFrom(c.due)?`<span class="chip c-warn">${c.due===addDays(t,1)?"بكره":esc(dayShort(c.due))}</span>`:`<span class="chip c-mute">${esc(dayShort(c.due))}</span>`}
+function callsBanner(){if(!isAdmin())return "";const L=callsDue();if(!L.length)return "";const t=today(),now=L.filter(c=>c.due<=t).length,soon=L.length-now;
+  const parts=[now?`<b>${now}</b> النهارده${L.some(c=>c.due<t)?" (منهم اللي فات معادها)":""}`:"",soon?`<b>${soon}</b> ${(ds=>ds.length===1?(ds[0]===addDays(t,1)?"بكره":"يوم "+dayShort(ds[0])):"الأيام الجاية")([...new Set(L.filter(c=>c.due>t).map(c=>c.due))])}`:""].filter(Boolean).join(" و");
+  return `<button class="note tap" data-act="sGo" data-k="calls" style="display:block;width:100%;text-align:start;cursor:pointer;font:inherit;color:inherit;border-color:var(--warn)">📞 محتاجين نكلم ${parts}<br><span class="sub">${L.slice(0,4).map(c=>esc((c.why==="أخرى"&&c.whyNote?c.whyNote:c.why||"نكلم")+" · "+callWho(c))).join(" — ")}${L.length>4?` و${L.length-4} كمان`:""}</span> <b style="color:var(--acc,#2b3f86)">دوس تشوفهم ›</b></button>`}
+function callRow(c){const ph=c.phone||(c.patientId&&S.patients[c.patientId]?.phone)||"",wn=waNumber(ph);
+  return `<div class="row" style="cursor:default"><span class="t">${esc(callWho(c))}${ph&&callWho(c)!==ph?` <span class="sub">· ${esc(ph)}</span>`:""}</span><span class="end">${callChip(c)}</span>
+  <span class="m">${esc([c.src,c.via?"تبع "+c.via:"",c.patientId&&S.patients[c.patientId]?"عيان عندنا":""].filter(Boolean).join(" · "))}${c.topic?`<br>${esc(c.topic)}`:""}
+  ${c.status==="open"?`<br>عشان: <b>${esc(c.why==="أخرى"&&c.whyNote?c.whyNote:c.why||"")}</b>${c.why!=="أخرى"&&c.whyNote?` · «${esc(c.whyNote)}»`:""}`:c.status==="closed"?`<br>مش هنكلمه تاني · السبب: ${esc(c.closeReason||"")}`:""}</span>
+  <span class="bar" style="grid-column:1/-1;margin:4px 0 0">${ph?`<a class="btn sm" href="tel:${esc(digits(ph)||ph)}">📞 اتصل</a>`:""}${wn?`<a class="btn sm" href="https://wa.me/${wn}" target="_blank" rel="noopener">واتساب</a>`:""}<button class="btn sm ${c.status==="open"?"teal":""}" data-act="editCall" data-id="${c.id}">${c.status==="open"?"اتكلمنا ›":"فتح"}</button>${c.patientId&&S.patients[c.patientId]?`<button class="btn sm" data-act="openPatient" data-id="${c.patientId}">الملف</button>`:""}</span></div>`}
+function vCalls(){const seg=S.ui.cseg||"due",t=today();
+  const all=Object.values(S.calls||{}),due=callsDue(),next=callsOpen().filter(c=>t<callShowFrom(c.due)).sort((a,b)=>a.due.localeCompare(b.due)),done=all.filter(c=>c.status!=="open").sort((a,b)=>(b.closedAt||0)-(a.closedAt||0));
+  const L=seg==="due"?due:seg==="next"?next:done;
+  const tab=(k,l,n)=>`<button class="btn sm ${seg===k?"primary":""}" data-act="callSeg" data-k="${k}">${l}${n?` ${n}`:""}</button>`;
+  return `<div class="panel"><div class="sec-title"><h2>المتابعة</h2><button class="btn primary sm" data-act="newCall">+ مكالمة</button></div>
+  <p class="sub" style="margin:0">أي رقم كلّمنا أو هنكلّمه. المكالمة بتظهر فوق في «جلسات اليوم» قبل ميعادها بيوم (اللي يوم السبت بتظهر من الخميس) ويوم الميعاد، لحد ما تتقفل.</p>
+  <div class="bar">${tab("due","النهارده وبكره",due.length)}${tab("next","الجاية",next.length)}${tab("done","اتقفلت",done.length)}</div>
+  ${L.length?`<div class="list">${L.map(callRow).join("")}</div>`:`<div class="empty"><b>${seg==="due"?"مفيش مكالمات النهارده ولا بكره":seg==="next"?"مفيش مكالمات جاية":"مفيش مكالمات مقفولة"}</b>${seg==="due"?"لما حد يكلمنا سجّله من «+ مكالمة»، واختار نكلمه تاني إمتى.":""}</div>`}</div>`}
+function nextWorkDay(d){d=addDays(d,1);return wday(d)===5?addDays(d,1):d}
+function sheetCall(id,pid){
+  const c=id?S.calls?.[id]:{phone:pid?S.patients[pid]?.phone||"":"",name:pid?S.patients[pid]?.name||"":"",patientId:pid||null,src:pid?S.patients[pid]?.source||"":"",status:"open"};if(!c)return;
+  const log=(c.log||[]).slice().reverse();
+  openSheet(id?`متابعة · ${callWho(c)}`:"مكالمة جديدة",`
+  <div class="grid2"><label class="f">الرقم<input id="c_phone" inputmode="tel" value="${esc(c.phone||"")}"></label><label class="f">الاسم (لو عرفناه)<input id="c_name" value="${esc(c.name||"")}"></label>
+  <label class="f">جاي منين<select id="c_src">${sourceOptions(c.src||"")}</select></label><label class="f">تبع مين<input id="c_via" value="${esc(c.via||"")}" placeholder="مثلاً د. حبيبة، أو اسم اللي رشّحه"></label></div>
+  <div class="note" id="c_pat" hidden></div>
+  <label class="f">كان عايز إيه<input id="c_topic" value="${esc(c.topic||"")}" placeholder="مثلاً بيسأل على كشف ضهر وسعره"></label>
+  ${log.length?`<div class="note"><b>اللي حصل قبل كده</b>${log.map(x=>`<br>${esc(dayShort(new Date(x.at).toLocaleDateString("en-CA")))} · ${esc(staffName(x.by))}: ${esc(x.note||"")}${x.result==="again"?` ← نكلمه ${esc(dayShort(x.due))} عشان ${esc(x.why||"")}`:x.result==="no"?` ← مش هنكلمه تاني: ${esc(x.reason||"")}`:x.result==="booked"?" ← اتحجزله":""}`).join("")}</div>`:""}
+  ${id?`<label class="f">حصل إيه في المكالمة دي<input id="c_note" placeholder="مثلاً مردّش، أو قال هيشوف ويرد"></label>`:""}
+  <span class="f" style="margin-bottom:-4px">نكلمه تاني؟</span>
+  <div class="seg"><label><input type="radio" name="c_next" value="again" ${c.status==="open"&&id?"checked":""}> أيوه</label><label><input type="radio" name="c_next" value="no" ${c.status==="closed"?"checked":""}> لأ</label><label><input type="radio" name="c_next" value="booked" ${c.status==="booked"?"checked":""}> اتحجزله</label></div>
+  <div id="c_again" class="grid2" hidden><label class="f">إمتى<input type="date" id="c_due" value="${esc(c.status==="open"&&c.due?c.due:nextWorkDay(today()))}" min="${today()}"></label>
+    <label class="f">عشان إيه<select id="c_why">${CALL_WHY.map(w=>`<option ${w===(c.why||"نحجز ميعاد")?"selected":""}>${w}</option>`).join("")}</select></label>
+    <label class="f" style="grid-column:1/-1">تفاصيل (اختياري)<input id="c_whynote" value="${esc(c.whyNote||"")}" placeholder="مثلاً قال كلموني بعد المرتب"></label>
+    <p class="sub" id="c_when" style="margin:0;grid-column:1/-1"></p></div>
+  <label class="f" id="c_nobox" hidden>السبب<input id="c_reason" value="${esc(c.closeReason||"")}" placeholder="مثلاً السعر غالي عليه، أو بعيد، أو راح مكان تاني"></label>
+  <p class="sub" id="c_bookbox" hidden style="margin:0">لما تدوس حفظ هيفتح الحجز بالاسم والرقم، وأول ما الحجز يتحفظ المكالمة بتتقفل لوحدها.</p>
+  <div class="err" id="formErr"></div><div class="bar"><button class="btn primary grow" data-act="saveCall" data-id="${id||""}">حفظ</button>${id?`<button class="btn danger" data-act="delCall" data-id="${id}" data-confirm>امسح</button>`:""}</div>`,
+  root=>{const ph=root.querySelector("#c_phone"),pn=root.querySelector("#c_pat"),due=root.querySelector("#c_due"),wh=root.querySelector("#c_when");
+    const upd=()=>{const n=radio("c_next");root.querySelector("#c_again").hidden=n!=="again";root.querySelector("#c_nobox").hidden=n!=="no";root.querySelector("#c_bookbox").hidden=n!=="booked";
+      const p=c.patientId&&S.patients[c.patientId]||phoneTaken(ph.value);pn.hidden=!p;if(p)pn.innerHTML=`الرقم ده بتاع <b>${esc(p.name)}</b> (عيان عندنا). <button class="btn sm" data-act="openPatient" data-id="${p.id}">افتح ملفه</button>`;
+      const d=due.value;wh.textContent=d?(wday(d)===5?"الجمعة أجازة. ":"")+(callShowFrom(d)<=today()?"هتظهر في التنبيه من النهارده.":`هتظهر في التنبيه من ${dayShort(callShowFrom(d))}، ويوم ${dayShort(d)}.`):""};
+    root.querySelectorAll('input[name="c_next"]').forEach(x=>x.addEventListener("change",upd));ph.addEventListener("input",upd);due.addEventListener("change",upd);upd()});
+}
+async function saveCall(id){
+  const c0=id?S.calls?.[id]:null,phone=nd(val("c_phone")).trim(),name=val("c_name").trim(),next=radio("c_next");
+  if(digits(phone).length<8&&!c0?.patientId)return setErr("اكتب الرقم");if(!next)return setErr("اختار: نكلمه تاني، لأ، ولا اتحجزله");
+  const p=c0?.patientId&&S.patients[c0.patientId]||phoneTaken(phone),note=id?val("c_note").trim():"";
+  const body={kind:"call",phone,name:name||p?.name||"",patientId:p?.id||null,src:val("c_src"),via:val("c_via").trim(),topic:val("c_topic").trim()};
+  const e={at:Date.now(),by:S.mySid,note:note||(id?"":"أول مكالمة"),result:next};
+  if(next==="again"){const due=val("c_due");if(!due)return setErr("اختار نكلمه يوم إيه");if(due<today())return setErr("اليوم ده عدّى");const why=val("c_why"),wn=val("c_whynote").trim();if(why==="أخرى"&&!wn)return setErr("اكتب عشان إيه");
+    Object.assign(body,{status:"open",due,why,whyNote:wn,closeReason:""});Object.assign(e,{due,why:why==="أخرى"?wn:why})}
+  else if(next==="no"){const r=val("c_reason").trim();if(!r)return setErr("اكتب السبب");Object.assign(body,{status:"closed",closeReason:r,closedAt:Date.now(),due:null});e.reason=r}
+  else Object.assign(body,{status:"open",due:today(),why:"نحجز ميعاد",whyNote:"",closeReason:""});
+  const cid=id||"call_"+randId();
+  if(!id)Object.assign(body,{createdAt:Date.now(),by:S.mySid});
+  if(next!=="booked"||!id||note)body.log=[...(c0?.log||[]),e];
+  await S.db.doc("cfg/"+cid).set(body,{merge:true});
+  if(next==="booked"){sheetAppt(null,body.patientId||undefined);CALLBOOK=cid;
+    if(!body.patientId){const i=document.getElementById("ap_pat"),f=document.getElementById("ap_phone"),s=document.getElementById("ap_src");if(i){i.value=body.name||body.phone;i.dispatchEvent(new Event("input"))}if(f){f.value=body.phone;f.dispatchEvent(new Event("input"))}if(s&&body.src)s.value=body.src}
+    toast("كمّل الحجز");return}
+  closeSheet();toast(next==="again"?"اتحفظ، وهيظهر في التنبيه في معاده":"اتقفلت")}
+async function callBookedHook(pat,date,time){if(!CALLBOOK)return;const cid=CALLBOOK;CALLBOOK=null;const c=S.calls?.[cid];
+  try{await S.db.doc("cfg/"+cid).set({status:"booked",bookedFor:date,bookedAt:time,patientId:pat?.id||c?.patientId||null,name:c?.name||pat?.name||"",closedAt:Date.now(),due:null,log:[...(c?.log||[]),{at:Date.now(),by:S.mySid,note:`اتحجزله ${dayShort(date)} ${tShow(time)}`,result:"booked"}]},{merge:true})}catch(e){console.warn(e)}}
 /* ---------- search (owner + reception): one box for patients, money, expenses, staff and the app's sections ---------- */
 const SEARCH_SECTIONS=[
   {k:"sessions",t:"جلسات اليوم",w:"جلسات جلسه النهارده اليوم"},
   {k:"appts",t:"الحجز",w:"حجز حجوزات مواعيد ميعاد"},
   {k:"patients",t:"المرضى والكشف",w:"مرضي مريض عيان عيانين كشف"},
+  {k:"calls",t:"المتابعة",w:"متابعه مكالمات مكالمه اتصال تليفونات نكلم"},
   {k:"ext",t:"الدكاترة من بره",w:"دكاتره بره خزنه منه"},
   {k:"att",t:"الحضور",w:"حضور انصراف اتصراف غياب تاخير شيفت اجازه"},
   {k:"myatt",t:"حضوري",w:"حضوري حضور انصراف اتصراف"},
@@ -2324,6 +2396,7 @@ function searchHtml(q){
   const bal=balances();
   grp("المرضى",patientsSorted().filter(p=>has(p.name||"")||(digits.length>=3&&nd(p.phone||"").replace(/\D/g,"").includes(digits))).map(p=>row("openPatient",p.id,esc(p.name),balChip(bal[p.id]),esc(p.phone||""))));
   if(owner)grp("الفريق",Object.values(S.staff).filter(s=>s.active!==false&&has(s.name||"")).map(s=>`<div class="row" style="cursor:default"><span class="t">${esc(s.name)}</span><span class="end bar"><button class="btn sm" data-act="sGo" data-k="att">الحضور</button><button class="btn sm" data-act="sGo" data-k="reports" data-h="المرتبات">المرتب</button><button class="btn sm" data-act="editStaff" data-id="${s.id}">بياناته</button></span><span class="m">${esc(ROLE_NAMES[s.role]||"")}</span><span></span></div>`));
+  grp("المتابعة",Object.values(S.calls||{}).filter(c=>has([c.name,c.topic,c.via,c.closeReason].filter(Boolean).join(" "))||(digits.length>=3&&nd(c.phone||"").replace(/\D/g,"").includes(digits))).sort((a,b)=>(b.createdAt||0)-(a.createdAt||0)).map(c=>row("editCall",c.id,esc(callWho(c)),callChip(c),esc([c.phone,c.topic].filter(Boolean).join(" · ")))),5);
   const mth=x=>x==="instapay"?"InstaPay":"كاش";
   grp("الدفعات",Object.values(S.payments).filter(p=>isNum?Math.round(num(p.amount))===Math.round(amt):has([p.patientName,p.payerName,p.note].filter(Boolean).join(" "))).sort(byDate).map(p=>row("editPay",p.id,esc(p.patientName||p.payerName||"—"),`<span class="money">${money(p.amount)}</span>`,`${esc(p.date||"")} · ${p.kind==="discount"?"خصم":mth(p.method)}${p.note?" · "+esc(p.note):""}`)));
   grp("المصروفات",Object.values(S.expenses).filter(x=>isNum?Math.round(num(x.amount))===Math.round(amt):has((x.category||"")+" "+(x.note||""))).sort(byDate).map(x=>row("editExp",x.id,esc(x.category||"مصروف"),`<span class="money">${money(x.amount)}</span>`,`${esc(x.date||"")}${x.note?" · "+esc(x.note):""}`)));
@@ -2726,7 +2799,7 @@ async function saveAppt(id){
   const body={patientId:pat.id,patientName:pat.name,doctorSid:doc,doctors:docsList,kind,kindLabel:withNo(info.label,Math.round(num(val("ap_no")))||null),sessNo:kind==="exam"?null:(Math.round(num(val("ap_no")))||null),packId:info.packId||null,date,time,duration:dur,typeId:type||null,typeName:type?typeName(type):"",note:val("ap_note").trim()};
   if(id){await S.db.doc("appts/"+id).update(body);if(S.old.appts[id]){S.old.appts[id]={...S.old.appts[id],...body};merge()}}
   else{const full={...body,status:"booked",confirmed:false,createdAt:Date.now(),by:S.mySid};if(S.role==="owner"&&dupOf({...full,id:"_new"}))full.dupOk=true;
-    await S.db.collection("appts").doc().set(full);if(!full.dupOk&&dupOf({...full,id:"_new"})){dupNotify(full);closeSheet();toast("اتسجل، ومستني موافقة د. محي عشان يظهر");return}}
+    await S.db.collection("appts").doc().set(full);await callBookedHook(pat,date,time);if(!full.dupOk&&dupOf({...full,id:"_new"})){dupNotify(full);closeSheet();toast("اتسجل، ومستني موافقة د. محي عشان يظهر");return}}
   closeSheet();toast("الميعاد اتحفظ");
 }
 const TSV=()=>firebase.firestore.FieldValue.serverTimestamp();
@@ -3211,7 +3284,7 @@ function vSessions(){
   if(S.role==="owner")trkLoad(appts.map(a=>a.patientId)).then(ch=>{if(ch)render()});
   const missing=Object.values(S.appts).filter(needsRecord);
   return `<div class="bar">${dayNav("day","dayPick",d)}<span class="sub grow">${esc(dayLabel(d))}${d===today()?" · النهارده":""}</span><button class="btn" data-act="newPay">+ دفعة</button><button class="btn primary" data-act="newWalkin">+ جلسة من غير ميعاد</button></div>
-  ${lockNote(d)}${dupPanel()}${pastOpenPanel()}${countAlert()}
+  ${lockNote(d)}${callsBanner()}${dupPanel()}${pastOpenPanel()}${countAlert()}
   ${missing.length?`<button class="note tap" data-act="pendList" style="display:block;width:100%;text-align:start;cursor:pointer;font:inherit;color:inherit">فيه <b>${missing.length}</b> جلسة خلصت ومستنية تأكيدك للدكتور والفلوس${missing.some(a=>a.date!==d)?"، منهم في أيام تانية":""}. <b style="color:var(--acc,#2b3f86)">دوس هنا تشوفهم ›</b></button>`:""}
   <div class="stats">
     <button class="stat tap" data-act="statList" data-k="came"><div class="k">جم النهارده ›</div><div class="v num">${came}</div></button>
@@ -3849,7 +3922,7 @@ function sheetPatient(id){
   const F=(k,l,t="input",extra="")=>t==="ta"?`<label class="f">${l}<textarea id="pt_${k}">${esc(p[k]||"")}</textarea></label>`:`<label class="f">${l}<input id="pt_${k}" value="${esc(p[k]||"")}" ${extra}></label>`;
   openSheet(id?p.name:"ملف مريض جديد",`
   ${id?`<div class="bar">${balChip(b)}<span class="sub grow">${b||doneCount(p)?`كل جلساته من الأول <b>${doneCount(p)}</b>${(p.packs||[]).some(k=>k.preUsed)?` (منهم ${(p.packs||[]).reduce((t,k)=>t+(k.preUsed||0),0)} قبل السيستم)`:""}${p.exams?` + ${p.exams>1?p.exams+" كشف":"الكشف"} (مش بيتحسب جلسة)`:""}${(()=>{const t=patCountTxt(p);return t.startsWith("باكدج")?` · ${t}`:""})()} · إجمالي ${money(b?.charged||0)} · دفع ${money(b?.paid||0)}`:""}</span></div>
-  <div class="bar"><button class="btn sm" data-act="payFor" data-id="${id}">+ دفعة</button><button class="btn sm" data-act="sellPack" data-id="${id}">+ باكدج</button><button class="btn sm" data-act="newRate" data-id="${id}">+ بالجلسة</button><button class="btn sm teal" data-act="newInvoice" data-id="${id}">فاتورة جلسات</button><button class="btn sm teal" data-act="newReport" data-id="${id}">تقرير</button><button class="btn sm" data-act="discount" data-id="${id}">خصم</button></div>
+  <div class="bar"><button class="btn sm" data-act="payFor" data-id="${id}">+ دفعة</button><button class="btn sm" data-act="sellPack" data-id="${id}">+ باكدج</button><button class="btn sm" data-act="newRate" data-id="${id}">+ بالجلسة</button><button class="btn sm teal" data-act="newInvoice" data-id="${id}">فاتورة جلسات</button><button class="btn sm teal" data-act="newReport" data-id="${id}">تقرير</button><button class="btn sm" data-act="discount" data-id="${id}">خصم</button><button class="btn sm" data-act="newCall" data-id="${id}">📞 متابعة</button></div>
   ${p.opening?`<div class="note">رصيد قديم من قبل السيستم: ${p.opening>0?`عليه ${money(p.opening)}`:`ليه ${money(-p.opening)}`}</div>`:""}
   <button class="btn" data-act="patFile" data-id="${id}" data-name="${esc(p.name||"")}" style="width:100%;display:flex;justify-content:space-between"><span>🗂 ملف العيان: البرنامج والأيام اللي جه فيها والتحسن</span><b>›</b></button>
   <button class="btn" data-act="plan" data-id="${id}" style="width:100%;display:flex;justify-content:space-between"><span>📋 البرنامج العلاجي</span><b>›</b></button>
@@ -4245,7 +4318,7 @@ document.addEventListener("change",e=>{
 });
 const OWNER_ACTS=new Set(["toggleLate","lateEntries","extMarkPaid","editShift","saveShift","shiftCopy","sessCount","expAna","dailyRev","dailyRevPdf","dailyRevWa","dayRep","dayRepWa","dayWa","dayCopy","openDay","waCompare","askReview","reviewLinkSave","rentEdit","rentSave","rentOk","setGeo","toggleGeo","saveCfg","backup","setupAlerts","toggleAlerts","testAlert","setBackfill","stopBackfill","delStaff","lockMonth","unlockMonth","mStat","tagPack","reviewCounts","rvFix","rvPack","lymphFix","mennaFix","mennaMove","mennaAdd","mennaClose","hadeerSave","extMerge","preComm","pcRead","pcSave","attTo10","dropDeduct","newInst","saveInst","payInst","unpayInst","delInst","extUnpayPeriod","octReset","addBonus","saveBonus","delBonus","monthReport","setAdjust","clearAdjust","addFixed","delFixed","pubPay","bkLater","restoreMerge","restoreExact","drawerOpen","okDup","delDupAppt","doImport","hideImport","moveOwner","absence","saveLeave","warnings","saveWarning","delWarning","newExt","editExt","saveExt","extUnpay","addRate","rmRate","extManual","saveExtManual","delExtManual","settleExtManual","extPaste","saveExtPaste"]);
 const ATT_ACTS=new Set(["editAtt","saveAtt","delAtt"]);
-const ADMIN_ACTS=new Set(["acctDisc","pendToPack","savePendToPack","rvOk","rvPreOk","rvPreOkAll","rvPre","rmPkDisc","rvPaper","rvCnt","pastCame","pastToggle","search","sGo","sMore","lateExempt","saveLateExempt","rvExam","payerMove","impPaper","impSave","lost","lostRemind","lostBook","lostOff","debts","debtSort","debtRemind","acctLink","acctFix","pendList","pendOpen","quickArrive","quickCancel","doCancel","openSession","saveSession","newWalkin","saveWalkin","newAppt","editAppt","saveAppt","apptConfirm","saveApptConfirm","apptArrive","apptFinish","apptNoShow","apptCancel","sellPack","saveSellPack","cancelPack","doCancelPack","refundPack","saveRefund","discount","saveDiscount","quickAdd","saveQuick","pasteList","savePaste","newPackType","editPackType","savePackType","delPackType","newVisit","editVisit","saveVisit","delVisit","newPay","payFor","payPack","statList","newPayerType","editPayerType","savePayerType","payerPay","savePayerPay","payerBill","payerPreview","payerIssue","payerOldBill","remind","newRate","editRate","saveRate","delRate","editPackUse","savePackUse","newInvoice","newReport","openReport","rpSave","rpDel","extPeriod","extPay","extPayAll","editPay","savePay","delPay","review","reviewDone","approve","reject","newPatient","openPatient","savePatient","delPatient","newExp","editExp","saveExp","delExp","newStaff","editStaff","saveStaff","makeLogin","saveLogin","newType","editType","saveType","delType"]);
+const ADMIN_ACTS=new Set(["acctDisc","pendToPack","savePendToPack","rvOk","rvPreOk","rvPreOkAll","rvPre","rmPkDisc","rvPaper","rvCnt","pastCame","pastToggle","search","sGo","sMore","newCall","editCall","saveCall","delCall","callSeg","lateExempt","saveLateExempt","rvExam","payerMove","impPaper","impSave","lost","lostRemind","lostBook","lostOff","debts","debtSort","debtRemind","acctLink","acctFix","pendList","pendOpen","quickArrive","quickCancel","doCancel","openSession","saveSession","newWalkin","saveWalkin","newAppt","editAppt","saveAppt","apptConfirm","saveApptConfirm","apptArrive","apptFinish","apptNoShow","apptCancel","sellPack","saveSellPack","cancelPack","doCancelPack","refundPack","saveRefund","discount","saveDiscount","quickAdd","saveQuick","pasteList","savePaste","newPackType","editPackType","savePackType","delPackType","newVisit","editVisit","saveVisit","delVisit","newPay","payFor","payPack","statList","newPayerType","editPayerType","savePayerType","payerPay","savePayerPay","payerBill","payerPreview","payerIssue","payerOldBill","remind","newRate","editRate","saveRate","delRate","editPackUse","savePackUse","newInvoice","newReport","openReport","rpSave","rpDel","extPeriod","extPay","extPayAll","editPay","savePay","delPay","review","reviewDone","approve","reject","newPatient","openPatient","savePatient","delPatient","newExp","editExp","saveExp","delExp","newStaff","editStaff","saveStaff","makeLogin","saveLogin","newType","editType","saveType","delType"]);
 document.addEventListener("click",async e=>{
   const t=e.target.closest("[data-act]");if(!t)return;const a=t.dataset.act,id=t.dataset.id;
   if(a==="bgClose"){if(e.target===t)closeSheet();return}
@@ -4267,6 +4340,11 @@ document.addEventListener("click",async e=>{
     case "quickArrive":guard(t,()=>quickArrive(id));break;
     case "quickCancel":sheetQuickCancel(id);break;
     case "search":sheetSearch();break;
+    case "newCall":sheetCall(null,id||null);break;
+    case "editCall":sheetCall(id);break;
+    case "saveCall":guard(t,()=>saveCall(id));break;
+    case "delCall":guard(t,async()=>{await S.db.doc("cfg/"+id).delete();closeSheet();toast("اتمسحت")});break;
+    case "callSeg":S.ui.cseg=t.dataset.k;render();break;
     case "sGo":{const k=t.dataset.k,h=t.dataset.h;closeSheet();S.tab=k;render();saveView();if(h){const el=[...document.querySelectorAll("#main h2")].find(x=>x.textContent.trim()===h);if(el)el.scrollIntoView({block:"start"});else window.scrollTo(0,0)}else window.scrollTo(0,0);break}
     case "sMore":{t.disabled=true;t.textContent="بيحمّل…";Promise.all([2,3,4,5,6,7].map(k=>ensureMonth(prevMonth(today().slice(0,7),k)))).then(searchRefresh,searchRefresh);break}
     case "pastToggle":S.ui.pastOpen=!S.ui.pastOpen;render();break;
