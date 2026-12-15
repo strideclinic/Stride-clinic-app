@@ -1,6 +1,7 @@
 rules_version = '2';
 // Stride Clinic — قواعد الأمان
 // owner = د. محي (كل حاجة) · secretary = ريهام (كل حاجة ما عدا priv) · doctor = جلساته وحضوره بس
+// doctor + seeAll (يدّيها د. محي بس) = كمان يشوف حجوزات وكومنتات وتعديلات كل الدكاترة، من غير فلوس
 service cloud.firestore {
   match /databases/{database}/documents {
 
@@ -12,6 +13,8 @@ service cloud.firestore {
     function isOwner() { return active() && me().role == 'owner'; }
     function isAdmin() { return active() && (me().role == 'owner' || me().role == 'secretary'); }
     function isStaff() { return active(); }
+    // a doctor the owner allowed to see every doctor's bookings, comments and edits (no money): users/{uid}.seeAll
+    function canSee() { return active() && me().get('seeAll', false) == true; }
     function mySid() { return me().staffId; }
 
     // ---- month lock: pub/lock {through:'YYYY-MM'} — nobody but the owner writes anything dated in a locked month ----
@@ -46,7 +49,8 @@ service cloud.firestore {
         || (isAdmin() && request.resource.data.role == 'doctor');
       allow update: if
           (isOwner() && resource.data.role != 'owner')
-        || (isAdmin() && resource.data.role == 'doctor' && request.resource.data.role == 'doctor')
+        || (isAdmin() && resource.data.role == 'doctor' && request.resource.data.role == 'doctor'
+            && request.resource.data.get('seeAll', false) == resource.data.get('seeAll', false))  // only the owner grants «يشوف كل الدكاترة»
         || (signedIn() && request.auth.uid == uid
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['mustChange'])
             && request.resource.data.mustChange == false);
@@ -88,14 +92,15 @@ service cloud.firestore {
 
     // ---- audit log: everyone's changes are written here; only the owner reads it; nobody edits or deletes it ----
     match /audit/{id} {
-      allow read: if isOwner();
-      allow create: if isStaff() && request.resource.data.who == mySid() && request.resource.data.at == request.time;
+      allow read: if isOwner() || (canSee() && resource.data.get('whoRole', '') == 'doctor');
+      allow create: if isStaff() && request.resource.data.who == mySid() && request.resource.data.at == request.time
+        && request.resource.data.get('whoRole', me().role) == me().role;
       allow update, delete: if false;
     }
 
     // ---- sessions the doctors log (no prices in here) ----
     match /log/{id} {
-      allow read: if isAdmin() || (isStaff() && resource.data.doctorSid == mySid());
+      allow read: if isAdmin() || canSee() || (isStaff() && resource.data.doctorSid == mySid());
       allow create: if isAdmin()
         || (isStaff() && request.resource.data.doctorSid == mySid()
             && request.resource.data.status == 'pending'
@@ -118,7 +123,7 @@ service cloud.firestore {
         && (!ch.hasAny(['endAt']) || (request.resource.data.endAt == request.time && request.resource.data.endBy == mySid()));
     }
     match /appts/{id} {
-      allow read: if isAdmin() || (isStaff() && mySid() in resource.data.doctors);
+      allow read: if isAdmin() || canSee() || (isStaff() && mySid() in resource.data.doctors);
       allow create, delete: if isAdmin() && openWrite();
       allow update: if (isAdmin() || apptDoctorUpdate()) && openWrite();
     }
