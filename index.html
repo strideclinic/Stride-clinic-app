@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Stride Clinic</title>
 <meta name="theme-color" content="#2A4288">
+<script>/* day = clean medical (light), night = dark premium; «تلقائي» switches at 6 */
+(function(){function pick(){var m="auto";try{m=localStorage.getItem("theme")||"auto"}catch(e){}var h=new Date().getHours(),t=m==="auto"?(h>=18||h<6?"dark":"light"):m;document.documentElement.dataset.theme=t;document.documentElement.dataset.themeMode=m;var mc=document.querySelector('meta[name="theme-color"]');if(mc)mc.content=t==="dark"?"#0F1B3D":"#2A4288"}window.pickTheme=pick;pick();setInterval(pick,60000)})();</script>
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Stride">
@@ -14,7 +16,7 @@
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700&family=IBM+Plex+Sans+Arabic:wght@400;500;600&family=Readex+Pro:wght@500;600;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alexandria:wght@400;500;600;700&family=Tajawal:wght@400;500;700;800&family=Cairo:wght@400;500;600;700&family=IBM+Plex+Sans+Arabic:wght@400;500;600&family=Readex+Pro:wght@500;600;700&display=swap">
 <style>
 /* Stride Clinic. Layout: sticky header + scrollable tab strip; single centered column (max 880px) of lists and sheets that slide up from the bottom. */
 :root{
@@ -212,6 +214,36 @@ input:focus,select:focus,textarea:focus{background:#fff;border-color:var(--accen
 .drow .grow{flex:1;min-width:0;display:grid}.drow b{font-weight:700}.drow small{font-size:12.5px;color:var(--muted)}
 .dav{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;flex:none;background:var(--accent-soft);color:var(--accent);font-weight:700}.dav .ico{width:19px;height:19px}
 .pill{font-size:12px;font-weight:600;padding:3px 10px;border-radius:999px;white-space:nowrap;flex:none}
+
+/* ===== themes (Dec 2026): light = clean medical, dark = premium navy. Fonts: Alexandria for titles & numbers, Tajawal for text ===== */
+:root{--bg:#F3F7FC;--surface:#FFFFFF;--sunk:#EEF3FA;--ink:#14213D;--muted:#5B6884;--line:#E1E8F3;--accent:#2A4288;--accent-soft:#E5EBF6;--on-accent:#FFFFFF;--teal:#1F3470;--teal-soft:#E1EEFB;--field:#F8FAFD;
+  --hdr:#2A4288;--hdr-ink:#FFFFFF;--hdr-mute:#BFD3FF;--hdr-chip:rgba(255,255,255,.14);--hdr-sel-bg:#FFFFFF;--hdr-sel-ink:#2A4288;--tile-p:#ECEBFB;--tile-p-ink:#4B3FB0;
+  --f-display:"Alexandria","Tajawal","Cairo",system-ui,sans-serif;--f-body:"Tajawal","Cairo","Segoe UI",Tahoma,system-ui,sans-serif}
+html[data-theme="dark"]{color-scheme:dark;--bg:#0B1430;--surface:#15224A;--sunk:#1C2C5E;--ink:#EEF3FF;--muted:#9FB3E8;--line:#26386A;--accent:#6CC4FF;--accent-soft:#1C3566;--on-accent:#0F1B3D;--teal:#6CC4FF;--teal-soft:#16305C;
+  --ok:#5DE0B0;--ok-soft:#133D36;--warn:#FFB86B;--warn-soft:#3D2A14;--bad:#FF8A80;--bad-soft:#4A1D22;--field:#0F1B3D;--sky:#6CC4FF;
+  --hdr:#0F1B3D;--hdr-ink:#FFFFFF;--hdr-mute:#9FB3E8;--hdr-chip:#1C2C5E;--hdr-sel-bg:#6CC4FF;--hdr-sel-ink:#0F1B3D;--tile-p:#2A2560;--tile-p-ink:#C9C2FF;
+  --card:0 1px 0 rgba(255,255,255,.03) inset,0 8px 22px rgba(0,0,0,.28);--shadow:0 10px 30px rgba(0,0,0,.5)}
+body{font-size:16px;font-weight:500}
+h1,h2,h3,.dtile b,.stat .v,.empty b,.n{font-family:var(--f-display)}
+.dtile b{font-weight:600}
+body::before{background:var(--hdr)}
+header.top{background:var(--hdr);box-shadow:none}
+.logo{filter:brightness(0) invert(1)}
+.who,.hbtns .me small{color:var(--hdr-mute)}.who b{color:var(--hdr-ink)}
+.ibtn{background:var(--hdr-chip);color:var(--hdr-ink)}
+header .btn{background:var(--hdr-chip);border-color:transparent;color:var(--hdr-ink)}
+.tab{background:var(--hdr-chip);color:var(--hdr-mute)}
+.tab[aria-selected="true"]{background:var(--hdr-sel-bg);color:var(--hdr-sel-ink)}
+.tab[aria-selected="true"] .badge{background:var(--hdr-sel-ink);color:var(--hdr-sel-bg)}
+input,select,textarea{background:var(--field)}
+input:focus,select:focus,textarea:focus{background:var(--surface)}
+.btn.teal{color:var(--on-accent)}
+.wdays input:checked+span{color:var(--on-accent)}
+:is(.dic,.dav,.pill).p{background:var(--tile-p);color:var(--tile-p-ink)}
+html[data-theme="dark"] .btn.primary{box-shadow:0 6px 16px rgba(108,196,255,.25)}
+html[data-theme="dark"] .sheet-bg{background:rgba(3,8,20,.65)}
+html[data-theme="dark"] img.logo{opacity:.95}
+html[data-theme="dark"] .toast{background:#EEF3FF;color:#0F1B3D}
 </style>
 </head>
 <body>
