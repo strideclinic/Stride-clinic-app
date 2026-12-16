@@ -10,7 +10,7 @@ const CFG=window.STRIDE_FIREBASE_CONFIG||{};
 const DOMAIN="users.stride-clinic.app";
 const USER_RE=/^[a-z0-9._\-]{3,30}$/;
 const LOG_KEEP_DAYS=60;
-const APP_VERSION="17 ديسمبر · 168";
+const APP_VERSION="17 ديسمبر · 169";
 /* ---------- state ---------- */
 const S={db:null,auth:null,uid:null,profile:null,role:null,mySid:null,settingUp:false,setupDone:null,
   staff:{},types:[],prices:{},pdir:{},patients:{},log:{},config:null,users:{},usernames:{},myUsername:"",
@@ -4031,7 +4031,7 @@ async function loadHistory(id){
     const [v,p]=await Promise.all([getFast(S.db.collection("visits").where("patientId","==",id)),getFast(S.db.collection("payments").where("patientId","==",id))]);
     const vs=v.docs.map(rowOf),ps=p.docs.map(rowOf);vs.forEach(x=>{if(!S.visits[x.id])S.old.visits[x.id]=x});ps.forEach(x=>{if(!S.payments[x.id])S.old.payments[x.id]=x});merge();
     const hist=[...vs.map(x=>({d:x.date,t:"v",x})),...ps.map(x=>({d:x.date,t:"p",x}))].sort((a,c)=>(c.d||"").localeCompare(a.d||""));
-    if(isAdmin()&&S.patients[id]){const A=acctCheck(S.patients[id],vs,ps);ACK[id]=A;const box=document.getElementById("pt_acct");if(box){box.innerHTML=acctHtml(id,A);const dt=document.getElementById("pt_ledger"),fill=()=>{if(dt.open&&!dt.dataset.f){dt.dataset.f="1";document.getElementById("pt_ledgerBody").innerHTML=ledgerHtml(A)}};dt.addEventListener("toggle",fill);fill()}}
+    if(isAdmin()&&S.patients[id]){const A=acctCheck(S.patients[id],vs,ps);ACK[id]=A;const box=document.getElementById("pt_acct");if(box){box.innerHTML=acctHtml(id,A);loadDeletedPays(id);const dt=document.getElementById("pt_ledger"),fill=()=>{if(dt.open&&!dt.dataset.f){dt.dataset.f="1";document.getElementById("pt_ledgerBody").innerHTML=ledgerHtml(A)}};dt.addEventListener("toggle",fill);fill()}}
     el.innerHTML=hist.length?`<div class="hr"></div><h3 style="font-size:15px;margin-bottom:8px">الجلسات والدفعات</h3><div class="list">${hist.map(h=>h.t==="v"?`<button class="row" data-act="editVisit" data-id="${h.x.id}"><span class="t">${esc(h.x.typeName)} ${h.x.completion==="half"?`<span class="chip c-warn">نص</span>`:""}</span><span class="end money">${h.x.charge?`<span class="chip c-bad">${h.x.status==="noshow"?"مجاش":"لغي متأخر"} · اتحسبت${h.x.chargeReviewed?"":" مبدئياً"}</span> `:""}${h.x.packId?`<span class="chip c-teal">باكدج</span>`:h.x.pendRenew?`<span class="chip c-warn">مستنية التجديد · أو ${money(pendPrice(h.x.patientId,h.x.typeId)||0)}</span>`:money(h.x.net)}</span><span class="m">${esc(h.x.date)} · ${esc(staffName(h.x.doctorId))}</span><span class="end m">${h.x.packId?esc(h.x.packName||""):`دفع ${money(h.x.paid)} ${METHODS[h.x.method]||""}`}${h.x.discount?` · خصم ${money(h.x.discount)}`:""}</span></button>`:`<button class="row" data-act="editPay" data-id="${h.x.id}"><span class="t">${h.x.kind==="discount"?`<span class="chip c-acc">خصم</span> ${esc(h.x.reason||"")}`:`دفعة ${h.x.note?"· "+esc(h.x.note):""}`}</span><span class="end money">${money(h.x.amount)}</span><span class="m">${esc(h.x.date)} · ${METHODS[h.x.method]||""}</span><span></span></button>`).join("")}</div>`:"";
   }catch(e){el.innerHTML=`<p class="sub">سجل الجلسات مش متاح دلوقتي.</p>`}
 }
@@ -4063,11 +4063,13 @@ function acctCheck(p,vs,ps){const vis=vs.filter(v=>v.patientId===p.id),pays=ps.f
   for(const v of susp)issues.push(`جلسة يوم ${dmy(v.date)} اتسجلت «منفردة» بسعر ${money(v.net)}${v.paid?` ودفع ${money(v.paid)}`:""}، مع إن عنده باكدج لسه فيه جلسات. لو كانت من الباكدج يبقى سعرها اتحسب عليه زيادة.`);
   const sc=Math.round(num(p.charged)),sp=Math.round(num(p.paid)),gap=Math.round((sc-sp)-(ch-pd));
   if(gap){run+=gap;lines.push({d:"",t:"تسويات اتعملت بإيد (من غير دفعة متسجلة)",c:gap,p:0,run})} /* the statement always ends at the real balance */
-  return{issues,lines,ch:Math.round(ch),pd:Math.round(pd),packFix,looseFree,owing,loose,susp,discMove,stored:{sc,sp}}}
+  const bal=x=>x>0?`عليه ${money(x)}`:x<0?`ليه ${money(-x)}`:"خالص";
+  if(gap&&S.role==="owner")issues.push(`الحساب متخزن «${bal(sc-sp)}»، والجلسات والدفعات المسجلة بتقول «${bal(Math.round(ch-pd))}». الفرق ${money(Math.abs(gap))}${gap<0?": غالباً دفعة اتمسحت أو حاجة اتعدّلت بإيد":""}.`);
+  return{issues,lines,ch:Math.round(ch),pd:Math.round(pd),gap,packFix,looseFree,owing,loose,susp,discMove,stored:{sc,sp}}}
 function acctHtml(id,A){const L=A.lines;
   const box=A.issues.length&&isAdmin()?`<div class="note" style="border-color:var(--bad)"><b>⚠️ في حاجة مش مظبوطة في الحساب:</b><ul style="margin:6px 0;padding-inline-start:18px">${A.issues.map(x=>`<li>${esc(x)}</li>`).join("")}</ul>
-    <div class="bar">${A.looseFree>0&&A.owing.length?`<button class="btn sm teal" data-act="acctLink" data-id="${id}">اربط الدفعات بالباكدج</button>`:""}${A.susp.map(v=>`<button class="btn sm" data-act="editVisit" data-id="${v.id}">افتح جلسة ${esc(dmy(v.date))}</button>`).join("")}${Object.keys(A.packFix).length?`<button class="btn sm teal" data-act="acctFix" data-id="${id}">صلّح المدفوع في الباكدج</button>`:""}${A.discMove?.length?`<button class="btn sm teal" data-act="acctDisc" data-id="${id}">حط الخصم على الباكدج</button>`:""}</div></div>`:"";
-  return `${box}<details id="pt_ledger" ${A.issues.length?"open":""}><summary style="cursor:pointer;font-weight:700;padding:6px 0">كشف حساب (كل الحركات)</summary><div id="pt_ledgerBody"></div></details>`}
+    <div class="bar">${A.looseFree>0&&A.owing.length?`<button class="btn sm teal" data-act="acctLink" data-id="${id}">اربط الدفعات بالباكدج</button>`:""}${A.susp.map(v=>`<button class="btn sm" data-act="editVisit" data-id="${v.id}">افتح جلسة ${esc(dmy(v.date))}</button>`).join("")}${Object.keys(A.packFix).length?`<button class="btn sm teal" data-act="acctFix" data-id="${id}">صلّح المدفوع في الباكدج</button>`:""}${A.discMove?.length?`<button class="btn sm teal" data-act="acctDisc" data-id="${id}">حط الخصم على الباكدج</button>`:""}${A.gap&&S.role==="owner"?`<button class="btn sm" data-act="acctSync" data-id="${id}" data-confirm="هيبقى «${A.ch-A.pd>0?"عليه "+money(A.ch-A.pd):A.ch-A.pd<0?"ليه "+money(A.pd-A.ch):"خالص"}». متأكد؟">خلّي الحساب زي الحركات</button>`:""}</div></div>`:"";
+  return `${box}${S.role==="owner"?`<div id="pt_deleted"></div>`:""}<details id="pt_ledger" ${A.issues.length?"open":""}><summary style="cursor:pointer;font-weight:700;padding:6px 0">كشف حساب (كل الحركات)</summary><div id="pt_ledgerBody"></div></details>`}
 function ledgerHtml(A){const L=A.lines;return `<div class="list">${L.map(l=>`<div class="row" style="cursor:default"><span class="t">${esc(l.t)}</span><span class="end money" style="color:${l.run>0?"var(--bad)":"var(--ok)"}">${l.run>0?"عليه ":l.run<0?"ليه ":""}${money(Math.abs(l.run))}</span><span class="m">${esc(dmy(l.d)||"—")}${l.c>0?` · عليه +${money(l.c)}`:l.c<0?` · نزل ${money(-l.c)}`:""}${l.p?` · دفع ${money(l.p)}`:""}</span><span></span></div>`).join("")||`<p class="sub">مفيش حركات.</p>`}</div>`}
 async function acctLink(pid){const A=ACK[pid];if(!A)return;const p=S.patients[pid];const b=S.db.batch(),acc={};let free=A.looseFree;const owing=A.owing.map(x=>({...x}));
   for(const x of [...A.loose].sort((a,c)=>(c.date||"").localeCompare(a.date||""))){if(free<=0)break;const o=owing.find(y=>y.o>0);if(!o)break;const amt=Math.min(num(x.amount),free,o.o);if(amt<=0)continue;
@@ -4075,6 +4077,33 @@ async function acctLink(pid){const A=ACK[pid];if(!A)return;const p=S.patients[pi
     else{b.update(S.db.doc("payments/"+x.id),{amount:num(x.amount)-amt});b.set(S.db.collection("payments").doc(),{patientId:pid,patientName:p.name,amount:amt,method:x.method,date:x.date,packId:o.k.id,note:"على "+packTitle(o.k),createdAt:Date.now(),by:S.mySid})}
     pp(acc,pid,{payPack:o.k.id,payAmt:amt});o.o-=amt;free-=amt}
   flushPatients(b,acc);await b.commit();audit("money","ربط دفعات بالباكدج",{target:p.name,info:money(A.looseFree-free)});toast("اتربطت");reopenPatient(pid)}
+/* owner repair tools: set the stored balance to what the records say, and bring back a payment that was deleted by mistake */
+async function acctSync(pid){const A=ACK[pid],p=S.patients[pid];if(!A||!p)return;
+  await S.db.doc("patients/"+pid).update({charged:A.ch,paid:A.pd});
+  audit("money","صلّح الحساب على الحركات",{target:p.name,before:`مطلوب ${money(A.stored.sc)} · مدفوع ${money(A.stored.sp)}`,after:`مطلوب ${money(A.ch)} · مدفوع ${money(A.pd)}`});toast("الحساب اتظبط");reopenPatient(pid)}
+let DELPAY={};
+async function loadDeletedPays(pid){const el=document.getElementById("pt_deleted"),p=S.patients[pid];if(!el||!p||S.role!=="owner")return;
+  try{const q=await S.db.collection("audit").where("target","==",p.name).get();const mine=Object.values({...S.payments,...S.old.payments}).filter(x=>x.patientId===pid),pays=new Set(mine.map(x=>x.date+"|"+Math.round(num(x.amount)))),back=new Set(mine.map(x=>x.restoredFrom).filter(Boolean));
+    const L=q.docs.map(d=>({id:d.id,...d.data()})).filter(x=>x.del&&x.act==="مسح دفعة"&&!back.has(x.id)).map(x=>{const m=(x.info||"").match(/([\d,٬]+)/),amt=m?Math.round(num(m[1].replace(/[,٬]/g,""))):0,meth=Object.keys(METHODS).find(k=>(x.info||"").includes(METHODS[k]))||"cash";return{...x,amt,meth}})
+      .filter(x=>x.amt>0&&!pays.has(x.date+"|"+x.amt)).sort((a,b)=>(b.t||0)-(a.t||0));
+    DELPAY={};L.forEach(x=>DELPAY[x.id]={...x,pid});
+    el.innerHTML=L.length?`<div class="note"><b>دفعات اتمسحت من الحساب ده</b>${L.map(x=>`<div class="bar" style="margin-top:6px"><span class="grow">${money(x.amt)} ${esc(METHODS[x.meth]||"")} · يوم ${esc(dmy(x.date))} · مسحها ${esc(x.whoName||"")} ${x.t?esc(new Date(x.t).toLocaleDateString("en-GB")):""}</span><button class="btn sm teal" data-act="restorePay" data-id="${x.id}">رجّعها</button></div>`).join("")}</div>`:""}
+  catch(e){console.warn(e)}}
+function sheetRestorePay(aid){const x=DELPAY[aid];if(!x)return;const p=S.patients[x.pid],A=ACK[x.pid];if(!p)return;
+  const owing=(p.packs||[]).filter(k=>num(k.price)-num(k.paid)>=x.amt-0.5),def=owing[owing.length-1]?.id||"";
+  const inStored=A&&Math.round(-A.gap)===x.amt;
+  openSheet("رجّع دفعة اتمسحت",`<div class="note">${money(x.amt)} ${esc(METHODS[x.meth])} · يوم ${esc(dmy(x.date))} · ${esc(p.name)}</div>
+  <label class="f">على<select id="rp_pack"><option value="">الحساب كله</option>${(p.packs||[]).map(k=>`<option value="${k.id}" ${k.id===def?"selected":""}>${esc(packTitle(k))} · دفع ${money(k.paid||0)} من ${money(k.price||0)}</option>`).join("")}</select></label>
+  <div class="grid2"><label class="f">الطريقة<select id="rp_meth">${Object.entries(METHODS).map(([k,l])=>`<option value="${k}" ${k===x.meth?"selected":""}>${l}</option>`).join("")}</select></label><label class="f">التاريخ<input type="date" id="rp_date" value="${esc(x.date||today())}"></label></div>
+  <div class="seg"><label><input type="checkbox" id="rp_in" ${inStored?"checked":""}> الحساب كان لسه حاسبها مدفوعة (ما تزودش «دفع» الإجمالي)</label></div>
+  ${inStored?`<p class="sub" style="margin:0">الفرق اللي في الحساب هو نفس مبلغ الدفعة دي بالظبط، فاتعلّم عليها لوحده.</p>`:""}
+  <div class="err" id="formErr"></div><button class="btn primary" data-act="restorePaySave" data-id="${aid}">رجّعها</button>`)}
+async function restorePay(aid){const x=DELPAY[aid];if(!x)return;const p=S.patients[x.pid];if(!p)return;const pk=val("rp_pack"),meth=val("rp_meth"),date=val("rp_date")||x.date,inS=document.getElementById("rp_in").checked;
+  const k=(p.packs||[]).find(y=>y.id===pk),b=S.db.batch(),ref=S.db.collection("payments").doc();
+  b.set(ref,{patientId:x.pid,patientName:p.name,amount:x.amt,method:meth,date,...(k?{packId:k.id,note:packTitle(k)}:{note:"رجعت بعد ما اتمسحت"}),createdAt:Date.now(),by:S.mySid,restoredFrom:aid});
+  const u={};if(!inS)u.paid=inc(x.amt);if(k)u.packs=p.packs.map(y=>y.id===k.id?{...y,paid:num(y.paid)+x.amt}:y);if(Object.keys(u).length)b.update(S.db.doc("patients/"+x.pid),u);
+  await b.commit();
+  audit("money","رجّع دفعة اتمسحت",{target:p.name,date,info:`${money(x.amt)} ${METHODS[meth]}${k?` · على ${packTitle(k)}`:""}${inS?" · من غير ما يزود الإجمالي":""}`});closeSheet();toast("الدفعة رجعت");reopenPatient(x.pid)}
 /* move a discount from the whole account onto the package that still shows owed (the account total doesn't change) */
 async function acctDisc(pid){const A=ACK[pid];if(!A?.discMove?.length)return;const p=S.patients[pid];let packs=[...(p.packs||[])];const b=S.db.batch(),info=[];
   for(const x of A.discMove){const o=A.owing.map(y=>({k:packs.find(z=>z.id===y.k.id),o:num(packs.find(z=>z.id===y.k.id).price)-num(packs.find(z=>z.id===y.k.id).paid)})).find(y=>y.o>=num(x.amount)-0.5);if(!o)continue;
@@ -4403,7 +4432,7 @@ document.addEventListener("change",e=>{
   if(id==="auWho"||id==="auKind"||id==="seeDoc"){S.ui[id]=e.target.value;e.target.blur();render()}
   if(e.target.dataset.act==="srcScope"){S.ui.srcAll=e.target.value==="all";e.target.blur();render()}
 });
-const OWNER_ACTS=new Set(["earlyOk","toggleLate","lateEntries","extMarkPaid","editShift","saveShift","shiftCopy","sessCount","expAna","dailyRev","dailyRevPdf","dailyRevWa","dayRep","dayRepWa","dayWa","dayCopy","openDay","waCompare","askReview","reviewLinkSave","rentEdit","rentSave","rentOk","setGeo","toggleGeo","saveCfg","backup","setupAlerts","toggleAlerts","testAlert","setBackfill","stopBackfill","delStaff","lockMonth","unlockMonth","mStat","tagPack","reviewCounts","rvFix","rvPack","lymphFix","mennaFix","mennaMove","mennaAdd","mennaClose","hadeerSave","extMerge","preComm","pcRead","pcSave","attTo10","dropDeduct","newInst","saveInst","payInst","unpayInst","delInst","extUnpayPeriod","octReset","addBonus","saveBonus","delBonus","monthReport","setAdjust","clearAdjust","addFixed","delFixed","pubPay","bkLater","restoreMerge","restoreExact","drawerOpen","okDup","delDupAppt","doImport","hideImport","moveOwner","absence","saveLeave","warnings","saveWarning","delWarning","newExt","editExt","saveExt","extUnpay","addRate","rmRate","extManual","saveExtManual","delExtManual","settleExtManual","extPaste","saveExtPaste"]);
+const OWNER_ACTS=new Set(["acctSync","restorePay","restorePaySave","earlyOk","toggleLate","lateEntries","extMarkPaid","editShift","saveShift","shiftCopy","sessCount","expAna","dailyRev","dailyRevPdf","dailyRevWa","dayRep","dayRepWa","dayWa","dayCopy","openDay","waCompare","askReview","reviewLinkSave","rentEdit","rentSave","rentOk","setGeo","toggleGeo","saveCfg","backup","setupAlerts","toggleAlerts","testAlert","setBackfill","stopBackfill","delStaff","lockMonth","unlockMonth","mStat","tagPack","reviewCounts","rvFix","rvPack","lymphFix","mennaFix","mennaMove","mennaAdd","mennaClose","hadeerSave","extMerge","preComm","pcRead","pcSave","attTo10","dropDeduct","newInst","saveInst","payInst","unpayInst","delInst","extUnpayPeriod","octReset","addBonus","saveBonus","delBonus","monthReport","setAdjust","clearAdjust","addFixed","delFixed","pubPay","bkLater","restoreMerge","restoreExact","drawerOpen","okDup","delDupAppt","doImport","hideImport","moveOwner","absence","saveLeave","warnings","saveWarning","delWarning","newExt","editExt","saveExt","extUnpay","addRate","rmRate","extManual","saveExtManual","delExtManual","settleExtManual","extPaste","saveExtPaste"]);
 const ATT_ACTS=new Set(["editAtt","saveAtt","delAtt"]);
 const ADMIN_ACTS=new Set(["acctDisc","pendToPack","savePendToPack","rvOk","rvPreOk","rvPreOkAll","rvPre","rmPkDisc","rvPaper","rvCnt","pastCame","pastToggle","search","sGo","sMore","dGo","newCall","editCall","saveCall","delCall","callSeg","fixCall","delCallLog","lateExempt","saveLateExempt","rvExam","payerMove","impPaper","impSave","lost","lostRemind","lostBook","lostOff","debts","debtSort","debtRemind","acctLink","acctFix","pendList","pendOpen","quickArrive","quickCancel","doCancel","openSession","saveSession","newWalkin","saveWalkin","newAppt","editAppt","saveAppt","apptConfirm","saveApptConfirm","apptArrive","apptFinish","apptNoShow","apptCancel","sellPack","saveSellPack","cancelPack","doCancelPack","refundPack","saveRefund","discount","saveDiscount","quickAdd","saveQuick","pasteList","savePaste","newPackType","editPackType","savePackType","delPackType","newVisit","editVisit","saveVisit","delVisit","newPay","payFor","payPack","statList","newPayerType","editPayerType","savePayerType","payerPay","savePayerPay","payerBill","payerPreview","payerIssue","payerOldBill","remind","newRate","editRate","saveRate","delRate","editPackUse","savePackUse","newInvoice","newReport","openReport","rpSave","rpDel","extPeriod","extPay","extPayAll","editPay","savePay","delPay","review","reviewDone","approve","reject","newPatient","openPatient","savePatient","delPatient","newExp","editExp","saveExp","delExp","newStaff","editStaff","saveStaff","makeLogin","saveLogin","newType","editType","saveType","delType"]);
 document.addEventListener("click",async e=>{
@@ -4588,6 +4617,9 @@ document.addEventListener("click",async e=>{
     case "drawerSheet":sheetDrawer(id);break;
     case "acctLink":guard(t,()=>acctLink(id));break;
     case "acctFix":guard(t,()=>acctFix(id));break;
+    case "acctSync":guard(t,()=>acctSync(id));break;
+    case "restorePay":sheetRestorePay(id);break;
+    case "restorePaySave":guard(t,()=>restorePay(id));break;
     case "rentEdit":sheetRent(t.dataset.m);break;
     case "rentSave":guard(t,rentSave);break;
     case "rentOk":guard(t,rentOk);break;
