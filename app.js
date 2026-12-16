@@ -10,7 +10,7 @@ const CFG=window.STRIDE_FIREBASE_CONFIG||{};
 const DOMAIN="users.stride-clinic.app";
 const USER_RE=/^[a-z0-9._\-]{3,30}$/;
 const LOG_KEEP_DAYS=60;
-const APP_VERSION="17 ديسمبر · 174";
+const APP_VERSION="17 ديسمبر · 175";
 /* ---------- state ---------- */
 const S={db:null,auth:null,uid:null,profile:null,role:null,mySid:null,settingUp:false,setupDone:null,
   staff:{},types:[],prices:{},pdir:{},patients:{},log:{},config:null,users:{},usernames:{},myUsername:"",
@@ -1824,6 +1824,61 @@ function payerBillHtml(P,rows,from,to,no){
   <tr class="tot"><td colspan="3">الإجمالي</td><td>${Math.round(total)}</td></tr></tbody></table>
   <div class="rsign"><img src="icons/signature.png" alt="${CLINIC.sign}"></div></td></tr></tbody></table>
   <div class="rfoot" dir="rtl"><div>${CLINIC.name}</div><div>${CLINIC.addr}</div><div dir="ltr">${CLINIC.phones}</div></div></div>`}
+/* ---------- «تقرير حسابي»: the clinic's report page + a statement of the sessions actually taken, on the A5 letterhead (owner + reception) ---------- */
+const STAMP=`<svg class="stamp" viewBox="0 0 220 74" xmlns="http://www.w3.org/2000/svg" aria-label="ختم المركز"><rect x="3" y="3" width="214" height="68" fill="#fff" stroke="#3A4B8C" stroke-width="2.5"/><rect x="7" y="7" width="206" height="60" fill="none" stroke="#3A4B8C" stroke-width=".8"/><text x="110" y="36" text-anchor="middle" font-family="Georgia,'Times New Roman',serif" font-weight="700" font-size="25" fill="#2E3F86">Stride Clinic</text><text x="110" y="58" text-anchor="middle" font-family="Arial,'IBM Plex Sans Arabic',sans-serif" font-weight="700" font-size="12.5" fill="#2E3F86" direction="rtl">مركز خطوات للعلاج الطبيعي والتأهيل</text></svg>`;
+let FR=null;
+function frPrice(v,p){if(v.packId){const k=(p?.packs||[]).find(x=>x.id===v.packId);if(k&&num(k.sessions))return Math.round(num(k.price)/num(k.sessions))}return Math.round(num(v.net))}
+async function sheetFinRep(pid){const p=S.patients[pid];if(!p)return;openSheet(`تقرير حسابي · ${p.name}`,`<div class="empty"><b>بيجمّع الجلسات…</b></div>`);
+  let vs=[];try{vs=(await getFast(S.db.collection("visits").where("patientId","==",pid))).docs.map(rowOf)}catch(e){vs=Object.values(S.visits).filter(v=>v.patientId===pid)}
+  vs=vs.filter(v=>!v.charge&&v.date).sort((a,b)=>(a.date+(a.time||"")).localeCompare(b.date+(b.time||"")));
+  const txt=p.finRepText||{};FR={pid,rows:vs.map(v=>({id:v.id,date:v.date,exam:isExamVisit(v),price:frPrice(v,p),on:!isExamVisit(v)}))};
+  const first=FR.rows[0]?.date||today(),last=FR.rows[FR.rows.length-1]?.date||today();
+  openSheet(`تقرير حسابي · ${p.name}`,`
+  <span class="f" style="font-size:13px;color:var(--muted)">يطلع فيه إيه</span>
+  <div class="seg"><label><input type="radio" name="fr_mode" value="both" checked> التقرير + البيان</label><label><input type="radio" name="fr_mode" value="bill"> البيان بس (فاتورة)</label><label><input type="radio" name="fr_mode" value="rep"> التقرير بس</label></div>
+  <div class="seg"><label><input type="radio" name="fr_stamp" value="1" checked> بالختم</label><label><input type="radio" name="fr_stamp" value="0"> من غير ختم (نختم بإيدنا)</label></div>
+  <div id="fr_repbox" class="note" style="display:grid;gap:8px"><b>التقرير</b>
+    <label class="f">التشخيص بعد الفحص<textarea id="fr_diag" rows="2">${esc(txt.diag||"")}</textarea></label>
+    <label class="f">بعد الفحص الإكلينيكي والأشعة تبيّن وجود<textarea id="fr_find" rows="2">${esc(txt.find||"")}</textarea></label>
+    <label class="f">الخطة العلاجية<textarea id="fr_plan" rows="2">${esc(txt.plan||"")}</textarea></label>
+    <span class="sub">«وبناءً على ما سبق، تم عمل <b id="fr_n">0</b> جلسة علاج طبيعي»: العدد من الجلسات اللي متعلّم عليها تحت.</span></div>
+  <div id="fr_billbox" class="note" style="display:grid;gap:8px"><b>البيان</b>
+    <label class="f">العنوان<input id="fr_title" value="${esc(txt.title||"بيان أسعار جلسات علاج طبيعي")}"></label>
+    <div class="grid2"><label class="f">من<input type="date" id="fr_from" value="${first}"></label><label class="f">لحد<input type="date" id="fr_to" value="${last}"></label></div>
+    <div class="seg"><label><input type="radio" name="fr_pm" value="real" checked> سعر كل جلسة زي ما واقفة عليه</label><label><input type="radio" name="fr_pm" value="one"> سعر واحد للكل</label></div>
+    <label class="f" id="fr_onebox" hidden>سعر الجلسة<input id="fr_one" inputmode="decimal"></label>
+    <div class="list" id="fr_list">${FR.rows.map((r,i)=>`<label class="row" style="grid-template-columns:auto 1fr auto;align-items:center"><input type="checkbox" class="fr_on" data-i="${i}" ${r.on?"checked":""} style="width:auto"><span class="t">${r.exam?"كشف":"جلسة"} · <span dir="ltr">${esc(dmy(r.date))}</span></span><input class="fr_pr" data-i="${i}" inputmode="decimal" value="${r.price}" style="width:90px"></label>`).join("")||`<p class="sub">مفيش جلسات متسجلة.</p>`}</div>
+    <span class="sub">الجلسات والتواريخ من اللي اتسجل فعلاً. الكشف مش داخل غير لو علّمت عليه. الإجمالي: <b id="fr_tot">0</b></span></div>
+  <div class="err" id="formErr"></div><button class="btn primary" data-act="finRepGo" data-id="${pid}">شوفه واطبع / PDF</button>`,
+  root=>{const upd=()=>{const m=radio("fr_mode");root.querySelector("#fr_repbox").hidden=m==="bill";root.querySelector("#fr_billbox").hidden=m==="rep";root.querySelector("#fr_onebox").hidden=radio("fr_pm")!=="one";
+      const R=frRows();root.querySelector("#fr_n").textContent=R.filter(r=>!r.exam).length;root.querySelector("#fr_tot").textContent=money(R.reduce((t,r)=>t+r.price,0))};
+    root.addEventListener("input",upd);root.addEventListener("change",upd);upd()})}
+function frRows(){if(!FR)return [];const from=val("fr_from"),to=val("fr_to"),one=radio("fr_pm")==="one"?Math.round(num(val("fr_one"))):null;
+  return FR.rows.map((r,i)=>({...r,on:document.querySelector(`.fr_on[data-i="${i}"]`)?.checked,price:one!=null&&!r.exam?one:Math.round(num(document.querySelector(`.fr_pr[data-i="${i}"]`)?.value))})).filter(r=>r.on&&(!from||r.date>=from)&&(!to||r.date<=to))}
+function frPage(body,stampTop){return `<div class="a5" dir="rtl"><img class="wm" src="icons/watermark.png" alt="">
+  <table class="pg"><thead><tr><td><div class="pgtop"></div></td></tr></thead><tfoot><tr><td><div class="pgbot"></div></td></tr></tfoot><tbody><tr><td>${body}</td></tr></tbody></table>
+  <div class="rfoot" dir="rtl"><div>${CLINIC.name}</div><div>${CLINIC.addr}</div><div dir="ltr">${CLINIC.phones}</div></div></div>`}
+async function finRepGo(pid){const p=S.patients[pid];if(!p)return;const mode=radio("fr_mode"),st=radio("fr_stamp")==="1",R=frRows(),sess=R.filter(r=>!r.exam);
+  if(mode!=="rep"&&!R.length)return setErr("علّم على جلسة واحدة على الأقل");
+  const t={diag:val("fr_diag").trim(),find:val("fr_find").trim(),plan:val("fr_plan").trim(),title:val("fr_title").trim()||"بيان أسعار جلسات علاج طبيعي"};
+  if(mode!=="bill"&&!t.diag&&!t.find)return setErr("اكتب التشخيص");
+  const total=R.reduce((s,r)=>s+r.price,0);let no="";
+  try{no=await S.db.runTransaction(async tx=>{const ref=S.db.doc("cfg/finrep"),d=await tx.get(ref),n=(d.exists?d.data().last||0:0)+1;tx.set(ref,{last:n},{merge:true});return n})}catch(e){no=""}
+  const rec={no,at:Date.now(),by:S.mySid,mode,from:R[0]?.date||null,to:R[R.length-1]?.date||null,count:sess.length,total};
+  await S.db.doc("patients/"+pid).update({finRepText:t,finReps:[...(p.finReps||[]),rec]}).catch(()=>{});
+  audit("money","عمل تقرير حسابي",{target:p.name,info:`رقم ${no} · ${sess.length} جلسة · ${money(total)}`});
+  const sign=`<div class="rsign"><img src="icons/signature.png" alt="${CLINIC.sign}"></div>`,stamp=st?`<div style="direction:ltr;margin:-3mm 0 0;break-inside:avoid"><div style="width:36mm;margin-left:auto;margin-right:13mm">${STAMP}</div></div>`:"";
+  const line=(l,x)=>x?`<div class="rf" style="margin-top:10px"><b>${l}</b></div><div class="rf" style="padding-inline-start:16px;white-space:pre-wrap">${esc(x)}</div>`:`<div class="rf" style="margin-top:10px"><b>${l}</b></div>`;
+  const rep=frPage(`<div class="rh">Stride Clinic</div><div class="rhead" style="font-size:15px;line-height:1.9;margin-top:8mm">
+    <div class="rf"><b>الاسم:</b> ${esc(p.name)}</div>${line("التشخيص بعد الفحص:",t.diag)}${line("بعد الفحص الإكلينيكي والأشعة تبيّن وجود:",t.find)}${line("الخطة العلاجية:",t.plan)}
+    <div class="rf" style="margin-top:10px">وبناءً على ما سبق، تم عمل ${sess.length} جلسة علاج طبيعي</div></div>${sign}${stamp}`);
+  const bill=frPage(`<div class="rtitle" style="text-decoration:none;font-size:17px">${esc(t.title)}</div>
+    <div style="display:flex;align-items:center;justify-content:center;gap:4mm;direction:ltr;margin:-2mm 0 3mm">${st?`<div style="width:30mm">${STAMP}</div>`:""}<img src="icons/signature.png" alt="${CLINIC.sign}" style="width:30mm"></div>
+    <div class="rhead" style="font-size:13px;margin-bottom:4px"><b>الاسم:</b> ${esc(p.name)}${no?` · <b>رقم:</b> ${no}`:""}</div>
+    <table class="rt"><thead><tr><th>رقم الجلسة</th><th>تاريخ الجلسة</th><th>سعر الجلسة</th></tr></thead><tbody>
+    ${(()=>{let n=0;return R.map(r=>`<tr><td>${r.exam?"الكشف":"الجلسة "+arOrd(++n)}</td><td dir="ltr">${dmy(r.date)}</td><td>${r.price}</td></tr>`).join("")})()}
+    <tr class="tot"><td colspan="2">الإجمالي</td><td>${Math.round(total)}</td></tr></tbody></table>`);
+  PRINTSPEC=null;closeSheet();showPrint(mode==="bill"?bill:mode==="rep"?rep:rep+bill)}
 function showPrint(html){let root=document.getElementById("printRoot");if(!root){root=document.createElement("div");root.id="printRoot";document.body.appendChild(root)}
   root.innerHTML=`<div class="ptool">${PRINTSPEC?`<button class="btn primary" data-act="rpPdf">نزّل PDF</button><button class="btn" data-act="rpPrint">اطبع</button>`:`<button class="btn primary" data-act="rpPrint">اطبع / احفظ PDF</button>`}<button class="btn" data-act="rpClose">رجوع</button></div>${html}`;root.hidden=false;PRINTSPEC=PRINTSPEC}
 /* a real PDF file from the page on screen: works on the phone too, where printing from the installed app does nothing */
@@ -4056,7 +4111,7 @@ function sheetPatient(id){
   const F=(k,l,t="input",extra="")=>t==="ta"?`<label class="f">${l}<textarea id="pt_${k}">${esc(p[k]||"")}</textarea></label>`:`<label class="f">${l}<input id="pt_${k}" value="${esc(p[k]||"")}" ${extra}></label>`;
   openSheet(id?p.name:"ملف مريض جديد",`
   ${id?`<div class="bar">${balChip(b)}<span class="sub grow">${b||doneCount(p)?`كل جلساته من الأول <b>${doneCount(p)}</b>${(p.packs||[]).some(k=>k.preUsed)?` (منهم ${(p.packs||[]).reduce((t,k)=>t+(k.preUsed||0),0)} قبل السيستم)`:""}${p.exams?` + ${p.exams>1?p.exams+" كشف":"الكشف"} (مش بيتحسب جلسة)`:""}${(()=>{const t=patCountTxt(p);return t.startsWith("باكدج")?` · ${t}`:""})()} · إجمالي ${money(b?.charged||0)} · دفع ${money(b?.paid||0)}`:""}</span></div>
-  <div class="bar"><button class="btn sm" data-act="payFor" data-id="${id}">+ دفعة</button><button class="btn sm" data-act="sellPack" data-id="${id}">+ باكدج</button><button class="btn sm" data-act="newRate" data-id="${id}">+ بالجلسة</button><button class="btn sm teal" data-act="newInvoice" data-id="${id}">فاتورة جلسات</button><button class="btn sm teal" data-act="newReport" data-id="${id}">تقرير</button><button class="btn sm" data-act="discount" data-id="${id}">خصم</button><button class="btn sm" data-act="newCall" data-id="${id}">📞 متابعة</button></div>
+  <div class="bar"><button class="btn sm" data-act="payFor" data-id="${id}">+ دفعة</button><button class="btn sm" data-act="sellPack" data-id="${id}">+ باكدج</button><button class="btn sm" data-act="newRate" data-id="${id}">+ بالجلسة</button><button class="btn sm teal" data-act="newInvoice" data-id="${id}">فاتورة جلسات</button><button class="btn sm teal" data-act="newReport" data-id="${id}">تقرير</button><button class="btn sm" data-act="discount" data-id="${id}">خصم</button><button class="btn sm" data-act="newCall" data-id="${id}">📞 متابعة</button><button class="btn sm" data-act="finRep" data-id="${id}">🧾 تقرير حسابي</button></div>
   ${p.opening?`<div class="note">رصيد قديم من قبل السيستم: ${p.opening>0?`عليه ${money(p.opening)}`:`ليه ${money(-p.opening)}`}</div>`:""}
   <button class="btn" data-act="patFile" data-id="${id}" data-name="${esc(p.name||"")}" style="width:100%;display:flex;justify-content:space-between"><span>🗂 ملف العيان: البرنامج والأيام اللي جه فيها والتحسن</span><b>›</b></button>
   <button class="btn" data-act="plan" data-id="${id}" style="width:100%;display:flex;justify-content:space-between"><span>📋 البرنامج العلاجي</span><b>›</b></button>
@@ -4488,7 +4543,7 @@ document.addEventListener("change",e=>{
 });
 const OWNER_ACTS=new Set(["todayMoney","earlyInOk","acctSync","restorePay","restorePaySave","earlyOk","toggleLate","lateEntries","extMarkPaid","editShift","saveShift","shiftCopy","sessCount","expAna","dailyRev","dailyRevPdf","dailyRevWa","dayRep","dayRepWa","dayWa","dayCopy","openDay","waCompare","askReview","reviewLinkSave","rentEdit","rentSave","rentOk","setGeo","toggleGeo","saveCfg","backup","setupAlerts","toggleAlerts","testAlert","setBackfill","stopBackfill","delStaff","lockMonth","unlockMonth","mStat","tagPack","reviewCounts","rvFix","rvPack","lymphFix","mennaFix","mennaMove","mennaAdd","mennaClose","hadeerSave","extMerge","preComm","pcRead","pcSave","attTo10","dropDeduct","newInst","saveInst","payInst","unpayInst","delInst","extUnpayPeriod","octReset","addBonus","saveBonus","delBonus","monthReport","setAdjust","clearAdjust","addFixed","delFixed","pubPay","bkLater","restoreMerge","restoreExact","drawerOpen","okDup","delDupAppt","doImport","hideImport","moveOwner","absence","saveLeave","warnings","saveWarning","delWarning","newExt","editExt","saveExt","extUnpay","addRate","rmRate","extManual","saveExtManual","delExtManual","settleExtManual","extPaste","saveExtPaste"]);
 const ATT_ACTS=new Set(["editAtt","saveAtt","delAtt"]);
-const ADMIN_ACTS=new Set(["acctDisc","pendToPack","savePendToPack","rvOk","rvPreOk","rvPreOkAll","rvPre","rmPkDisc","rvPaper","rvCnt","pastCame","pastToggle","search","sGo","sMore","dGo","newCall","editCall","saveCall","delCall","callSeg","fixCall","delCallLog","lateExempt","saveLateExempt","rvExam","payerMove","impPaper","impSave","lost","lostRemind","lostBook","lostOff","debts","debtSort","debtRemind","acctLink","acctFix","pendList","pendOpen","quickArrive","quickCancel","doCancel","openSession","saveSession","newWalkin","saveWalkin","newAppt","editAppt","saveAppt","apptConfirm","saveApptConfirm","apptArrive","apptFinish","apptNoShow","apptCancel","sellPack","saveSellPack","cancelPack","doCancelPack","refundPack","saveRefund","discount","saveDiscount","quickAdd","saveQuick","pasteList","savePaste","newPackType","editPackType","savePackType","delPackType","newVisit","editVisit","saveVisit","delVisit","newPay","payFor","payPack","statList","newPayerType","editPayerType","savePayerType","payerPay","savePayerPay","payerBill","payerPreview","payerIssue","payerOldBill","remind","newRate","editRate","saveRate","delRate","editPackUse","savePackUse","newInvoice","newReport","openReport","rpSave","rpDel","extPeriod","extPay","extPayAll","editPay","savePay","delPay","review","reviewDone","approve","reject","newPatient","openPatient","savePatient","delPatient","newExp","editExp","saveExp","delExp","newStaff","editStaff","saveStaff","makeLogin","saveLogin","newType","editType","saveType","delType"]);
+const ADMIN_ACTS=new Set(["acctDisc","pendToPack","savePendToPack","rvOk","rvPreOk","rvPreOkAll","rvPre","rmPkDisc","rvPaper","rvCnt","pastCame","pastToggle","search","sGo","sMore","dGo","finRep","finRepGo","newCall","editCall","saveCall","delCall","callSeg","fixCall","delCallLog","lateExempt","saveLateExempt","rvExam","payerMove","impPaper","impSave","lost","lostRemind","lostBook","lostOff","debts","debtSort","debtRemind","acctLink","acctFix","pendList","pendOpen","quickArrive","quickCancel","doCancel","openSession","saveSession","newWalkin","saveWalkin","newAppt","editAppt","saveAppt","apptConfirm","saveApptConfirm","apptArrive","apptFinish","apptNoShow","apptCancel","sellPack","saveSellPack","cancelPack","doCancelPack","refundPack","saveRefund","discount","saveDiscount","quickAdd","saveQuick","pasteList","savePaste","newPackType","editPackType","savePackType","delPackType","newVisit","editVisit","saveVisit","delVisit","newPay","payFor","payPack","statList","newPayerType","editPayerType","savePayerType","payerPay","savePayerPay","payerBill","payerPreview","payerIssue","payerOldBill","remind","newRate","editRate","saveRate","delRate","editPackUse","savePackUse","newInvoice","newReport","openReport","rpSave","rpDel","extPeriod","extPay","extPayAll","editPay","savePay","delPay","review","reviewDone","approve","reject","newPatient","openPatient","savePatient","delPatient","newExp","editExp","saveExp","delExp","newStaff","editStaff","saveStaff","makeLogin","saveLogin","newType","editType","saveType","delType"]);
 document.addEventListener("click",async e=>{
   const t=e.target.closest("[data-act]");if(!t)return;const a=t.dataset.act,id=t.dataset.id;
   if(a==="bgClose"){if(e.target===t)closeSheet();return}
@@ -4510,6 +4565,8 @@ document.addEventListener("click",async e=>{
     case "quickArrive":guard(t,()=>quickArrive(id));break;
     case "quickCancel":sheetQuickCancel(id);break;
     case "search":sheetSearch();break;
+    case "finRep":sheetFinRep(id);break;
+    case "finRepGo":guard(t,()=>finRepGo(id));break;
     case "todayMoney":sheetTodayMoney();break;
     case "theme":{const order=["light","dark","auto"],cur=document.documentElement.dataset.themeMode||"light",nx=order[(order.indexOf(cur)+1)%3];try{localStorage.setItem("theme2",nx)}catch(e){}window.pickTheme&&window.pickTheme();render();toast({auto:"تلقائي: فاتح الصبح، وداكن من 6 بالليل",light:"فاتح على طول",dark:"داكن على طول"}[nx]);break}
     case "dGo":{const el=document.getElementById(t.dataset.k);if(el)el.scrollIntoView({behavior:"smooth",block:"start"});break}
