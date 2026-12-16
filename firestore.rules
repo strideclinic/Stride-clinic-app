@@ -14,7 +14,9 @@ service cloud.firestore {
     function isAdmin() { return active() && (me().role == 'owner' || me().role == 'secretary'); }
     function isStaff() { return active(); }
     // a doctor the owner allowed to see every doctor's bookings, comments and edits (no money): users/{uid}.seeAll
-    function canSee() { return active() && me().get('seeAll', false) == true; }
+    function perm(k) { return me().get('perms', {}).get(k, false) == true; }
+    function canSee() { return active() && (me().get('seeAll', false) == true || perm('appts') || perm('files') || perm('notes')); }  // reads every booking (no prices in them)
+    function canEdits() { return active() && (me().get('seeAll', false) == true || perm('edits')); }
     function mySid() { return me().staffId; }
 
     // ---- month lock: pub/lock {through:'YYYY-MM'} — nobody but the owner writes anything dated in a locked month ----
@@ -50,7 +52,8 @@ service cloud.firestore {
       allow update: if
           (isOwner() && resource.data.role != 'owner')
         || (isAdmin() && resource.data.role == 'doctor' && request.resource.data.role == 'doctor'
-            && request.resource.data.get('seeAll', false) == resource.data.get('seeAll', false))  // only the owner grants «يشوف كل الدكاترة»
+            && request.resource.data.get('seeAll', false) == resource.data.get('seeAll', false)
+            && request.resource.data.get('perms', {}) == resource.data.get('perms', {}))  // only the owner grants «يشوف كل الدكاترة»
         || (signedIn() && request.auth.uid == uid
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['mustChange'])
             && request.resource.data.mustChange == false);
@@ -92,7 +95,7 @@ service cloud.firestore {
 
     // ---- audit log: everyone's changes are written here; only the owner reads it; nobody edits or deletes it ----
     match /audit/{id} {
-      allow read: if isOwner() || (canSee() && resource.data.get('whoRole', '') == 'doctor');
+      allow read: if isOwner() || (canEdits() && resource.data.get('whoRole', '') == 'doctor');
       allow create: if isStaff() && request.resource.data.who == mySid() && request.resource.data.at == request.time
         && request.resource.data.get('whoRole', me().role) == me().role;
       allow update, delete: if false;

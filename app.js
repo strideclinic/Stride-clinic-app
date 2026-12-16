@@ -10,7 +10,7 @@ const CFG=window.STRIDE_FIREBASE_CONFIG||{};
 const DOMAIN="users.stride-clinic.app";
 const USER_RE=/^[a-z0-9._\-]{3,30}$/;
 const LOG_KEEP_DAYS=60;
-const APP_VERSION="17 ديسمبر · 172";
+const APP_VERSION="17 ديسمبر · 173";
 /* ---------- state ---------- */
 const S={db:null,auth:null,uid:null,profile:null,role:null,mySid:null,settingUp:false,setupDone:null,
   staff:{},types:[],prices:{},pdir:{},patients:{},log:{},config:null,users:{},usernames:{},myUsername:"",
@@ -91,8 +91,8 @@ async function onAuth(u){
   profUnsub=S.db.doc("users/"+u.uid).onSnapshot(d=>{
     const p=d.exists?d.data():null;S.profile=p;
     if(!p||p.active!==true){if(S.settingUp)return;S.role="none";clearSubs();render();return}
-    const changed=p.role!==S.role||p.staffId!==S.mySid||!!p.seeAll!==!!S.seeAll;
-    S.role=p.role;S.mySid=p.staffId;S.seeAll=p.role==="doctor"&&!!p.seeAll;
+    const pm=p.role==="doctor"?{appts:!!(p.seeAll||p.perms?.appts),files:!!p.perms?.files,notes:!!p.perms?.notes,edits:!!(p.seeAll||p.perms?.edits)}:{},changed=p.role!==S.role||p.staffId!==S.mySid||JSON.stringify(pm)!==JSON.stringify(S.perms||{});
+    S.role=p.role;S.mySid=p.staffId;S.perms=pm;S.seeAll=!!(pm.appts||pm.files||pm.notes);
     if(changed){setupRoleSubs();S.tab=restoredTab()||defaultTab()}
     if(p.mustChange&&!document.querySelector(".sheet"))setTimeout(()=>sheetAccount(true),150);
     sched();
@@ -140,7 +140,9 @@ function setupRoleSubs(){
     r.push(sub(c("att").where("staffId","==",S.mySid),setLive("att")));
     if(S.seeAll){S.seeErr=false;const bad=e=>{console.warn("seeAll",e);S.seeErr=true;sched()};
       r.push(c("appts").where("date",">=",winStart()).onSnapshot(q=>{S.allAppts=toObj(q);sched()},bad));
-      r.push(c("audit").where("whoRole","==","doctor").onSnapshot(q=>{const o=toObj(q),cut=Date.now()-90*864e5;for(const k in o)if((o[k].t||0)<cut)delete o[k];S.dAudit=o;sched()},bad))}
+      if(S.perms.files)r.push(sub(c("pdir"),o=>{S.pdir=o}));
+      if(S.perms.edits)r.push(c("audit").where("whoRole","==","doctor").onSnapshot(q=>{const o=toObj(q),cut=Date.now()-90*864e5;for(const k in o)if((o[k].t||0)<cut)delete o[k];S.dAudit=o;sched()},bad))}
+    else if(S.perms?.edits){S.seeErr=false;r.push(c("audit").where("whoRole","==","doctor").onSnapshot(q=>{const o=toObj(q),cut=Date.now()-90*864e5;for(const k in o)if((o[k].t||0)<cut)delete o[k];S.dAudit=o;sched()},e=>{console.warn(e);S.seeErr=true;sched()}))}
   }
   if(S.role!=="owner")r.push(sub(c("pay").where("sid","==",S.mySid),o=>S.mypay=o)); // my own salary, published once the month is over
   else r.push(sub(c("pay").where("month","==",prevMonth(today().slice(0,7))),o=>S.payPub=o));
@@ -182,10 +184,10 @@ function restoredTab(){try{const v=JSON.parse(localStorage.getItem("stride_view"
   if(!tabsFor().some(([k])=>k===v.tab))return null;if(v.date&&S.ui)S.ui.date=v.date;if(v.y)setTimeout(()=>window.scrollTo(0,v.y),900);return v.tab}catch(e){return null}}
 window.addEventListener("pagehide",saveView);document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="hidden"){saveView();S._day=today()}else if(S._day&&S._day!==today()){S._day=today();try{render()}catch(e){}}});
 setInterval(()=>{if(S.tab==="dash"&&document.visibilityState==="visible"&&!document.querySelector("#sheetRoot .sheet-bg"))render()},60000); // the dashboard's «بقاله» times move on their own
-function defaultTab(){return {owner:"dash",secretary:"sessions",doctor:"myappts"}[S.role]}
+function defaultTab(){return {owner:"dash",secretary:"sessions",doctor:"ddash"}[S.role]}
 /* ---------- tabs & render ---------- */
 function tabsFor(){
-  if(S.role==="doctor"){const old=myEntriesList().length;return [["myappts","جلساتي",Object.values(S.appts).filter(a=>a.date===today()&&["booked","arrived","started"].includes(a.status)&&apptDocs(a).includes(S.mySid)&&shownAppt(a)).length],...(old?[["mine","تسجيلاتي القديمة",myFresh()]]:[]),...(S.seeAll?[["allappts","كل الحجوزات"],["docaudit","تعديلات الدكاترة"]]:[]),...(S.staff[S.mySid]?.me?[]:[["myatt","حضوري"],["mypay","مرتبي"]])]}
+  if(S.role==="doctor"){const old=myEntriesList().length;return [["ddash","الداشبورد"],["myappts","جلساتي",Object.values(S.appts).filter(a=>a.date===today()&&["booked","arrived","started"].includes(a.status)&&apptDocs(a).includes(S.mySid)&&shownAppt(a)).length],...(old?[["mine","تسجيلاتي القديمة",myFresh()]]:[]),...(S.perms?.appts?[["allappts","كل الحجوزات"]]:[]),...(S.perms?.files?[["dpats","ملفات العيانين"]]:[]),...(S.perms?.notes?[["dnotes","كومنتات الدكاترة"]]:[]),...(S.perms?.edits?[["docaudit","تعديلات الدكاترة"]]:[]),...(S.staff[S.mySid]?.me?[]:[["myatt","حضوري"],["mypay","مرتبي"]])]}
   const pend=pendingEntries().length;
   const base=[["sessions","جلسات اليوم",Object.values(S.appts).filter(needsRecord).length],["appts","الحجز"],...(pend?[["review","تسجيلات الدكاترة",pend]]:[]),["patients","المرضى والكشف"],["calls","المتابعة",(S.calls?callsOpen().filter(c=>c.due<=today()).length:0)],...(exts().length?[["ext","الدكاترة من بره"]]:[])];
   if(S.role==="owner")return [["dash","الداشبورد"],...base,["att","الحضور"],["reports","الحسابات والمرتبات"],["audit","سجل التعديلات"],["settings","الإعدادات"]];
@@ -201,7 +203,7 @@ function render(){
   const tl=tabsFor();
   tabs.innerHTML=tl.map(([k,l,b])=>`<button class="tab" role="tab" data-act="tab" data-k="${k}" aria-selected="${S.tab===k}">${ico(k)}<span>${l}</span>${b?`<span class="badge">${b}</span>`:""}</button>`).join("");
   tabs.hidden=false;
-  const fn={dash:vDash,sessions:vSessions,appts:vAppts,myappts:vMyAppts,allappts:vAllAppts,docaudit:()=>vAudit(S.dAudit,true),visits:vVisits,review:vReview,patients:vPatients,calls:vCalls,att:vAtt,reports:vReports,ext:vExt,audit:vAudit,settings:vSettings,mine:vMine,myatt:vMyAtt,mypay:vMyPay}[S.tab];
+  const fn={dash:vDash,ddash:vDDash,dpats:vDPats,dnotes:vDNotes,sessions:vSessions,appts:vAppts,myappts:vMyAppts,allappts:vAllAppts,docaudit:()=>vAudit(S.dAudit,true),visits:vVisits,review:vReview,patients:vPatients,calls:vCalls,att:vAtt,reports:vReports,ext:vExt,audit:vAudit,settings:vSettings,mine:vMine,myatt:vMyAtt,mypay:vMyPay}[S.tab];
   main.innerHTML=(fn?rulesNag()+backupNag()+drawerNag()+rentNag():"")+(fn?fn():"");
   if(S.tab==="patients")renderPatientList();enhanceTimes(main);
 }
@@ -2316,7 +2318,7 @@ function openSheet(title,body,mount){patWarned=false;lockOk=false;CALLBOOK=null;
 }
 function closeSheet(){CALLBOOK=null;const r=document.getElementById("sheetRoot");if(r)r.innerHTML="";if(needRender){needRender=false;render()}}
 const ICONS={"sun":" <path d=\"M8 12a4 4 0 1 0 8 0a4 4 0 1 0 -8 0\" /> <path d=\"M3 12h1m8 -9v1m8 8h1m-9 8v1m-6.4 -15.4l.7 .7m12.1 -.7l-.7 .7m0 11.4l.7 .7m-12.1 -.7l-.7 .7\" />","moon":" <path d=\"M12 3c.132 0 .263 0 .393 0a7.5 7.5 0 0 0 7.92 12.446a9 9 0 1 1 -8.313 -12.454l0 .008\" />","auto":" <path d=\"M12 9a3 3 0 0 0 0 6v-6\" /> <path d=\"M6 6h3.5l2.5 -2.5l2.5 2.5h3.5v3.5l2.5 2.5l-2.5 2.5v3.5h-3.5l-2.5 2.5l-2.5 -2.5h-3.5v-3.5l-2.5 -2.5l2.5 -2.5l0 -3.5\" />","dash":" <path d=\"M5 4h4a1 1 0 0 1 1 1v6a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1v-6a1 1 0 0 1 1 -1\" /> <path d=\"M5 16h4a1 1 0 0 1 1 1v2a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1v-2a1 1 0 0 1 1 -1\" /> <path d=\"M15 12h4a1 1 0 0 1 1 1v6a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1v-6a1 1 0 0 1 1 -1\" /> <path d=\"M15 4h4a1 1 0 0 1 1 1v2a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1v-2a1 1 0 0 1 1 -1\" />","sessions":" <path d=\"M3 12h4.5l1.5 -6l4 12l2 -9l1.5 3h4.5\" />","appts":" <path d=\"M4 7a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2l0 -12\" /> <path d=\"M16 3l0 4\" /> <path d=\"M8 3l0 4\" /> <path d=\"M4 11l16 0\" /> <path d=\"M8 15h2v2h-2l0 -2\" />","review":" <path d=\"M9 5h-2a2 2 0 0 0 -2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2 -2v-12a2 2 0 0 0 -2 -2h-2\" /> <path d=\"M9 5a2 2 0 0 1 2 -2h2a2 2 0 0 1 2 2a2 2 0 0 1 -2 2h-2a2 2 0 0 1 -2 -2\" /> <path d=\"M9 14l2 2l4 -4\" />","patients":" <path d=\"M5 7a4 4 0 1 0 8 0a4 4 0 1 0 -8 0\" /> <path d=\"M3 21v-2a4 4 0 0 1 4 -4h4a4 4 0 0 1 4 4v2\" /> <path d=\"M16 3.13a4 4 0 0 1 0 7.75\" /> <path d=\"M21 21v-2a4 4 0 0 0 -3 -3.85\" />","calls":" <path d=\"M5 4h4l2 5l-2.5 1.5a11 11 0 0 0 5 5l1.5 -2.5l5 2v4a2 2 0 0 1 -2 2a16 16 0 0 1 -15 -15a2 2 0 0 1 2 -2\" />","ext":" <path d=\"M6 4h-1a2 2 0 0 0 -2 2v3.5a5.5 5.5 0 0 0 11 0v-3.5a2 2 0 0 0 -2 -2h-1\" /> <path d=\"M8 15a6 6 0 1 0 12 0v-3\" /> <path d=\"M11 3v2\" /> <path d=\"M6 3v2\" /> <path d=\"M18 10a2 2 0 1 0 4 0a2 2 0 1 0 -4 0\" />","att":" <path d=\"M20.942 13.021a9 9 0 1 0 -9.407 7.967\" /> <path d=\"M12 7v5l3 3\" /> <path d=\"M15 19l2 2l4 -4\" />","reports":" <path d=\"M3 13a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v6a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1l0 -6\" /> <path d=\"M15 9a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v10a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1l0 -10\" /> <path d=\"M9 5a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v14a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1l0 -14\" /> <path d=\"M4 20h14\" />","audit":" <path d=\"M12 8l0 4l2 2\" /> <path d=\"M3.05 11a9 9 0 1 1 .5 4m-.5 5v-5h5\" />","settings":" <path d=\"M10.325 4.317c.426 -1.756 2.924 -1.756 3.35 0a1.724 1.724 0 0 0 2.573 1.066c1.543 -.94 3.31 .826 2.37 2.37a1.724 1.724 0 0 0 1.065 2.572c1.756 .426 1.756 2.924 0 3.35a1.724 1.724 0 0 0 -1.066 2.573c.94 1.543 -.826 3.31 -2.37 2.37a1.724 1.724 0 0 0 -2.572 1.065c-.426 1.756 -2.924 1.756 -3.35 0a1.724 1.724 0 0 0 -2.573 -1.066c-1.543 .94 -3.31 -.826 -2.37 -2.37a1.724 1.724 0 0 0 -1.065 -2.572c-1.756 -.426 -1.756 -2.924 0 -3.35a1.724 1.724 0 0 0 1.066 -2.573c-.94 -1.543 .826 -3.31 2.37 -2.37c1 .608 2.296 .07 2.572 -1.065\" /> <path d=\"M9 12a3 3 0 1 0 6 0a3 3 0 0 0 -6 0\" />","myappts":" <path d=\"M12 21h-6a2 2 0 0 1 -2 -2v-12a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v4.5\" /> <path d=\"M16 3v4\" /> <path d=\"M8 3v4\" /> <path d=\"M4 11h16\" /> <path d=\"M17 17a2 2 0 1 0 4 0a2 2 0 1 0 -4 0\" /> <path d=\"M22 22a2 2 0 0 0 -2 -2h-2a2 2 0 0 0 -2 2\" />","mine":" <path d=\"M5 5a2 2 0 0 1 2 -2h10a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-10a2 2 0 0 1 -2 -2l0 -14\" /> <path d=\"M9 7l6 0\" /> <path d=\"M9 11l6 0\" /> <path d=\"M9 15l4 0\" />","allappts":" <path d=\"M11.5 21h-5.5a2 2 0 0 1 -2 -2v-12a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v4.5\" /> <path d=\"M16 3v4\" /> <path d=\"M8 3v4\" /> <path d=\"M4 11h16\" /> <path d=\"M15 18a3 3 0 1 0 6 0a3 3 0 1 0 -6 0\" /> <path d=\"M20.2 20.2l1.8 1.8\" />","docaudit":" <path d=\"M12 8l0 4l2 2\" /> <path d=\"M3.05 11a9 9 0 1 1 .5 4m-.5 5v-5h5\" />","myatt":" <path d=\"M20.942 13.021a9 9 0 1 0 -9.407 7.967\" /> <path d=\"M12 7v5l3 3\" /> <path d=\"M15 19l2 2l4 -4\" />","mypay":" <path d=\"M17 8v-3a1 1 0 0 0 -1 -1h-10a2 2 0 0 0 0 4h12a1 1 0 0 1 1 1v3m0 4v3a1 1 0 0 1 -1 1h-12a2 2 0 0 1 -2 -2v-12\" /> <path d=\"M20 12v4h-4a2 2 0 0 1 0 -4h4\" />","search":" <path d=\"M3 10a7 7 0 1 0 14 0a7 7 0 1 0 -14 0\" /> <path d=\"M21 21l-6 -6\" />","help":" <path d=\"M3 12a9 9 0 1 0 18 0a9 9 0 0 0 -18 0\" /> <path d=\"M12 16v.01\" /> <path d=\"M12 13a2 2 0 0 0 .914 -3.782a1.98 1.98 0 0 0 -2.414 .483\" />","account":" <path d=\"M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0\" /> <path d=\"M9 10a3 3 0 1 0 6 0a3 3 0 1 0 -6 0\" /> <path d=\"M6.168 18.849a4 4 0 0 1 3.832 -2.849h4a4 4 0 0 1 3.834 2.855\" />","logout":" <path d=\"M14 8v-2a2 2 0 0 0 -2 -2h-7a2 2 0 0 0 -2 2v12a2 2 0 0 0 2 2h7a2 2 0 0 0 2 -2v-2\" /> <path d=\"M9 12h12l-3 -3\" /> <path d=\"M18 15l3 -3\" />","in":" <path d=\"M13 12v.01\" /> <path d=\"M3 21h18\" /> <path d=\"M5 21v-16a2 2 0 0 1 2 -2h6m4 10.5v7.5\" /> <path d=\"M21 7h-7m3 -3l-3 3l3 3\" />","out":" <path d=\"M13 12v.01\" /> <path d=\"M3 21h18\" /> <path d=\"M5 21v-16a2 2 0 0 1 2 -2h7.5m2.5 10.5v7.5\" /> <path d=\"M14 7h7m-3 -3l3 3l-3 3\" />","late":" <path d=\"M20.986 12.502a9 9 0 1 0 -5.973 7.98\" /> <path d=\"M12 7v5l3 3\" /> <path d=\"M19 16v3\" /> <path d=\"M19 22v.01\" />","wait":" <path d=\"M5 11a2 2 0 0 1 2 2v2h10v-2a2 2 0 1 1 4 0v4a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-4a2 2 0 0 1 2 -2\" /> <path d=\"M5 11v-5a3 3 0 0 1 3 -3h8a3 3 0 0 1 3 3v5\" /> <path d=\"M6 19v2\" /> <path d=\"M18 19v2\" />","cash":" <path d=\"M7 15h-3a1 1 0 0 1 -1 -1v-8a1 1 0 0 1 1 -1h12a1 1 0 0 1 1 1v3\" /> <path d=\"M7 10a1 1 0 0 1 1 -1h12a1 1 0 0 1 1 1v8a1 1 0 0 1 -1 1h-12a1 1 0 0 1 -1 -1l0 -8\" /> <path d=\"M12 14a2 2 0 1 0 4 0a2 2 0 0 0 -4 0\" />","bell":" <path d=\"M10 5a2 2 0 1 1 4 0a7 7 0 0 1 4 6v3a4 4 0 0 0 2 3h-16a4 4 0 0 0 2 -3v-3a7 7 0 0 1 4 -6\" /> <path d=\"M9 17v1a3 3 0 0 0 6 0v-1\" />","clock":" <path d=\"M3 12a9 9 0 1 0 18 0a9 9 0 0 0 -18 0\" /> <path d=\"M12 7v5l3 3\" />","off":" <path d=\"M17.553 16.75a7.5 7.5 0 0 0 -10.606 0\" /> <path d=\"M18 3.804a6 6 0 0 0 -8.196 2.196l10.392 6a6 6 0 0 0 -2.196 -8.196\" /> <path d=\"M16.732 10c1.658 -2.87 2.225 -5.644 1.268 -6.196c-.957 -.552 -3.075 1.326 -4.732 4.196\" /> <path d=\"M15 9l-3 5.196\" /> <path d=\"M3 19.25a2.4 2.4 0 0 1 1 -.25a2.4 2.4 0 0 1 2 1a2.4 2.4 0 0 0 2 1a2.4 2.4 0 0 0 2 -1a2.4 2.4 0 0 1 2 -1a2.4 2.4 0 0 1 2 1a2.4 2.4 0 0 0 2 1a2.4 2.4 0 0 0 2 -1a2.4 2.4 0 0 1 2 -1a2.4 2.4 0 0 1 1 .25\" />","chev":" <path d=\"M15 6l-6 6l6 6\" />","next":" <path d=\"M3 5v14l8 -7l-8 -7\" /> <path d=\"M14 5v14l8 -7l-8 -7\" />"};
-function ico(k,cls=""){const p=ICONS[k];return p?`<svg class="ico ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`:""}
+function ico(k,cls=""){const p=ICONS[{ddash:"dash",dpats:"patients",dnotes:"notes"}[k]||k];return p?`<svg class="ico ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`:""}
 /* ---------- الداشبورد (owner): who is in, who left, who hasn't come, who is waiting — at a glance ---------- */
 function minsSince(ts){const d=tsDate(ts);return d?Math.max(0,Math.round((Date.now()-d)/60000)):null}
 function vDash(){
@@ -2363,6 +2365,43 @@ function vDash(){
     ${unrec?pr("review","a",`${unrec} جلسة خلصت ومستنية التأكيد`,"عند ريهام في جلسات اليوم",`<span class="pill a">›</span>`,"sGo","sessions"):""}
     ${!pend?`<p class="sub" style="margin:0">مفيش حاجة مستنياك.</p>`:""}</div></div>`;
 }
+/* ---------- doctor's home: today, what needs a comment, this month, and his patients ---------- */
+const PERMS=[["appts","كل الحجوزات","جدول كل الدكاترة، من غير أسعار"],["files","كل ملفات العيانين","الملف والبرنامج والجلسات لأي عيان، من غير فلوس"],["notes","تقييمات وكومنتات الدكاترة","كل اللي الدكاترة كتبوه على كل العيانين"],["edits","تعديلات الدكاترة","مين عدّل إيه"]];
+function can(k){return S.role!=="doctor"?isAdmin():!!S.perms?.[k]}
+function vDDash(){
+  const d=today(),now=mins(nowHM()),me=S.mySid,mine=Object.values(S.appts).filter(a=>apptDocs(a).includes(me)&&shownAppt(a));
+  const td=mine.filter(a=>a.date===d&&!["cancelled","noshow"].includes(a.status)).sort((a,b)=>(a.time||"").localeCompare(b.time||""));
+  const next=td.filter(a=>["booked","arrived","started"].includes(a.status)&&!a.confirmed);
+  const noNote=mine.filter(a=>!(a.docNote||"").trim()&&a.date>=addDays(d,-7)&&a.date<=d&&(a.confirmed||a.status==="done")).sort((a,b)=>b.date.localeCompare(a.date));
+  const month=mine.filter(a=>(a.date||"").startsWith(d.slice(0,7))&&(a.confirmed||a.status==="done")&&a.kind!=="exam").length;
+  const r=S.att[d+"_"+me],att=r?.in?(r.out?`${tShow(r.in)}–${tShow(r.out)}`:tShow(r.in)):"لسه";
+  const pats={};for(const a of mine)if(a.patientId&&(a.date||"")>=addDays(d,-45)&&a.date<=d&&!["cancelled","noshow"].includes(a.status)){const x=pats[a.patientId];if(!x||a.date>x.date)pats[a.patientId]=a}
+  const recent=Object.values(pats).sort((a,b)=>b.date.localeCompare(a.date)).slice(0,8);
+  const tile=(ic,cls,n,l,act,k)=>`<button class="dtile" data-act="${act}" data-k="${k}"><span class="dic ${cls}">${ico(ic)}</span><span><b>${n}</b><small>${l}</small></span></button>`;
+  const pill=a=>a.status==="started"?`<span class="pill b">في جلسة ${hm(apptElapsed(a)||0)}</span>`:a.status==="arrived"?`<span class="pill a">مستني${a.arrivedAt?" "+hm(minsSince(a.arrivedAt)||0):""}</span>`:mins(a.time)>now?`<span class="pill y">كمان ${hm(mins(a.time)-now)}</span>`:`<span class="pill r">معاده عدّى</span>`;
+  return `<div class="dhead"><h2>أهلاً ${esc(staffName(me))}</h2><span class="sub">${esc(dayLabel(d))} · ${tShow(nowHM())}</span></div>
+  <div class="dgrid">
+    ${tile("myappts","b",td.length,"حالاتي النهارده","tab","myappts")}
+    ${tile("notes",noNote.length?"a":"y",noNote.length,"خلصت ومحتاجة كومنت","dGo","ddNotes")}
+    ${tile("sessions","g",month,"جلساتي الشهر ده","tab","myappts")}
+    ${tile("clock","p",att,"حضوري النهارده","tab",S.staff[me]?.me?"myappts":"myatt")}
+  </div>
+  <div class="panel"><h2>الجاي النهارده</h2><div class="dlist">${next.map(a=>`<div class="drow"><span class="dav b">${ico(a.status==="started"?"sessions":a.status==="arrived"?"wait":"clock")}</span><span class="grow"><b>${esc(a.patientName||"")}</b><small>${esc(tShow(a.time))} · ${esc(a.kind==="exam"?"كشف":(a.typeName||"جلسة"))}${a.note?" · "+esc(a.note):""}</small></span>${pill(a)}</div>`).join("")||`<p class="sub" style="margin:0">مفيش حالات جاية النهارده.</p>`}
+    ${next.length?`<button class="btn sm" data-act="tab" data-k="myappts" style="justify-self:start;margin-top:6px">افتح جلساتي ›</button>`:""}</div></div>
+  <div class="panel" id="ddNotes" ${noNote.length?'style="border-color:var(--warn)"':""}><h2>محتاجة كومنت</h2><div class="dlist">${noNote.map(a=>`<button class="drow" data-act="apptEnd" data-id="${a.id}"><span class="dav a">${ico("notes")}</span><span class="grow"><b>${esc(a.patientName||"")}</b><small>${esc(dayShort(a.date))} · ${esc(tShow(a.time))}</small></span><span class="pill a">اكتب الكومنت ›</span></button>`).join("")||`<p class="sub" style="margin:0">كل جلساتك متكتب عليها كومنت.</p>`}</div></div>
+  <div class="panel"><h2>عياني</h2><div class="dlist">${recent.map(a=>`<button class="drow" data-act="patFile" data-id="${a.patientId}" data-name="${esc(a.patientName||"")}"><span class="dav">${esc((a.patientName||"؟").trim().slice(0,1))}</span><span class="grow"><b>${esc(a.patientName||"")}</b><small>آخر مرة ${esc(dayShort(a.date))}${(a.docNote||"").trim()?" · "+esc(a.docNote.trim().slice(0,60)):""}</small></span><span class="pill b">الملف ›</span></button>`).join("")||`<p class="sub" style="margin:0">لسه مفيش عيانين.</p>`}</div></div>`;
+}
+/* «كل ملفات العيانين»: every patient in the directory (names only, no money) → the doctor's file view */
+function vDPats(){if(S.seeErr)return seeErrNote();const q=qn(S.ui.dpq||"").trim();
+    return `<div class="panel"><h2>ملفات العيانين</h2><input id="dpq" type="search" placeholder="دوّر باسم العيان" value="${esc(S.ui.dpq||"")}">
+  <div class="dlist" id="dpList">${Object.values(S.pdir||{}).filter(p=>p.name).sort((a,b)=>(a.name||"").localeCompare(b.name||"","ar")).map(p=>`<button class="drow" data-act="patFile" data-id="${p.id}" data-name="${esc(p.name)}" data-n="${esc(qn(p.name))}" ${q&&!qn(p.name).includes(q)?"hidden":""}><span class="dav">${esc(p.name.trim().slice(0,1))}</span><span class="grow"><b>${esc(p.name)}</b></span><span class="pill b">الملف ›</span></button>`).join("")||`<p class="sub" style="margin:0">مفيش عيانين.</p>`}</div></div>`}
+document.addEventListener("input",e=>{if(e.target.id!=="dpq")return;S.ui.dpq=e.target.value;const q=qn(e.target.value).trim();document.querySelectorAll("#dpList .drow").forEach(b=>{b.hidden=!!q&&!(b.dataset.n||"").includes(q)})});
+/* «تقييمات وكومنتات الدكاترة»: what every doctor wrote, newest first */
+function vDNotes(){if(S.seeErr)return seeErrNote();const fd=S.ui.noteDoc||"";
+  const L=Object.values(S.allAppts||{}).filter(a=>(a.docNote||"").trim()&&(!fd||apptDocs(a).includes(fd))).sort((a,b)=>((b.date||"")+(b.time||"")).localeCompare((a.date||"")+(a.time||""))).slice(0,120);
+  const docs=[...new Set(Object.values(S.allAppts||{}).filter(a=>(a.docNote||"").trim()).flatMap(apptDocs))];
+  return `<div class="panel"><div class="sec-title"><h2>كومنتات الدكاترة</h2><select id="noteDoc" style="width:auto"><option value="">كل الدكاترة</option>${docs.map(k=>`<option value="${k}" ${fd===k?"selected":""}>${esc(staffName(k))}</option>`).join("")}</select></div>
+  <div class="dlist">${L.map(a=>`<button class="drow" data-act="patFile" data-id="${a.patientId||""}" data-name="${esc(a.patientName||"")}"><span class="dav">${esc((staffName(apptDocs(a)[0])||"").replace(/^د\.?\s*/,"").slice(0,1))}</span><span class="grow"><b>${esc(a.patientName||"")} · ${esc(apptDocs(a).map(staffName).join(" + "))}</b><small>${esc(dayShort(a.date))} · ${esc(a.docNote.trim())}</small></span></button>`).join("")||`<p class="sub" style="margin:0">مفيش كومنتات في الفترة دي.</p>`}</div></div>`}
 /* ---------- المتابعة: calls to make (owner + Reham). Stored as cfg/call_* so no new security rules are needed ---------- */
 const CALL_WHY=["نحجز ميعاد","نسأل عليه","نفكّره بالتجديد","نرد على سؤال","أخرى"];
 let CALLBOOK=null; // the call a booking is being made from; closed when that booking is saved
@@ -3069,7 +3108,7 @@ async function askReview(pid){const url=reviewUrl();if(!url)return sheetReviewLi
 let PFX=null;
 async function sheetPatFile(pid,name){openSheet(`ملف ${name||S.patients[pid]?.name||"العيان"}`,`<div class="empty"><b>بيجمّع الملف…</b></div>`);
   const adm=isAdmin();let plan={},ap=[],vs=[];
-  const apQ=async()=>{if(adm)return (await S.db.collection("appts").where("patientId","==",pid).get()).docs.map(rowOf);
+  const apQ=async()=>{if(adm||S.perms?.files)return (await S.db.collection("appts").where("patientId","==",pid).get()).docs.map(rowOf);
     try{return (await S.db.collection("appts").where("patientId","==",pid).where("doctors","array-contains",S.mySid).get()).docs.map(rowOf)}
     catch(e){return (await S.db.collection("appts").where("doctors","array-contains",S.mySid).get()).docs.map(rowOf).filter(a=>a.patientId===pid)}};
   await Promise.all([S.db.doc("plans/"+pid).get().then(x=>{plan=x.exists?x.data():{}}).catch(()=>{}),
@@ -4293,7 +4332,7 @@ function sheetStaff(id){
   ${owner?`<div class="seg"><label><input type="radio" name="s_role" value="doctor" ${s.role!=="secretary"?"checked":""}> دكتور</label><label><input type="radio" name="s_role" value="secretary" ${s.role==="secretary"?"checked":""}> استقبال / سكرتارية</label></div>`:""}
   ${id?"":`<label class="f">اسم المستخدم (بالإنجليزي، للدخول)<input id="s_user" autocapitalize="none" spellcheck="false" placeholder="مثلاً ahmed"></label>`}
   ${owner?`<div class="seg"><label><input type="checkbox" id="s_me" ${s.me?"checked":""}> ده حسابي أنا كدكتور: من غير مرتب ولا حضور</label></div>`:""}
-  ${owner&&id&&s.role!=="secretary"&&!s.me?(s.uid&&S.users[s.uid]?`<div class="seg"><label><input type="checkbox" id="s_see" ${S.users[s.uid].seeAll?"checked":""}> يشوف كل الدكاترة: كل الحجوزات، وكومنتات الجلسات، وتعديلات الدكاترة (من غير أي أسعار)</label></div>`:`<p class="sub" style="margin:0">صلاحية «يشوف كل الدكاترة» بتتفتح بعد ما يتعمله حساب دخول.</p>`):""}
+  ${owner&&id&&s.role!=="secretary"&&!s.me?(s.uid&&S.users[s.uid]?(u=>`<div class="note" style="display:grid;gap:6px"><b>الصلاحيات</b><span class="sub">شغله هو بس (جلساته وعيانه وكومنتاته) مفتوح دايماً. الفلوس والمرتبات ليك انت بس.</span>${PERMS.map(([k,l,d])=>`<label style="display:flex;gap:8px;align-items:flex-start"><input type="checkbox" id="s_p_${k}" style="width:auto;margin-top:5px" ${u.perms?.[k]||(u.seeAll&&(k==="appts"||k==="edits"))?"checked":""}><span><b>${l}</b><br><span class="sub">${d}</span></span></label>`).join("")}</div>`)(S.users[s.uid]):`<p class="sub" style="margin:0">الصلاحيات بتتفتح بعد ما يتعمله حساب دخول.</p>`):""}
   ${id&&owner&&s.me?`<div class="note" style="display:grid;gap:8px"><b>انقل الجلسات المتسجلة باسم «د. محي (صاحب المركز)» للحساب ده</b>
     <div class="grid2"><label class="f">من يوم<input type="date" id="mv_from" value="${today()}"></label><label class="f">لحد يوم<input type="date" id="mv_to" value="${today()}"></label></div>
     <button class="btn" data-act="moveOwner" data-id="${id}" data-confirm>انقل</button></div>`:""}
@@ -4328,9 +4367,10 @@ async function saveStaff(id){
     const s=S.staff[id];const active=radio("s_act")!=="0";const b=S.db.batch();
     const me=S.role==="owner"&&document.getElementById("s_me")?document.getElementById("s_me").checked&&role==="doctor":!!s.me;
     b.update(S.db.doc("staff/"+id),{name,role,active,me});
-    const seeEl=document.getElementById("s_see"),see=S.role==="owner"&&seeEl?seeEl.checked&&role==="doctor":null,seeWas=!!S.users[s.uid]?.seeAll;
-    if(s.uid&&S.users[s.uid]&&S.users[s.uid].staffId===id)b.update(S.db.doc("users/"+s.uid),{active,role,...(see!=null?{seeAll:see}:{})});
-    await b.commit();if(see!=null&&see!==seeWas)audit("settings",see?"فتح صلاحية «يشوف كل الدكاترة»":"قفل صلاحية «يشوف كل الدكاترة»",{target:name});closeSheet();toast("اتحفظ");return;
+    const U=S.users[s.uid],hasP=S.role==="owner"&&document.getElementById("s_p_appts"),pm=hasP?Object.fromEntries(PERMS.map(([k])=>[k,role==="doctor"&&document.getElementById("s_p_"+k).checked])):null;
+    const was=U?{appts:!!(U.perms?.appts||U.seeAll),files:!!U.perms?.files,notes:!!U.perms?.notes,edits:!!(U.perms?.edits||U.seeAll)}:{};
+    if(s.uid&&U&&U.staffId===id)b.update(S.db.doc("users/"+s.uid),{active,role,...(pm?{perms:pm,seeAll:false}:{})});
+    await b.commit();if(pm){const on=PERMS.filter(([k])=>pm[k]&&!was[k]).map(x=>x[1]),off=PERMS.filter(([k])=>!pm[k]&&was[k]).map(x=>x[1]);if(on.length||off.length)audit("settings","غيّر الصلاحيات",{target:name,info:[on.length?"فتح: "+on.join("، "):"",off.length?"قفل: "+off.join("، "):""].filter(Boolean).join(" · ")})}closeSheet();toast("اتحفظ");return;
   }
   const user=normUser(val("s_user"));
   if(!USER_RE.test(user))return setErr("اسم المستخدم من 3 لـ 30 حرف إنجليزي أو أرقام، من غير مسافات");
@@ -4435,7 +4475,7 @@ document.addEventListener("change",e=>{
   if(id==="attPick"&&e.target.value){S.ui.attDate=e.target.value;e.target.blur();render()}
   if(id==="repPick"&&e.target.value){S.ui.repDay=e.target.value;e.target.blur();render()}
   if(id==="monthPick"&&e.target.value){S.ui.month=e.target.value;e.target.blur();render()}
-  if(id==="auWho"||id==="auKind"||id==="seeDoc"){S.ui[id]=e.target.value;e.target.blur();render()}
+  if(id==="auWho"||id==="auKind"||id==="seeDoc"||id==="noteDoc"){S.ui[id]=e.target.value;e.target.blur();render()}
   if(e.target.dataset.act==="srcScope"){S.ui.srcAll=e.target.value==="all";e.target.blur();render()}
 });
 const OWNER_ACTS=new Set(["earlyInOk","acctSync","restorePay","restorePaySave","earlyOk","toggleLate","lateEntries","extMarkPaid","editShift","saveShift","shiftCopy","sessCount","expAna","dailyRev","dailyRevPdf","dailyRevWa","dayRep","dayRepWa","dayWa","dayCopy","openDay","waCompare","askReview","reviewLinkSave","rentEdit","rentSave","rentOk","setGeo","toggleGeo","saveCfg","backup","setupAlerts","toggleAlerts","testAlert","setBackfill","stopBackfill","delStaff","lockMonth","unlockMonth","mStat","tagPack","reviewCounts","rvFix","rvPack","lymphFix","mennaFix","mennaMove","mennaAdd","mennaClose","hadeerSave","extMerge","preComm","pcRead","pcSave","attTo10","dropDeduct","newInst","saveInst","payInst","unpayInst","delInst","extUnpayPeriod","octReset","addBonus","saveBonus","delBonus","monthReport","setAdjust","clearAdjust","addFixed","delFixed","pubPay","bkLater","restoreMerge","restoreExact","drawerOpen","okDup","delDupAppt","doImport","hideImport","moveOwner","absence","saveLeave","warnings","saveWarning","delWarning","newExt","editExt","saveExt","extUnpay","addRate","rmRate","extManual","saveExtManual","delExtManual","settleExtManual","extPaste","saveExtPaste"]);
