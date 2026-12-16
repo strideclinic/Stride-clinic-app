@@ -10,7 +10,7 @@ const CFG=window.STRIDE_FIREBASE_CONFIG||{};
 const DOMAIN="users.stride-clinic.app";
 const USER_RE=/^[a-z0-9._\-]{3,30}$/;
 const LOG_KEEP_DAYS=60;
-const APP_VERSION="17 ديسمبر · 170";
+const APP_VERSION="17 ديسمبر · 171";
 /* ---------- state ---------- */
 const S={db:null,auth:null,uid:null,profile:null,role:null,mySid:null,settingUp:false,setupDone:null,
   staff:{},types:[],prices:{},pdir:{},patients:{},log:{},config:null,users:{},usernames:{},myUsername:"",
@@ -2329,8 +2329,8 @@ function vDash(){
     if(r?.in&&!r.out){st="in";txt=`جه ${tShow(r.in)}${busy?` · معاه ${busy.patientName}`:s.role==="doctor"?" · فاضي":""}`;pill=busy?`<span class="pill b">في جلسة</span>`:`<span class="pill g">جوه ${hm(Math.max(0,now-mins(r.in)))}</span>`}
     else if(r?.out){st="out";txt=`جه ${tShow(r.in)} ومشي ${tShow(r.out)}${r.early==="clinic"?" · المركز مشّاه":r.early==="self"?" · بمزاجه":""}`;pill=`<span class="pill y">مشي</span>`}
     else if(sh){const f=mins(sh.from),fc=s.role==="doctor"?live.filter(a=>apptDocs(a).includes(s.id)).map(a=>mins(a.time)).filter(x=>x!=null).sort((a,b)=>a-b)[0]:null;st="notyet";
-      txt=`ميعاده ${tShow(sh.from)}${fc!=null?` · أول حالة ${tShow(fmtMin(fc))}`:""}`;pill=now>f+10?`<span class="pill r">متأخر ${hm(now-f)}</span>`:`<span class="pill y">لسه</span>`}
-    else{st="off";txt="مش يوم شغله";pill=`<span class="pill y">أجازة</span>`}
+      txt=`الميعاد ${tShow(sh.from)}${fc!=null?` · أول حالة ${tShow(fmtMin(fc))}`:""}`;pill=now>f+10?`<span class="pill r">متأخر ${hm(now-f)}</span>`:`<span class="pill y">لسه</span>`}
+    else{st="off";txt="مش يوم شغل";pill=`<span class="pill y">أجازة</span>`}
     return{s,st,txt,pill}});
   const cnt=k=>team.filter(x=>x.st===k).length,late=team.filter(x=>x.st==="notyet"&&/متأخر/.test(x.pill)).length;
   const pays=Object.values(S.payments).filter(p=>p.date===d&&p.kind!=="discount"),cash=pays.filter(p=>p.method!=="instapay").reduce((a,p)=>a+num(p.amount),0),insta=pays.reduce((a,p)=>a+num(p.amount),0)-cash;
@@ -2358,7 +2358,7 @@ function vDash(){
     ${!started.length&&!arrived.length&&!coming.length?`<p class="sub" style="margin:0">مفيش حد جوه ولا جاي باقي النهارده.</p>`:""}</div></div>
   <div class="panel" id="dPend" ${pend?'style="border-color:var(--warn)"':""}><h2>مستني تأكيدك</h2><div class="dlist">
     ${early.map(r=>{const id=r.date+"_"+r.staffId;return `<div class="drow"><span class="dav a">${ico("out")}</span><span class="grow"><b>${esc(staffName(r.staffId))} مشي ${r.date===d?"":esc(dayShort(r.date))+" "}${esc(tShow(r.out))}</b><small>قال «المركز مشّاني» · كان لسه عنده ${casesLeft(r)} حالة</small><span class="bar" style="margin-top:6px"><button class="btn sm teal" data-act="earlyOk" data-id="${esc(id)}" data-v="1">أيوه أنا مشّيته</button><button class="btn sm" data-act="earlyOk" data-id="${esc(id)}" data-v="0">لأ، لحد ما مشي</button></span></span></div>`}).join("")}
-    ${earlyIn.map(r=>{const id=r.date+"_"+r.staffId;return `<div class="drow"><span class="dav a">${ico("in")}</span><span class="grow"><b>${esc(staffName(r.staffId))} جه ${r.date===d?"":esc(dayShort(r.date))+" "}${esc(tShow(r.in))} بدري</b><small>ميعاده ${esc(tShow(fmtMin(shiftStart(r.staffId,r.date))))} ومعندوش حالة قبلها</small><span class="bar" style="margin-top:6px"><button class="btn sm teal" data-act="earlyInOk" data-id="${esc(id)}" data-v="1">أنا قلتله ييجي بدري</button><button class="btn sm" data-act="earlyInOk" data-id="${esc(id)}" data-v="0">لأ، من ميعاده</button></span></span></div>`}).join("")}
+    ${earlyIn.map(r=>{const id=r.date+"_"+r.staffId;return `<div class="drow"><span class="dav a">${ico("in")}</span><span class="grow"><b>${esc(staffName(r.staffId))} جه ${r.date===d?"":esc(dayShort(r.date))+" "}${esc(tShow(r.in))} بدري</b><small>الميعاد ${esc(tShow(fmtMin(shiftStart(r.staffId,r.date))))} ومفيش حالة قبلها</small><span class="bar" style="margin-top:6px"><button class="btn sm teal" data-act="earlyInOk" data-id="${esc(id)}" data-v="1">أنا قلتله ييجي بدري</button><button class="btn sm" data-act="earlyInOk" data-id="${esc(id)}" data-v="0">لأ، من ميعاده</button></span></span></div>`}).join("")}
     ${calls.length?pr("calls","a",`${calls.length} مكالمة متابعة النهارده`,esc(calls.slice(0,3).map(callWho).join("، ")),`<span class="pill a">›</span>`,"sGo","calls"):""}
     ${unrec?pr("review","a",`${unrec} جلسة خلصت ومستنية التأكيد`,"عند ريهام في جلسات اليوم",`<span class="pill a">›</span>`,"sGo","sessions"):""}
     ${!pend?`<p class="sub" style="margin:0">مفيش حاجة مستنياك.</p>`:""}</div></div>`;
