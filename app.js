@@ -10,7 +10,7 @@ const CFG=window.STRIDE_FIREBASE_CONFIG||{};
 const DOMAIN="users.stride-clinic.app";
 const USER_RE=/^[a-z0-9._\-]{3,30}$/;
 const LOG_KEEP_DAYS=60;
-const APP_VERSION="17 ديسمبر · 173";
+const APP_VERSION="17 ديسمبر · 174";
 /* ---------- state ---------- */
 const S={db:null,auth:null,uid:null,profile:null,role:null,mySid:null,settingUp:false,setupDone:null,
   staff:{},types:[],prices:{},pdir:{},patients:{},log:{},config:null,users:{},usernames:{},myUsername:"",
@@ -199,7 +199,7 @@ function render(){
   if(!S.uid){who.textContent="المعادي";tabs.hidden=true;main.innerHTML=S.setupDone===false?vSetup():S.setupDone==null?`<div class="empty"><b>بيحمّل…</b></div>`:vLogin();return}
   if(S.role==="none"){who.textContent="";tabs.hidden=true;main.innerHTML=`<div class="empty"><b>الحساب ده مش مفعّل</b>ممكن يكون اتوقف أو اتعمله باسورد جديد. كلم د. محي.<div style="margin-top:12px"><button class="btn" data-act="logout">خروج</button></div></div>`;return}
   if(!S.role){main.innerHTML=`<div class="empty"><b>بيحمّل…</b></div>`;return}
-  who.innerHTML=`<div class="hbtns"><span class="me"><b>${esc(staffName(S.mySid))}</b><small>${ROLE_NAMES[S.role]||""}</small></span>${isAdmin()?`<button class="ibtn" data-act="search" aria-label="بحث" title="بحث">${ico("search")}</button>`:""}${mrCan()?`<button class="btn sm" data-act="medReports">📄 تقارير</button>`:""}<button class="ibtn" data-act="theme" aria-label="الشكل: فاتح أو داكن" title="الشكل">${ico({auto:"auto",light:"sun",dark:"moon"}[document.documentElement.dataset.themeMode||"auto"])}</button><button class="ibtn" data-act="guide" aria-label="إزاي أستخدم الأبلكيشن" title="مساعدة">${ico("help")}</button><button class="ibtn" data-act="myAccount" aria-label="حسابي" title="حسابي">${ico("account")}</button><button class="ibtn" data-act="logout" aria-label="خروج" title="خروج">${ico("logout")}</button></div>`;
+  who.innerHTML=`<div class="hbtns"><span class="me"><b>${esc(staffName(S.mySid))}</b><small>${ROLE_NAMES[S.role]||""}</small></span>${isAdmin()?`<button class="ibtn" data-act="search" aria-label="بحث" title="بحث">${ico("search")}</button>`:""}${mrCan()?`<button class="btn sm" data-act="medReports">📄 تقارير</button>`:""}<button class="ibtn" data-act="theme" aria-label="الشكل: فاتح أو داكن" title="الشكل">${ico({auto:"auto",light:"sun",dark:"moon"}[document.documentElement.dataset.themeMode||"light"])}</button><button class="ibtn" data-act="guide" aria-label="إزاي أستخدم الأبلكيشن" title="مساعدة">${ico("help")}</button><button class="ibtn" data-act="myAccount" aria-label="حسابي" title="حسابي">${ico("account")}</button><button class="ibtn" data-act="logout" aria-label="خروج" title="خروج">${ico("logout")}</button></div>`;
   const tl=tabsFor();
   tabs.innerHTML=tl.map(([k,l,b])=>`<button class="tab" role="tab" data-act="tab" data-k="${k}" aria-selected="${S.tab===k}">${ico(k)}<span>${l}</span>${b?`<span class="badge">${b}</span>`:""}</button>`).join("");
   tabs.hidden=false;
@@ -2321,6 +2321,14 @@ const ICONS={"sun":" <path d=\"M8 12a4 4 0 1 0 8 0a4 4 0 1 0 -8 0\" /> <path d=\
 function ico(k,cls=""){const p=ICONS[{ddash:"dash",dpats:"patients",dnotes:"notes"}[k]||k];return p?`<svg class="ico ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`:""}
 /* ---------- الداشبورد (owner): who is in, who left, who hasn't come, who is waiting — at a glance ---------- */
 function minsSince(ts){const d=tsDate(ts);return d?Math.max(0,Math.round((Date.now()-d)/60000)):null}
+function sheetTodayMoney(){const d=today(),m=d.slice(0,7),DM=dayMoney(x=>x===d),MM=dayMoney(x=>x.startsWith(m));
+  const L=[...Object.values(S.visits).filter(v=>v.date===d&&num(v.paid)>0).map(v=>({act:"editVisit",id:v.id,t:v.patientName||"",m:`${v.kind==="exam"?"كشف":(v.typeName||"جلسة")} · ${staffName(v.doctorId)}`,a:num(v.paid),meth:v.method,ts:v.createdAt||0})),
+    ...Object.values(S.payments).filter(p=>p.date===d&&p.kind!=="discount"&&num(p.amount)).map(p=>({act:"editPay",id:p.id,t:p.patientName||p.payerName||"",m:p.note||"دفعة",a:num(p.amount),meth:p.method,ts:p.createdAt||0}))].sort((a,b)=>b.ts-a.ts);
+  const ex=Object.values(S.expenses).filter(x=>x.date===d).reduce((t,x)=>t+num(x.amount),0);
+  openSheet("دخل النهارده",`<div class="dgrid" style="grid-template-columns:repeat(3,minmax(0,1fr))"><div class="dtile" style="cursor:default"><span><b>${money(DM.clinic)}</b><small>الإجمالي</small></span></div><div class="dtile" style="cursor:default"><span><b>${money(DM.cash)}</b><small>كاش</small></span></div><div class="dtile" style="cursor:default"><span><b>${money(DM.insta)}</b><small>InstaPay</small></span></div></div>
+  ${ex?`<p class="sub" style="margin:0">مصروفات النهارده ${money(ex)} · الصافي ${money(DM.clinic-ex)}</p>`:""}
+  <div class="list">${L.map(x=>`<button class="row" data-act="${x.act}" data-id="${x.id}"><span class="t">${esc(x.t)}</span><span class="end money">${money(x.a)}</span><span class="m">${esc(x.m)} · ${x.meth==="instapay"?"InstaPay":x.meth==="transfer"?"تحويل":"كاش"}</span><span></span></button>`).join("")||`<div class="empty"><b>لسه مفيش دخل النهارده</b></div>`}</div>
+  <button class="btn" data-act="sGo" data-k="reports" style="justify-content:space-between"><span>دخل ${esc(monthLabel(m))} لحد دلوقتي: <b>${money(MM.clinic)}</b></span><span>›</span></button>`)}
 function vDash(){
   const d=today(),now=mins(nowHM()),dow=new Date(d+"T12:00").getDay();
   const ap=Object.values(S.appts).filter(a=>a.date===d&&shownAppt(a));
@@ -2335,7 +2343,7 @@ function vDash(){
     else{st="off";txt="مش يوم شغل";pill=`<span class="pill y">أجازة</span>`}
     return{s,st,txt,pill}});
   const cnt=k=>team.filter(x=>x.st===k).length,late=team.filter(x=>x.st==="notyet"&&/متأخر/.test(x.pill)).length;
-  const pays=Object.values(S.payments).filter(p=>p.date===d&&p.kind!=="discount"),cash=pays.filter(p=>p.method!=="instapay").reduce((a,p)=>a+num(p.amount),0),insta=pays.reduce((a,p)=>a+num(p.amount),0)-cash;
+  const DM=dayMoney(x=>x===d),cash=DM.cash,insta=DM.insta; // sessions paid at the desk + payments, same as the day's close
   const earlyIn=Object.values(S.att).filter(r=>r.date>=addDays(d,-14)&&earlyInPending(r)),early=Object.values(S.att).filter(earlyPending),calls=callsOpen().filter(c=>c.due<=d),unrec=Object.values(S.appts).filter(needsRecord).length;
   const pend=early.length+earlyIn.length+calls.length+(unrec?1:0);
   const tile=(ic,cls,n,l,act,extra="")=>`<button class="dtile" data-act="${act}" ${extra}><span class="dic ${cls}">${ico(ic)}</span><span><b>${n}</b><small>${l}</small></span></button>`;
@@ -2349,7 +2357,7 @@ function vDash(){
     ${tile("wait","a",arrived.length,"عيان مستني","dGo",'data-k="dPat"')}
     ${tile("sessions","b",started.length,"جلسة شغالة","dGo",'data-k="dPat"')}
     ${tile("appts","p",live.length,"حجوزات النهارده","tab",'data-k="sessions"')}
-    ${tile("cash","g",money(cash+insta),`دخل النهارده${insta?` · InstaPay ${money(insta)}`:""}`,"tab",'data-k="reports"')}
+    ${tile("cash","g",money(cash+insta),`دخل النهارده${insta?` · InstaPay ${money(insta)}`:""}`,"todayMoney","")}
     ${tile("bell",pend?"a":"y",pend,"مستني تأكيدك","dGo",'data-k="dPend"')}
   </div>
   <div class="panel" id="dTeam"><h2>الفريق دلوقتي</h2><div class="dlist">${team.map(x=>`<button class="drow" data-act="sGo" data-k="att">${av(x.s)}<span class="grow"><b>${esc(x.s.name)}</b><small>${esc(x.txt)}</small></span>${x.pill}</button>`).join("")||`<p class="sub">مفيش فريق متسجل</p>`}</div></div>
@@ -4478,7 +4486,7 @@ document.addEventListener("change",e=>{
   if(id==="auWho"||id==="auKind"||id==="seeDoc"||id==="noteDoc"){S.ui[id]=e.target.value;e.target.blur();render()}
   if(e.target.dataset.act==="srcScope"){S.ui.srcAll=e.target.value==="all";e.target.blur();render()}
 });
-const OWNER_ACTS=new Set(["earlyInOk","acctSync","restorePay","restorePaySave","earlyOk","toggleLate","lateEntries","extMarkPaid","editShift","saveShift","shiftCopy","sessCount","expAna","dailyRev","dailyRevPdf","dailyRevWa","dayRep","dayRepWa","dayWa","dayCopy","openDay","waCompare","askReview","reviewLinkSave","rentEdit","rentSave","rentOk","setGeo","toggleGeo","saveCfg","backup","setupAlerts","toggleAlerts","testAlert","setBackfill","stopBackfill","delStaff","lockMonth","unlockMonth","mStat","tagPack","reviewCounts","rvFix","rvPack","lymphFix","mennaFix","mennaMove","mennaAdd","mennaClose","hadeerSave","extMerge","preComm","pcRead","pcSave","attTo10","dropDeduct","newInst","saveInst","payInst","unpayInst","delInst","extUnpayPeriod","octReset","addBonus","saveBonus","delBonus","monthReport","setAdjust","clearAdjust","addFixed","delFixed","pubPay","bkLater","restoreMerge","restoreExact","drawerOpen","okDup","delDupAppt","doImport","hideImport","moveOwner","absence","saveLeave","warnings","saveWarning","delWarning","newExt","editExt","saveExt","extUnpay","addRate","rmRate","extManual","saveExtManual","delExtManual","settleExtManual","extPaste","saveExtPaste"]);
+const OWNER_ACTS=new Set(["todayMoney","earlyInOk","acctSync","restorePay","restorePaySave","earlyOk","toggleLate","lateEntries","extMarkPaid","editShift","saveShift","shiftCopy","sessCount","expAna","dailyRev","dailyRevPdf","dailyRevWa","dayRep","dayRepWa","dayWa","dayCopy","openDay","waCompare","askReview","reviewLinkSave","rentEdit","rentSave","rentOk","setGeo","toggleGeo","saveCfg","backup","setupAlerts","toggleAlerts","testAlert","setBackfill","stopBackfill","delStaff","lockMonth","unlockMonth","mStat","tagPack","reviewCounts","rvFix","rvPack","lymphFix","mennaFix","mennaMove","mennaAdd","mennaClose","hadeerSave","extMerge","preComm","pcRead","pcSave","attTo10","dropDeduct","newInst","saveInst","payInst","unpayInst","delInst","extUnpayPeriod","octReset","addBonus","saveBonus","delBonus","monthReport","setAdjust","clearAdjust","addFixed","delFixed","pubPay","bkLater","restoreMerge","restoreExact","drawerOpen","okDup","delDupAppt","doImport","hideImport","moveOwner","absence","saveLeave","warnings","saveWarning","delWarning","newExt","editExt","saveExt","extUnpay","addRate","rmRate","extManual","saveExtManual","delExtManual","settleExtManual","extPaste","saveExtPaste"]);
 const ATT_ACTS=new Set(["editAtt","saveAtt","delAtt"]);
 const ADMIN_ACTS=new Set(["acctDisc","pendToPack","savePendToPack","rvOk","rvPreOk","rvPreOkAll","rvPre","rmPkDisc","rvPaper","rvCnt","pastCame","pastToggle","search","sGo","sMore","dGo","newCall","editCall","saveCall","delCall","callSeg","fixCall","delCallLog","lateExempt","saveLateExempt","rvExam","payerMove","impPaper","impSave","lost","lostRemind","lostBook","lostOff","debts","debtSort","debtRemind","acctLink","acctFix","pendList","pendOpen","quickArrive","quickCancel","doCancel","openSession","saveSession","newWalkin","saveWalkin","newAppt","editAppt","saveAppt","apptConfirm","saveApptConfirm","apptArrive","apptFinish","apptNoShow","apptCancel","sellPack","saveSellPack","cancelPack","doCancelPack","refundPack","saveRefund","discount","saveDiscount","quickAdd","saveQuick","pasteList","savePaste","newPackType","editPackType","savePackType","delPackType","newVisit","editVisit","saveVisit","delVisit","newPay","payFor","payPack","statList","newPayerType","editPayerType","savePayerType","payerPay","savePayerPay","payerBill","payerPreview","payerIssue","payerOldBill","remind","newRate","editRate","saveRate","delRate","editPackUse","savePackUse","newInvoice","newReport","openReport","rpSave","rpDel","extPeriod","extPay","extPayAll","editPay","savePay","delPay","review","reviewDone","approve","reject","newPatient","openPatient","savePatient","delPatient","newExp","editExp","saveExp","delExp","newStaff","editStaff","saveStaff","makeLogin","saveLogin","newType","editType","saveType","delType"]);
 document.addEventListener("click",async e=>{
@@ -4502,7 +4510,8 @@ document.addEventListener("click",async e=>{
     case "quickArrive":guard(t,()=>quickArrive(id));break;
     case "quickCancel":sheetQuickCancel(id);break;
     case "search":sheetSearch();break;
-    case "theme":{const order=["auto","light","dark"],cur=document.documentElement.dataset.themeMode||"auto",nx=order[(order.indexOf(cur)+1)%3];try{localStorage.setItem("theme",nx)}catch(e){}window.pickTheme&&window.pickTheme();render();toast({auto:"تلقائي: فاتح الصبح، وداكن من 6 بالليل",light:"فاتح على طول",dark:"داكن على طول"}[nx]);break}
+    case "todayMoney":sheetTodayMoney();break;
+    case "theme":{const order=["light","dark","auto"],cur=document.documentElement.dataset.themeMode||"light",nx=order[(order.indexOf(cur)+1)%3];try{localStorage.setItem("theme2",nx)}catch(e){}window.pickTheme&&window.pickTheme();render();toast({auto:"تلقائي: فاتح الصبح، وداكن من 6 بالليل",light:"فاتح على طول",dark:"داكن على طول"}[nx]);break}
     case "dGo":{const el=document.getElementById(t.dataset.k);if(el)el.scrollIntoView({behavior:"smooth",block:"start"});break}
     case "earlyInOk":guard(t,async()=>{const r=S.att[id];if(!r)return;const ok=t.dataset.v==="1";await S.db.doc("att/"+id).update({earlyInOk:ok,earlyInBy:S.mySid});audit("att",ok?"قال إنه طلب منه ييجي بدري":"قال يتحسب من ميعاده",{target:staffName(r.staffId),date:r.date});toast("اتحفظ")});break;
     case "earlyOk":guard(t,async()=>{const r=S.att[id];if(!r)return;const ok=t.dataset.v==="1";await S.db.doc("att/"+id).update({earlyOk:ok,earlyOkBy:S.mySid,earlyOkAt:Date.now()});audit("att",ok?"أكد إن المركز مشّاه":"قال يتحسب لحد ما مشي",{target:staffName(r.staffId),date:r.date});toast("اتحفظ")});break;

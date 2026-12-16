@@ -6,7 +6,7 @@
 <title>Stride Clinic</title>
 <meta name="theme-color" content="#2A4288">
 <script>/* day = clean medical (light), night = dark premium; «تلقائي» switches at 6 */
-(function(){function pick(){var m="auto";try{m=localStorage.getItem("theme")||"auto"}catch(e){}var h=new Date().getHours(),t=m==="auto"?(h>=18||h<6?"dark":"light"):m;document.documentElement.dataset.theme=t;document.documentElement.dataset.themeMode=m;var mc=document.querySelector('meta[name="theme-color"]');if(mc)mc.content=t==="dark"?"#0F1B3D":"#2A4288"}window.pickTheme=pick;pick();setInterval(pick,60000)})();</script>
+(function(){function pick(){var m="light";try{m=localStorage.getItem("theme2")||"light"}catch(e){}var h=new Date().getHours(),t=m==="auto"?(h>=18||h<6?"dark":"light"):m;document.documentElement.dataset.theme=t;document.documentElement.dataset.themeMode=m;var mc=document.querySelector('meta[name="theme-color"]');if(mc)mc.content=t==="dark"?"#0F1B3D":"#2A4288"}window.pickTheme=pick;pick();setInterval(pick,60000)})();</script>
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Stride">
