@@ -10,7 +10,7 @@ const CFG=window.STRIDE_FIREBASE_CONFIG||{};
 const DOMAIN="users.stride-clinic.app";
 const USER_RE=/^[a-z0-9._\-]{3,30}$/;
 const LOG_KEEP_DAYS=60;
-const APP_VERSION="15 ديسمبر · 166";
+const APP_VERSION="17 ديسمبر · 167";
 /* ---------- state ---------- */
 const S={db:null,auth:null,uid:null,profile:null,role:null,mySid:null,settingUp:false,setupDone:null,
   staff:{},types:[],prices:{},pdir:{},patients:{},log:{},config:null,users:{},usernames:{},myUsername:"",
@@ -342,12 +342,26 @@ function rawMonth(date){return RAW_MONTHS.includes((date||"").slice(0,7))}
 function effIn(rec){const a=mins(rec.in);if(a==null)return null;if(rawMonth(rec.date))return a;const s=shiftStart(rec.staffId,rec.date);return s!=null&&a<s?s:a} // coming early with no work doesn't count
 function fmtMin(m){return m==null?"":`${String(Math.floor(m/60)).padStart(2,"0")}:${String(m%60).padStart(2,"0")}`}
 function outTxt(r){return (tShow(r?.out)||"—")+(r?.outBad?` (يوم ${dm(r.outDay)})`:"")}
-function countedNote(r){const e=effIn(r),a=mins(r.in),w=r?rawAttMinutes(r):null;return (r&&e!=null&&a!=null&&e!==a?` · بيتحسب من ${fmtMin(e)}`:"")+(w!=null&&attMinutes(r)!==w?` · ${r.early==="clinic"?"المركز مشّاه و":"مشي بدري و"}اتحسبله ${hm(cfg().hoursBase*60)}`:r?.early==="self"&&w!=null&&w<cfg().hoursBase*60?" · مشي بدري بمزاجه":"")}
+function countedNote(r){const e=effIn(r),a=mins(r.in),w=r?rawAttMinutes(r):null;return (r&&e!=null&&a!=null&&e!==a?` · بيتحسب من ${fmtMin(e)}`:"")+(w!=null&&attMinutes(r)!==w?` · ${r.early==="clinic"?"المركز مشّاه و":"مشي بدري و"}اتحسبله ${hm(attMinutes(r))}`:r?.early==="self"&&w!=null&&w<cfg().hoursBase*60?" · مشي بدري بمزاجه":r&&earlyPending(r)?` · قال المركز مشّاه وكان لسه عنده ${casesLeft(r)} حالة: مستني تأكيد د. محي`:r?.early==="clinic"&&r.earlyOk===false?" · د. محي قال يتحسب بساعاته":"")}
 /* some staff (Dr. Habiba) get a full day when they leave early (the owner sends them home), only if they came by 3:00 (10 min grace); came later = the real hours. Set in salary settings */
 const FULLDAY_BY=15*60+10,FULLDAY_FROM="2026-11-01"; // October was closed and paid without it
 function fullDayOf(sid){const f=S.config?.fullDay;if(f)return !!f[sid];return /حبيب/.test(S.staff[sid]?.name||"")}
 function rawAttMinutes(rec){if(rec.outBad)return null;const a=effIn(rec),b=mins(rec.out);return a!=null&&b!=null&&b>a?b-a:null}
-function attMinutes(rec){const w=rawAttMinutes(rec),base=cfg().hoursBase*60;if(rec.early==="self")return w;const sent=rec.early==="clinic";if(w!=null&&w>=base||!(sent||fullDayOf(rec.staffId))||!sent&&(rec.date||"")<FULLDAY_FROM||mins(rec.in)==null||mins(rec.in)>FULLDAY_BY)return w;if(w==null&&!(rec.date<today()))return w;const st=S.staff[rec.staffId],wd=st?workDaysOf(st):null;return wd&&wd.length&&!wd.includes(wday(rec.date))?w:base} // a day off he came in still counts as worked
+function attMinutesOld(rec){const w=rawAttMinutes(rec),base=cfg().hoursBase*60;if(rec.early==="self")return w;const sent=rec.early==="clinic";if(w!=null&&w>=base||!(sent||fullDayOf(rec.staffId))||!sent&&(rec.date||"")<FULLDAY_FROM||mins(rec.in)==null||mins(rec.in)>FULLDAY_BY)return w;if(w==null&&!(rec.date<today()))return w;const st=S.staff[rec.staffId],wd=st?workDaysOf(st):null;return wd&&wd.length&&!wd.includes(wday(rec.date))?w:base} // a day off he came in still counts as worked
+/* from December 2026 (owner's rule): the day starts when he came (or his first case if he came early for it, never earlier for nothing).
+   «بمزاجي» = till he left. «المركز مشّاني» = till his official end, but never more than 7 hours from when he came
+   (Reham 1:00–8:00 came 2:15 → till 8:00 · a doctor came 11 for a case → till 6:00). If he still had cases after leaving it waits for the owner */
+const EARLY_FROM="2026-12-01";
+function tsMs(t){return t?.toMillis?t.toMillis():t?.seconds?t.seconds*1000:typeof t==="number"?t:null}
+function casesLeft(rec){if(!rec?.out||!rec.date)return 0;const sid=rec.staffId,sec=S.staff[sid]?.role==="secretary",o=mins(rec.out),outMs=rec.outAt?tsMs(rec.outAt):null;
+  return Object.values(S.appts).filter(a=>a.date===rec.date&&(sec||apptDocs(a).includes(sid))&&mins(a.time)!=null&&mins(a.time)>=o&&!(a.createdAt&&outMs&&a.createdAt>outMs)&&!(["cancelled","noshow"].includes(a.status)&&a.cancelAt&&outMs&&a.cancelAt<outMs)&&shownAppt(a)).length}
+function sentOk(rec){if(rec.early!=="clinic")return false;if(rec.earlyOk===true)return true;if(rec.earlyOk===false)return false;return !casesLeft(rec)}
+function earlyPending(rec){return rec.early==="clinic"&&rec.earlyOk==null&&(rec.date||"")>=EARLY_FROM&&casesLeft(rec)>0}
+function officialEnd(rec){const x=shiftOf(rec.staffId,new Date(rec.date+"T12:00").getDay(),rec.date);return x?mins(x.to):null}
+function attMinutes(rec){if((rec.date||"")<EARLY_FROM)return attMinutesOld(rec);
+  const w=rawAttMinutes(rec),base=cfg().hoursBase*60;if(w==null||rec.early==="self"||w>=base)return w;
+  const sent=sentOk(rec)||(!rec.early&&fullDayOf(rec.staffId)&&rec.date<today());if(!sent)return w;
+  const a=effIn(rec),e=officialEnd(rec);if(a==null||e==null)return w;const till=Math.min(a+base,e);return Math.max(w,till-a)} // a day off he came in = the real hours
 function fixedRow(f){f=f||{id:randId(),name:"",amount:"",from:prevMonth(today().slice(0,7))};return `<div class="grid2 fxrow" data-fx="${f.id}"><label class="f">الاسم<input class="fx_name" value="${esc(f.name||"")}" placeholder="د. تامر"></label><label class="f">المرتب الشهري<input class="fx_amt" inputmode="decimal" value="${f.amount??""}" placeholder="3500"></label><label class="f">من شهر<input type="month" class="fx_from" value="${f.from||prevMonth(today().slice(0,7))}"></label><button class="btn sm danger" data-act="delFixed" style="align-self:end">شيله</button></div>`}
 function defBonus(){const o={};for(const s of Object.values(S.staff||{}))if(s.role==="doctor"&&/سلم|حبيب/.test(s.name||""))o[s.id]=150;return o}
 function cfg(){const c=S.config||{};return{payDetail:c.payDetail||Object.fromEntries(Object.keys(c.commission||{}).map(k=>[k,true])),fixed:c.fixed||[],bonus:c.bonus||defBonus(),salary:c.salary||{},commission:c.commission||{},workDays:c.workDays||{},leaveAllow:c.leaveAllow||{},docStart:c.docStart||"15:00",secStart:c.secStart||"14:30",secLead:c.secLead??30,otMult:c.otMult||1.5,daysBase:c.daysBase||30,hoursBase:c.hoursBase||7,shifts:c.shifts||{}}}
@@ -956,6 +970,8 @@ function renderPatientList(){
   :`<div class="empty"><b>${q?"مفيش مريض بالاسم ده":"لسه مفيش ملفات مرضى"}</b>${q?"جرب جزء من الاسم أو رقم الموبايل.":"اضغط «+ مريض جديد» واملا شيت الكشف، وصوّر الورقة كمان عشان لو ضاعت."}</div>`);
 }
 /* ---------- views: attendance (admin) ---------- */
+function earlyPanel(){if(S.role!=="owner")return "";const L=Object.values(S.att).filter(earlyPending).sort((a,b)=>b.date.localeCompare(a.date));if(!L.length)return "";
+  return `<div class="panel" style="border-color:var(--warn)"><h2>مشيوا بدري ومستنيين تأكيدك (${L.length})</h2><p class="sub" style="margin:0">قالوا «المركز مشّاني» وكان لسه عندهم حالات بعدها. لحد ما تأكد بيتحسبوا لحد ما مشيوا.</p><div class="list">${L.map(r=>{const tmp=Object.assign({},r,{earlyOk:true});return `<div class="row" style="cursor:default"><span class="t">${esc(staffName(r.staffId))} · ${esc(dayShort(r.date))}</span><span class="end bar"><button class="btn sm teal" data-act="earlyOk" data-id="${esc(r.date+"_"+r.staffId)}" data-v="1">أيوه أنا مشّيته</button><button class="btn sm" data-act="earlyOk" data-id="${esc(r.date+"_"+r.staffId)}" data-v="0">لأ، لحد ما مشي</button></span><span class="m">جه ${esc(tShow(r.in))} ومشي ${esc(tShow(r.out))} · كان لسه عنده ${casesLeft(r)} حالة · أيوه = ${hm(attMinutes(tmp))}، لأ = ${hm(rawAttMinutes(r)||0)}</span><span></span></div>`}).join("")}</div></div>`}
 function vAtt(){
   if(S.role!=="owner"&&!backfillOn())return `<div class="empty"><b>الصلاحية المؤقتة خلصت</b>تسجيل حضور الفريق متاح لـ د. محي بس.</div>`;
   const d=S.ui.attDate,m=d.slice(0,7);ensureMonth(m);const base=cfg().hoursBase*60;
@@ -978,7 +994,7 @@ function vAtt(){
     &&((r.date||"")>=mo1||(r.outBad&&S.staff[r.staffId].role==="secretary")) // older months are closed: only Reham's sign-outs stamped on another day still show
     &&(noon(r)||(r.date||"")<today()&&(!r.out||r.outBad||mins(r.out)<=mins(r.in)))).sort((a,b)=>b.date.localeCompare(a.date));
   const openHtml=open.length?`<div class="panel" style="border-color:var(--bad)"><h2>أيام محتاجة تتصلّح (${open.length})</h2><p class="sub" style="margin:0">مسجلوش انصراف، أو الانصراف اتسجل في يوم تاني أو قبل الحضور، أو الحضور قبل 12 الضهر. دوس على اليوم وصلّح الساعة. الشهور اللي فاتت مش بتظهر هنا.${open.some(r=>fullDayOf(r.staffId))?" (حبيبة لو جت لحد 3 بيتحسبلها اليوم كامل لحد ما يتصلّح.)":""}</p><div class="list">${open.map(r=>`<button class="row" data-act="attGo" data-id="${r.date}"><span class="t">${esc(staffName(r.staffId))} · ${esc(dayShort(r.date))}</span><span class="end"><span class="chip c-bad">${noon(r)?`حضور ${esc(tShow(r.in))} قبل 12 الضهر`:r.outBad?`انصراف ${esc(outTxt(r))}`:r.out?`انصراف ${esc(tShow(r.out))} قبل الحضور`:"مسجلش انصراف"}</span></span><span class="m">حضور ${esc(tShow(r.in))}</span><span></span></button>`).join("")}</div></div>`:"";
-  return `${tempNote}${fixHtml}${openHtml}<div class="bar">${dayNav("attDay","attPick",d)}<span class="sub grow">${esc(dayLabel(d))}</span></div>
+  return `${tempNote}${earlyPanel()}${fixHtml}${openHtml}<div class="bar">${dayNav("attDay","attPick",d)}<span class="sub grow">${esc(dayLabel(d))}</span></div>
   ${st.length?`<div class="list">${rows}</div>`:`<div class="empty"><b>مفيش فريق متسجل</b>ضيف الدكاترة والسكرتارية من الإعدادات.</div>`}
   ${shiftPanel()}
   <div class="panel"><h2>ملخص ${esc(monthLabel(m))}</h2><p class="sub" style="margin:0">اليوم الأساسي ${cfg().hoursBase} ساعات. الأوفر تايم بيتحسب على الشهر: الأول يكمّل ساعات أيام جدوله لحد النهارده (اليوم اللي خرج فيه بدري بيتعوّض من الزيادة)، واللي يفضل بعد كده هو الأوفر تايم، بدقيقة ونص في المرتب. ده نفس الرقم اللي في المرتبات.</p>
@@ -4083,7 +4099,7 @@ function sheetAtt(sid){
   const d=S.ui.attDate,r=S.att[d+"_"+sid]||{};
   openSheet(`${staffName(sid)} · ${dayLabel(d)}`,`<div class="grid2"><label class="f">حضور<input type="time" id="a_in" value="${r.in||""}"></label><label class="f">انصراف<input type="time" id="a_out" value="${r.out||""}"></label></div>
   <div class="bar"><button class="btn sm" data-act="nowIn">الحضور = دلوقتي</button><button class="btn sm" data-act="nowOut">الانصراف = دلوقتي</button></div>
-  <label class="f">لو مشي بدري<select id="a_early"><option value="">${fullDayOf(sid)?"زي قاعدتها: لو جت لحد 3 يتحسب يوم كامل":"يتحسب بالساعات اللي اشتغلها"}</option><option value="self" ${r.early==="self"?"selected":""}>مشي بمزاجه: بالساعات اللي اشتغلها</option><option value="clinic" ${r.early==="clinic"?"selected":""}>المركز مشّاه: يتحسب ${cfg().hoursBase} ساعات (لو جه لحد 3)</option></select></label>
+  <label class="f">لو مشي بدري<select id="a_early"><option value="">${fullDayOf(sid)?"زي قاعدتها: المركز مشّاها":"يتحسب بالساعات اللي اشتغلها"}</option><option value="self" ${r.early==="self"?"selected":""}>مشي بمزاجه: لحد ما مشي</option><option value="clinic" ${r.early==="clinic"?"selected":""}>المركز مشّاه: لحد ميعاده الرسمي (بحد أقصى ${cfg().hoursBase} ساعات من ما جه)</option></select></label>
   <label class="f">ملاحظة<input id="a_note" value="${esc(r.note||"")}"></label><div class="err" id="formErr"></div>
   <div class="bar"><button class="btn primary grow" data-act="saveAtt" data-sid="${sid}">حفظ</button>${r.date?`<button class="btn danger" data-act="delAtt" data-sid="${sid}" data-confirm>مسح اليوم</button>`:""}</div>`);
 }
@@ -4139,11 +4155,13 @@ async function checkPlace(kind){ // returns location info, or throws a readable 
 }
 /* leaving before the day's hours are done: the doctor says why. «بمزاجي» = the real hours; «المركز مشّاني» = a full day (if he came by 3:00), and the owner is told */
 function selfOutAsk(){const d=today(),r=S.att[d+"_"+S.mySid],base=cfg().hoursBase*60;if(!r)return selfAtt("out");const a=effIn(r),now=mins(nowHM());
-  if(a==null||now==null||now-a>=base)return selfAtt("out");const w=now-a,ok=mins(r.in)<=FULLDAY_BY;
+  if(a==null||now==null||now-a>=base)return selfAtt("out");const w=now-a;
+  const tmp={...r,out:nowHM()},left=(d>=EARLY_FROM)?casesLeft(tmp):0,e=officialEnd(tmp),till=e==null?now:Math.min(a+base,e);
   openSheet("هتمشي بدري؟",`<p style="margin:0 0 10px">اشتغلت <b>${hm(w)}</b> من ${hm(base)} النهارده.</p>
-  <div style="display:grid;gap:8px"><button class="btn grow" data-act="selfOutAs" data-id="self" style="justify-content:flex-start;text-align:start"><b>ماشي بمزاجي</b>&nbsp;· يتسجل زي ما هو (${hm(w)})</button>
-  <button class="btn teal grow" data-act="selfOutAs" data-id="clinic" style="justify-content:flex-start;text-align:start"><b>المركز مشّاني</b>&nbsp;· ${ok?`يتقفل ${hm(base)}`:"يتسجل زي ما هو (جيت بعد 3)"}</button></div>
-  <p class="sub" style="margin:8px 0 0">«المركز مشّاني» بيوصل لـ د. محي، ولو مش مظبوط هيعدّله.</p><p class="err" id="geoMsg" style="margin:6px 0 0"></p>`)}
+  <div style="display:grid;gap:8px"><button class="btn grow" data-act="selfOutAs" data-id="self" style="justify-content:flex-start;text-align:start"><b>ماشي بمزاجي</b>&nbsp;· يتحسب لحد دلوقتي (${hm(w)})</button>
+  <button class="btn teal grow" data-act="selfOutAs" data-id="clinic" style="justify-content:flex-start;text-align:start"><b>المركز مشّاني</b>&nbsp;· يتحسب لحد ${tShow(fmtMin(till))} (${hm(till-a)})</button></div>
+  ${left?`<p class="note" style="margin:8px 0 0">لسه عندك <b>${left}</b> ${S.staff[S.mySid]?.role==="secretary"?"حالة في المركز":"حالة"} بعد دلوقتي، فـ«المركز مشّاني» هتستنى تأكيد د. محي. لحد ما يأكد بتتحسب لحد دلوقتي.</p>`:""}
+  <p class="sub" style="margin:8px 0 0">في الحالتين د. محي بيوصله إنك مشيت.</p><p class="err" id="geoMsg" style="margin:6px 0 0"></p>`)}
 async function selfAtt(kind,early){
   const sid=S.mySid,d=today(),ref=S.db.doc(`att/${d}_${sid}`);const TS=firebase.firestore.FieldValue.serverTimestamp();
   const msg=document.getElementById("geoMsg");if(msg){msg.textContent="بيحدد مكانك…";msg.style.color=""}
@@ -4155,9 +4173,10 @@ async function selfAtt(kind,early){
   try{await write({...base,...extra})}
   catch(e){if(e?.code!=="permission-denied")throw e; // older security rules don't know the distance / early-leave fields yet
     const b2={...base};delete b2.early;try{await write(loc?{...b2,...extra}:b2)}catch(e2){if(e2?.code==="permission-denied"&&loc)await write(b2);else throw e2}}
-  if(early==="clinic")alertOwner(`${meName()} مشي بدري وقال المركز مشّاه`,`النهارده الساعة ${nowHM()}. لو مش مظبوط عدّله من الحضور.`);
+  if(early){const r=S.att[d+"_"+sid],left=r?casesLeft({...r,out:nowHM(),outAt:null}):0;
+    alertOwner(`${meName()} مشي بدري ${early==="clinic"?"وقال المركز مشّاه":"بمزاجه"}`,`النهارده الساعة ${tShow(nowHM())}.${left?` كان لسه عنده ${left} حالة بعدها${early==="clinic"?"، ومستني تأكيدك من الحضور":""}.`:" مكانش باقيله حالات."}`)}
   if(kind==="out"&&early)closeSheet();
-  toast(kind==="in"?"اتسجل حضورك":early==="clinic"?"اتسجل انصرافك، ود. محي هيعرف إن المركز مشّاك":"اتسجل انصرافك");
+  toast(kind==="in"?"اتسجل حضورك":early?"اتسجل انصرافك، ود. محي هيعرف":"اتسجل انصرافك");
 }
 /* ---------- expenses ---------- */
 function sheetExp(id){
@@ -4336,7 +4355,7 @@ document.addEventListener("change",e=>{
   if(id==="auWho"||id==="auKind"||id==="seeDoc"){S.ui[id]=e.target.value;e.target.blur();render()}
   if(e.target.dataset.act==="srcScope"){S.ui.srcAll=e.target.value==="all";e.target.blur();render()}
 });
-const OWNER_ACTS=new Set(["toggleLate","lateEntries","extMarkPaid","editShift","saveShift","shiftCopy","sessCount","expAna","dailyRev","dailyRevPdf","dailyRevWa","dayRep","dayRepWa","dayWa","dayCopy","openDay","waCompare","askReview","reviewLinkSave","rentEdit","rentSave","rentOk","setGeo","toggleGeo","saveCfg","backup","setupAlerts","toggleAlerts","testAlert","setBackfill","stopBackfill","delStaff","lockMonth","unlockMonth","mStat","tagPack","reviewCounts","rvFix","rvPack","lymphFix","mennaFix","mennaMove","mennaAdd","mennaClose","hadeerSave","extMerge","preComm","pcRead","pcSave","attTo10","dropDeduct","newInst","saveInst","payInst","unpayInst","delInst","extUnpayPeriod","octReset","addBonus","saveBonus","delBonus","monthReport","setAdjust","clearAdjust","addFixed","delFixed","pubPay","bkLater","restoreMerge","restoreExact","drawerOpen","okDup","delDupAppt","doImport","hideImport","moveOwner","absence","saveLeave","warnings","saveWarning","delWarning","newExt","editExt","saveExt","extUnpay","addRate","rmRate","extManual","saveExtManual","delExtManual","settleExtManual","extPaste","saveExtPaste"]);
+const OWNER_ACTS=new Set(["earlyOk","toggleLate","lateEntries","extMarkPaid","editShift","saveShift","shiftCopy","sessCount","expAna","dailyRev","dailyRevPdf","dailyRevWa","dayRep","dayRepWa","dayWa","dayCopy","openDay","waCompare","askReview","reviewLinkSave","rentEdit","rentSave","rentOk","setGeo","toggleGeo","saveCfg","backup","setupAlerts","toggleAlerts","testAlert","setBackfill","stopBackfill","delStaff","lockMonth","unlockMonth","mStat","tagPack","reviewCounts","rvFix","rvPack","lymphFix","mennaFix","mennaMove","mennaAdd","mennaClose","hadeerSave","extMerge","preComm","pcRead","pcSave","attTo10","dropDeduct","newInst","saveInst","payInst","unpayInst","delInst","extUnpayPeriod","octReset","addBonus","saveBonus","delBonus","monthReport","setAdjust","clearAdjust","addFixed","delFixed","pubPay","bkLater","restoreMerge","restoreExact","drawerOpen","okDup","delDupAppt","doImport","hideImport","moveOwner","absence","saveLeave","warnings","saveWarning","delWarning","newExt","editExt","saveExt","extUnpay","addRate","rmRate","extManual","saveExtManual","delExtManual","settleExtManual","extPaste","saveExtPaste"]);
 const ATT_ACTS=new Set(["editAtt","saveAtt","delAtt"]);
 const ADMIN_ACTS=new Set(["acctDisc","pendToPack","savePendToPack","rvOk","rvPreOk","rvPreOkAll","rvPre","rmPkDisc","rvPaper","rvCnt","pastCame","pastToggle","search","sGo","sMore","newCall","editCall","saveCall","delCall","callSeg","fixCall","delCallLog","lateExempt","saveLateExempt","rvExam","payerMove","impPaper","impSave","lost","lostRemind","lostBook","lostOff","debts","debtSort","debtRemind","acctLink","acctFix","pendList","pendOpen","quickArrive","quickCancel","doCancel","openSession","saveSession","newWalkin","saveWalkin","newAppt","editAppt","saveAppt","apptConfirm","saveApptConfirm","apptArrive","apptFinish","apptNoShow","apptCancel","sellPack","saveSellPack","cancelPack","doCancelPack","refundPack","saveRefund","discount","saveDiscount","quickAdd","saveQuick","pasteList","savePaste","newPackType","editPackType","savePackType","delPackType","newVisit","editVisit","saveVisit","delVisit","newPay","payFor","payPack","statList","newPayerType","editPayerType","savePayerType","payerPay","savePayerPay","payerBill","payerPreview","payerIssue","payerOldBill","remind","newRate","editRate","saveRate","delRate","editPackUse","savePackUse","newInvoice","newReport","openReport","rpSave","rpDel","extPeriod","extPay","extPayAll","editPay","savePay","delPay","review","reviewDone","approve","reject","newPatient","openPatient","savePatient","delPatient","newExp","editExp","saveExp","delExp","newStaff","editStaff","saveStaff","makeLogin","saveLogin","newType","editType","saveType","delType"]);
 document.addEventListener("click",async e=>{
@@ -4360,6 +4379,7 @@ document.addEventListener("click",async e=>{
     case "quickArrive":guard(t,()=>quickArrive(id));break;
     case "quickCancel":sheetQuickCancel(id);break;
     case "search":sheetSearch();break;
+    case "earlyOk":guard(t,async()=>{const r=S.att[id];if(!r)return;const ok=t.dataset.v==="1";await S.db.doc("att/"+id).update({earlyOk:ok,earlyOkBy:S.mySid,earlyOkAt:Date.now()});audit("att",ok?"أكد إن المركز مشّاه":"قال يتحسب لحد ما مشي",{target:staffName(r.staffId),date:r.date});toast("اتحفظ")});break;
     case "newCall":sheetCall(null,id||null);break;
     case "editCall":sheetCall(id);break;
     case "saveCall":guard(t,()=>saveCall(id,!!t.dataset.fix));break;
@@ -4454,7 +4474,7 @@ document.addEventListener("click",async e=>{
     case "shiftCopy":{const f=WD.find(([d])=>document.getElementById("sh_on_"+d).checked);if(!f){toast("علّم على يوم الأول");break}const a=val("sh_f_"+f[0]),b=val("sh_t_"+f[0]);WD.forEach(([d])=>{if(document.getElementById("sh_on_"+d).checked){document.getElementById("sh_f_"+d).value=a;document.getElementById("sh_t_"+d).value=b}});break}
     case "nowIn":document.getElementById("a_in").value=nowHM();break;
     case "nowOut":document.getElementById("a_out").value=nowHM();break;
-    case "saveAtt":guard(t,async()=>{const sid=t.dataset.sid,d=S.ui.attDate;if(lockBlock(d))return;const i=val("a_in"),o=val("a_out");if(!i&&!o)return setErr("سجّل الحضور أو الانصراف");if(i&&o&&mins(o)<=mins(i))return setErr("الانصراف لازم يكون بعد الحضور");const body={date:d,staffId:sid,in:i,out:o,note:val("a_note").trim(),by:S.mySid,...(val("a_early")?{early:val("a_early")}:{})};const was=S.att[`${d}_${sid}`];await db.doc(`att/${d}_${sid}`).set(body);
+    case "saveAtt":guard(t,async()=>{const sid=t.dataset.sid,d=S.ui.attDate;if(lockBlock(d))return;const i=val("a_in"),o=val("a_out");if(!i&&!o)return setErr("سجّل الحضور أو الانصراف");if(i&&o&&mins(o)<=mins(i))return setErr("الانصراف لازم يكون بعد الحضور");const body={date:d,staffId:sid,in:i,out:o,note:val("a_note").trim(),by:S.mySid,...(val("a_early")?{early:val("a_early")}:{}),...(val("a_early")==="clinic"&&S.role==="owner"?{earlyOk:true}:{})};const was=S.att[`${d}_${sid}`];await db.doc(`att/${d}_${sid}`).set(body);
       audit("att",was?"عدّل حضور":"سجّل حضور بإيده",{target:staffName(sid),date:d,before:was?`${was.in||"—"} – ${was.out||"—"}`:"",after:`${i||"—"} – ${o||"—"}`});if(d<winStart()){S.old.att[`${d}_${sid}`]={id:`${d}_${sid}`,...body};merge()}closeSheet();toast("اتسجل")});break;
     case "delAtt":guard(t,async()=>{if(lockBlock(S.ui.attDate))return;const k=`${S.ui.attDate}_${t.dataset.sid}`;const was=S.att[k];await db.doc("att/"+k).delete();audit("att","مسح حضور",{target:staffName(t.dataset.sid),date:S.ui.attDate,before:was?`${was.in||"—"} – ${was.out||"—"}`:"",del:true});forget("att",k);closeSheet()});break;
     case "selfIn":guard(t,()=>selfAtt("in"));break;
