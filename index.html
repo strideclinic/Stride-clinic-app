@@ -78,6 +78,12 @@ html,body{overscroll-behavior-y:contain}
 .msgs{display:grid;gap:8px;margin-bottom:12px}.msg{display:flex;gap:10px;align-items:flex-start;background:var(--warn-soft);border:1px solid var(--warn);border-radius:14px;padding:10px 12px}
 .msg .grow{flex:1;min-width:0;display:grid;gap:2px}.msg small,.drow small{color:var(--muted);font-size:12px}.msg-t{white-space:pre-wrap;font-size:14.5px;color:var(--ink)}
 .ibtn.sm{width:32px;height:32px;border-radius:10px;background:var(--sunk);color:var(--accent)}.ibtn.sm .ico{width:17px;height:17px}
+.chatbox{display:flex;flex-direction:column;gap:6px;max-height:55vh;min-height:200px;overflow:auto;padding:6px 2px}
+.bub{max-width:82%;align-self:flex-start;background:var(--sunk);border-radius:16px 16px 16px 4px;padding:7px 11px;display:grid;gap:2px}
+.bub.me{align-self:flex-end;background:var(--accent);color:var(--on-accent);border-radius:16px 16px 4px 16px}.bub.me small{color:inherit;opacity:.75}
+.bub span{white-space:pre-wrap;font-size:15px}.bub small{font-size:11px;color:var(--muted)}.bub b{font-size:12px;color:var(--accent)}
+.chatin{display:flex;gap:8px;align-items:flex-end;position:sticky;bottom:0;background:var(--surface);padding-top:6px}.chatin textarea{flex:1;resize:none;min-height:42px}
+.chatin .ibtn{background:var(--accent);color:var(--on-accent);width:44px;height:44px}
 @media print{
   @page{size:A5;margin:0}
   body>*:not(#printRoot){display:none!important}

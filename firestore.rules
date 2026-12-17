@@ -75,14 +75,26 @@ service cloud.firestore {
     match /pdir/{pid}   { allow read: if isStaff(); allow write: if isAdmin(); }
     // treatment program: every doctor can read it, edit it and comment; only the owner and Reham can delete it
     match /plans/{pid}  { allow read, create, update: if isStaff(); allow delete: if isAdmin(); }
-    // notes from the owner / Reham to one person or everyone; the reader can only mark them seen
+    // notes: the owner / Reham (or a doctor allowed to) write to one person, the doctors, or everyone; the reader can only mark them seen
+    function msgTo(d) { return d.to == mySid() || d.to == 'all' || (d.to == 'docs' && me().role == 'doctor'); }
     match /msgs/{id} {
-      allow read: if isAdmin() || (isStaff() && (resource.data.to == mySid() || resource.data.to == 'all'));
-      allow create: if isAdmin() && request.resource.data.from == mySid();
-      allow delete: if isAdmin();
-      allow update: if isAdmin() || (isStaff() && (resource.data.to == mySid() || resource.data.to == 'all')
+      allow read: if isAdmin() || (isStaff() && (msgTo(resource.data) || resource.data.from == mySid()));
+      allow create: if (isAdmin() || (isStaff() && perm('msgs'))) && request.resource.data.from == mySid();
+      allow delete: if isAdmin() || (isStaff() && resource.data.from == mySid());
+      allow update: if isAdmin() || (isStaff() && msgTo(resource.data)
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['seen'])
         && request.resource.data.seen.diff(resource.data.seen).affectedKeys().hasOnly([mySid()]));
+    }
+    // chats between two people (Reham only with the owner); the owner can read every chat
+    match /chats/{id} {
+      allow read: if isOwner() || (isStaff() && mySid() in resource.data.members);
+      allow create: if isStaff() && mySid() in request.resource.data.members && request.resource.data.members.size() == 2
+        && (me().role != 'secretary' || 'owner' in request.resource.data.members);
+      allow update: if isStaff() && mySid() in resource.data.members && request.resource.data.members == resource.data.members;
+      match /m/{mid} {
+        allow read: if isOwner() || (isStaff() && mySid() in get(/databases/$(database)/documents/chats/$(id)).data.members);
+        allow create: if isStaff() && request.resource.data.by == mySid() && mySid() in get(/databases/$(database)/documents/chats/$(id)).data.members;
+      }
     }
 
     // ---- owner + Reham only ----
