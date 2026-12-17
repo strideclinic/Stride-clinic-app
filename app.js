@@ -2700,7 +2700,7 @@ let FWD=null;
 async function chatFwdGo(i){const f=FWD,c=f?.L[+i];if(!c)return;const msg=f.m.sticker?{sticker:f.m.sticker}:{text:f.m.text||""};msg.fwd=f.fwdName;
   try{await chatPost(c.id,msg,c);toast("اتحوّلت");FWD=null;chatOpen(c.id,c)}catch(e){toast("ما اتحوّلتش، جرب تاني")}}
 /* ---------- إشعارات بره الأبلكيشن (Web Push through our free Cloudflare worker) ---------- */
-const PUSH_URL="";
+const PUSH_URL="https://stride-push.mohiem3.workers.dev";
 function pushOk(){return !!PUSH_URL&&"serviceWorker" in navigator&&"PushManager" in window&&"Notification" in window}
 function isIOS(){return /iphone|ipad|ipod/i.test(navigator.userAgent)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1)}
 function isStandalone(){return matchMedia("(display-mode: standalone)").matches||navigator.standalone===true}
@@ -4830,7 +4830,7 @@ document.addEventListener("click",async e=>{
     case "chatStart":guard(t,chatStart);break;
     case "chatOpen":chatOpen(id);break;
     case "chatSend":chatSend();break;
-    case "pushOn":guard(t,pushEnable);break;
+    case "pushOn":pushEnable().catch(e=>{console.warn(e);toast("ما اتفعّلتش: "+(e?.message||e))});break;
     case "pushLater":localStorage.setItem("pushLater",Date.now()+3*864e5);render();break;
     case "chatStk":chatSend(id);break;
     case "chatStkT":{const g=document.getElementById("ch_stk");if(g)g.hidden=!g.hidden;break}
