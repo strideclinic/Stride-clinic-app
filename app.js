@@ -10,7 +10,7 @@ const CFG=window.STRIDE_FIREBASE_CONFIG||{};
 const DOMAIN="users.stride-clinic.app";
 const USER_RE=/^[a-z0-9._\-]{3,30}$/;
 const LOG_KEEP_DAYS=60;
-const APP_VERSION="17 ديسمبر · 176";
+const APP_VERSION="17 ديسمبر · 177";
 /* ---------- state ---------- */
 const S={db:null,auth:null,uid:null,profile:null,role:null,mySid:null,settingUp:false,setupDone:null,
   staff:{},types:[],prices:{},pdir:{},patients:{},log:{},config:null,users:{},usernames:{},myUsername:"",
@@ -1837,6 +1837,8 @@ async function sheetFinRep(pid){const p=S.patients[pid];if(!p)return;openSheet(`
   <span class="f" style="font-size:13px;color:var(--muted)">يطلع فيه إيه</span>
   <div class="seg"><label><input type="radio" name="fr_mode" value="both" checked> التقرير + البيان</label><label><input type="radio" name="fr_mode" value="bill"> البيان بس (فاتورة)</label><label><input type="radio" name="fr_mode" value="rep"> التقرير بس</label></div>
   <div class="seg"><label><input type="radio" name="fr_stamp" value="1" checked> بالختم</label><label><input type="radio" name="fr_stamp" value="0"> من غير ختم (نختم بإيدنا)</label></div>
+  <div class="grid2"><label class="f">الخط<select id="fr_font"><option value="px" ${(txt.font||"px")==="px"?"selected":""}>حديث (IBM Plex)</option><option value="am" ${txt.font==="am"?"selected":""}>نسخ كلاسيك (Amiri)</option></select></label>
+    <label class="f">حجم الكلام<select id="fr_fs">${[["0.9","صغير"],["1","عادي"],["1.12","كبير"]].map(([v,l])=>`<option value="${v}" ${String(txt.fs||"1")===v?"selected":""}>${l}</option>`).join("")}</select></label></div>
   <div id="fr_repbox" class="note" style="display:grid;gap:8px"><b>التقرير</b>
     <label class="f">التشخيص بعد الفحص<textarea id="fr_diag" rows="2">${esc(txt.diag||"")}</textarea></label>
     <label class="f">بعد الفحص الإكلينيكي والأشعة تبيّن وجود<textarea id="fr_find" rows="2">${esc(txt.find||"")}</textarea></label>
@@ -1855,21 +1857,22 @@ async function sheetFinRep(pid){const p=S.patients[pid];if(!p)return;openSheet(`
     root.addEventListener("input",upd);root.addEventListener("change",upd);upd()})}
 function frRows(){if(!FR)return [];const from=val("fr_from"),to=val("fr_to"),one=radio("fr_pm")==="one"?Math.round(num(val("fr_one"))):null;
   return FR.rows.map((r,i)=>({...r,on:document.querySelector(`.fr_on[data-i="${i}"]`)?.checked,price:one!=null&&!r.exam?one:Math.round(num(document.querySelector(`.fr_pr[data-i="${i}"]`)?.value))})).filter(r=>r.on&&(!from||r.date>=from)&&(!to||r.date<=to))}
-function frPage(body,stampTop){return `<div class="a5 fr" dir="rtl"><img class="wm" src="icons/watermark.png" alt="">
+function frPage(body,marks,t){return `<div class="a5 fr" dir="rtl" style="font-family:${t?.font==="am"?"Amiri,serif":"'IBM Plex Sans Arabic',Arial,sans-serif"};font-size:${t?.fs||1}em"><img class="wm" src="icons/watermark.png" alt="">
   <table class="pg"><thead><tr><td><div class="pgtop"></div></td></tr></thead><tfoot><tr><td><div class="pgbot"></div></td></tr></tfoot><tbody><tr><td>${body}</td></tr></tbody></table>
-  <div class="rfoot" dir="rtl"><div>${CLINIC.name}</div><div>${CLINIC.addr}</div><div dir="ltr">${CLINIC.phones}</div></div></div>`}
+  ${marks||""}<div class="rfoot" dir="rtl"><div>${CLINIC.name}</div><div>${CLINIC.addr}</div><div dir="ltr">${CLINIC.phones}</div></div></div>`}
 /* the same report as a real PDF file (A5), drawn with jsPDF: works from the installed app on the phone, where printing the page does nothing */
 async function svgPng(svg,w=880){const im=new Image();im.src="data:image/svg+xml;charset=utf-8,"+encodeURIComponent(svg);await im.decode();const vb=(svg.match(/viewBox="0 0 ([\d.]+) ([\d.]+)"/)||[0,220,74]),h=Math.round(w*vb[2]/vb[1]);
   const c=document.createElement("canvas");c.width=w;c.height=h;c.getContext("2d").drawImage(im,0,0,w,h);return{d:c.toDataURL("image/png"),w,h}}
 async function frPdf(F){await loadScript("vendor/jspdf.umd.min.js");const {jsPDF}=window.jspdf;const d=new jsPDF({unit:"mm",format:"a5"});
-  const [fr,fb]=await Promise.all([b64("fonts/IBMPlexSansArabic-Regular.ttf"),b64("fonts/IBMPlexSansArabic-Bold.ttf")]);d.addFileToVFS("px.ttf",fr);d.addFont("px.ttf","px","normal");d.addFileToVFS("pxb.ttf",fb);d.addFont("pxb.ttf","px","bold");
+  const FN=F.font==="am"?["fonts/Amiri-Regular.ttf","fonts/Amiri-Bold.ttf"]:["fonts/IBMPlexSansArabic-Regular.ttf","fonts/IBMPlexSansArabic-Bold.ttf"],K=F.k||1;
+  const [fr,fb]=await Promise.all(FN.map(b64));d.addFileToVFS("px.ttf",fr);d.addFont("px.ttf","px","normal");d.addFileToVFS("pxb.ttf",fb);d.addFont("pxb.ttf","px","bold");
   let wm=null,sg=null,stp=null;try{[wm,sg]=await Promise.all([imgData("icons/watermark.png"),imgData("icons/signature.png")])}catch(e){}if(F.st){try{stp=await svgPng(STAMP)}catch(e){}}
   const PW=148,PH=210,L=17,R=PW-17,W=R-L,AR=/[\u0600-\u06FF]/,RAW={isInputVisual:true,isOutputVisual:true,isInputRtl:false,isOutputRtl:false};let first=true;
-  const font=(b,s)=>{d.setFont("px",b?"bold":"normal");d.setFontSize(s)};
+  const font=(b,s)=>{d.setFont("px",b?"bold":"normal");d.setFontSize(s*K)};
   const deco=()=>{if(!first)d.addPage();first=false;
     if(wm){const w=128,h=w*wm.h/wm.w;try{d.setGState(new d.GState({opacity:.28}))}catch(e){}d.addImage(wm.d,"PNG",(PW-w)/2,(PH-h)/2-4,w,h,undefined,"FAST");try{d.setGState(new d.GState({opacity:1}))}catch(e){}}
     d.setDrawColor(42,66,136);d.setLineWidth(.45);d.rect(6,6,PW-12,PH-12);d.setLineWidth(.2);d.rect(7.8,7.8,PW-15.6,PH-15.6);
-    font(false,9.5);d.setTextColor(40);[CLINIC.name,CLINIC.addr,CLINIC.phones].forEach((t,i)=>d.text(t,PW/2,PH-24+i*5,AR.test(t)?{align:"center"}:{...RAW,align:"center"}));d.setTextColor(0)};
+    marks();d.setFont("px","normal");d.setFontSize(9.5);d.setTextColor(40);[CLINIC.name,CLINIC.addr,CLINIC.phones].forEach((t,i)=>d.text(t,PW/2,PH-24+i*5,AR.test(t)?{align:"center"}:{...RAW,align:"center"}));d.setTextColor(0)};
   const words=t=>String(t||"").split(/\s+/).filter(Boolean);
   const ww=(w,b,s)=>{font(b,s);return d.getTextWidth(w)},sp=s=>{font(false,s);return d.getTextWidth(" ")};
   const wrap=(t,width,b,s)=>{const out=[];let cur=[],cw=0;for(const w of words(t)){const x=ww(w,b,s);if(cur.length&&cw+sp(s)+x>width){out.push(cur);cur=[];cw=0}cw+=(cur.length?sp(s):0)+x;cur.push(w)}if(cur.length)out.push(cur);return out};
@@ -1879,47 +1882,54 @@ async function frPdf(F){await loadScript("vendor/jspdf.umd.min.js");const {jsPDF
   const para=(t,x,y,width,b,s,lh)=>{const ls=wrap(t,width,b,s);ls.forEach((l,i)=>line(l,x,y+i*lh,b,s));return ls.length*lh};
   const signAt=(x,y,w)=>{if(sg)d.addImage(sg.d,"PNG",x,y,w,w*sg.h/sg.w)};
   const stampAt=(x,y,w)=>{if(stp)d.addImage(stp.d,"PNG",x,y,w,w*stp.h/stp.w)};
+  const marks=()=>{const y=PH-50;if(stp){stampAt(PW/2-33,y+1,31);signAt(PW/2+3,y+2,33)}else signAt(PW/2-17,y+2,34)}; // signature (and stamp) always at the bottom, above the clinic's address
   if(F.mode!=="bill"){deco();font(true,18);d.text("Stride Clinic",PW/2,28,{...RAW,align:"center"});let y=46;
     const lab=(l,v)=>{font(true,12);const lw=ww(l,true,12);line(words(l),R,y,true,12);if(v)para(v,R-lw-2,y,W-lw-2,false,12,6.5);y+=9};
     lab("الاسم:",F.name);
     const sec=(h,v)=>{line(words(h),R,y,true,12);y+=7;if(v){y+=para(v,R-6,y,W-6,false,12,6.5)}y+=3};
     sec("التشخيص بعد الفحص:",F.t.diag);sec("بعد الفحص الإكلينيكي والأشعة تبيّن وجود:",F.t.find);sec("الخطة العلاجية:",F.t.plan);
-    y+=1;para(`وبناءً على ما سبق، تم عمل ${F.count} جلسة علاج طبيعي`,R,y,W,false,12,6.5);y+=16;
-    signAt(R-52,y,40);if(stp)stampAt(R-50,y+13,36)}
-  if(F.mode!=="rep"){deco();font(true,14);para(F.t.title,PW/2+ww(F.t.title,true,14)/2,24,W,true,14,7);
-    let y=30;if(stp){stampAt(PW/2-31,y,30);signAt(PW/2+2,y+2,30)}else signAt(PW/2-15,y+2,30);y+=17;
+    y+=1;para(`وبناءً على ما سبق، تم عمل ${F.count} جلسة علاج طبيعي`,R,y,W,false,12,6.5)}
+  if(F.mode!=="rep"){deco();font(true,14);para(F.t.title,PW/2+ww(F.t.title,true,14)/2,26,W,true,14,7);
+    let y=36;
     font(false,10.5);line(words(`الاسم: ${F.name}${F.no?` · رقم: ${F.no}`:""}`),R,y,false,10.5);y+=4;
-    const cw=[W*.44,W*.3,W*.26],rh=7.4,head=["رقم الجلسة","تاريخ الجلسة","سعر الجلسة"];
+    const cw=[W*.44,W*.3,W*.26],rh=7.4*K,LIM=PH-56,head=["رقم الجلسة","تاريخ الجلسة","سعر الجلسة"];
     const row=(cells,kind)=>{let x=R;cells.forEach((c,i)=>{const w=kind==="tot"&&i===0?cw[0]+cw[1]:cw[i];if(kind==="tot"&&i===1)return;
         if(kind==="head"){d.setFillColor(206,211,221);d.rect(x-w,y,w,rh,"F")}d.setDrawColor(60);d.setLineWidth(.2);d.rect(x-w,y,w,rh);
-        const s=String(c);font(kind!=="body",10);if(i===0&&kind!=="tot"&&kind!=="head")line(words(s),x-2,y+5,false,10);else if(AR.test(s))d.text(s,x-w/2,y+5,{align:"center"});else d.text(s,x-w/2,y+5,{...RAW,align:"center"});x-=w});y+=rh};
-    row(head,"head");for(const r of F.rows){if(y+rh>PH-30){deco();y=20;row(head,"head")}row([r.label,dmy(r.date),String(r.price)],"body")}
-    if(y+rh>PH-30){deco();y=20}row(["الإجمالي","",String(Math.round(F.total))],"tot")}
+        const s=String(c),by=y+rh/2+1.4*K;font(kind!=="body",10);if(i===0&&kind!=="tot"&&kind!=="head")line(words(s),x-2,by,false,10);else if(AR.test(s))d.text(s,x-w/2,by,{align:"center"});else d.text(s,x-w/2,by,{...RAW,align:"center"});x-=w});y+=rh};
+    row(head,"head");for(const r of F.rows){if(y+rh>LIM){deco();y=20;row(head,"head")}row([r.label,dmy(r.date),String(r.price)],"body")}
+    if(y+rh>LIM){deco();y=20}row(["الإجمالي","",String(Math.round(F.total))],"tot")}
   return d}
 async function finRepGo(pid){const p=S.patients[pid];if(!p)return;const mode=radio("fr_mode"),st=radio("fr_stamp")==="1",R=frRows(),sess=R.filter(r=>!r.exam);
   if(mode!=="rep"&&!R.length)return setErr("علّم على جلسة واحدة على الأقل");
-  const t={diag:val("fr_diag").trim(),find:val("fr_find").trim(),plan:val("fr_plan").trim(),title:val("fr_title").trim()||"بيان أسعار جلسات علاج طبيعي"};
+  const t={diag:val("fr_diag").trim(),find:val("fr_find").trim(),plan:val("fr_plan").trim(),title:val("fr_title").trim()||"بيان أسعار جلسات علاج طبيعي",font:val("fr_font")||"px",fs:val("fr_fs")||"1"};
   if(mode!=="bill"&&!t.diag&&!t.find)return setErr("اكتب التشخيص");
   const total=R.reduce((s,r)=>s+r.price,0);let no="";
   try{no=await S.db.runTransaction(async tx=>{const ref=S.db.doc("cfg/finrep"),d=await tx.get(ref),n=(d.exists?d.data().last||0:0)+1;tx.set(ref,{last:n},{merge:true});return n})}catch(e){no=""}
   const rec={no,at:Date.now(),by:S.mySid,mode,from:R[0]?.date||null,to:R[R.length-1]?.date||null,count:sess.length,total};
   await S.db.doc("patients/"+pid).update({finRepText:t,finReps:[...(p.finReps||[]),rec]}).catch(()=>{});
   audit("money","عمل تقرير حسابي",{target:p.name,info:`رقم ${no} · ${sess.length} جلسة · ${money(total)}`});
-  const sign=`<div class="rsign"><img src="icons/signature.png" alt="${CLINIC.sign}"></div>`,stamp=st?`<div style="direction:ltr;margin:-3mm 0 0;break-inside:avoid"><div style="width:36mm;margin-left:auto;margin-right:13mm">${STAMP}</div></div>`:"";
+  const marks=`<div class="frmarks">${st?`<div style="width:32mm">${STAMP}</div>`:""}<img src="icons/signature.png" alt="${CLINIC.sign}" style="width:34mm"></div>`;
   const line=(l,x)=>x?`<div class="rf" style="margin-top:10px"><b>${l}</b></div><div class="rf" style="padding-inline-start:16px;white-space:pre-wrap">${esc(x)}</div>`:`<div class="rf" style="margin-top:10px"><b>${l}</b></div>`;
   const rep=frPage(`<div class="rh">Stride Clinic</div><div class="rhead" style="font-size:15px;line-height:1.9;margin-top:8mm">
     <div class="rf"><b>الاسم:</b> ${esc(p.name)}</div>${line("التشخيص بعد الفحص:",t.diag)}${line("بعد الفحص الإكلينيكي والأشعة تبيّن وجود:",t.find)}${line("الخطة العلاجية:",t.plan)}
-    <div class="rf" style="margin-top:10px">وبناءً على ما سبق، تم عمل ${sess.length} جلسة علاج طبيعي</div></div>${sign}${stamp}`);
-  const bill=frPage(`<div class="rtitle" style="text-decoration:none;font-size:17px">${esc(t.title)}</div>
-    <div style="display:flex;align-items:center;justify-content:center;gap:4mm;direction:ltr;margin:-2mm 0 3mm">${st?`<div style="width:30mm">${STAMP}</div>`:""}<img src="icons/signature.png" alt="${CLINIC.sign}" style="width:30mm"></div>
+    <div class="rf" style="margin-top:10px">وبناءً على ما سبق، تم عمل ${sess.length} جلسة علاج طبيعي</div></div>`,marks,t);
+  const bill=frPage(`<div class="rtitle" style="text-decoration:none;font-size:1.15em;margin-top:6mm">${esc(t.title)}</div>
     <div class="rhead" style="font-size:13px;margin-bottom:4px"><b>الاسم:</b> ${esc(p.name)}${no?` · <b>رقم:</b> ${no}`:""}</div>
     <table class="rt"><thead><tr><th>رقم الجلسة</th><th>تاريخ الجلسة</th><th>سعر الجلسة</th></tr></thead><tbody>
     ${(()=>{let n=0;return R.map(r=>`<tr><td>${r.exam?"الكشف":"الجلسة "+arOrd(++n)}</td><td dir="ltr">${dmy(r.date)}</td><td>${r.price}</td></tr>`).join("")})()}
-    <tr class="tot"><td colspan="2">الإجمالي</td><td>${Math.round(total)}</td></tr></tbody></table>`);
-  let n=0;PRINTSPEC={file:`تقرير حسابي - ${p.name}${no?" - "+no:""}`,fr:{mode,st,name:p.name,t,no,count:sess.length,total,rows:R.map(r=>({label:r.exam?"الكشف":"الجلسة "+arOrd(++n),date:r.date,price:r.price}))}};
+    <tr class="tot"><td colspan="2">الإجمالي</td><td>${Math.round(total)}</td></tr></tbody></table>`,marks,t);
+  let n=0;PRINTSPEC={file:`تقرير حسابي - ${p.name}${no?" - "+no:""}`,fr:{mode,st,name:p.name,t,font:t.font,k:+t.fs||1,no,count:sess.length,total,rows:R.map(r=>({label:r.exam?"الكشف":"الجلسة "+arOrd(++n),date:r.date,price:r.price}))}};
   closeSheet();showPrint(mode==="bill"?bill:mode==="rep"?rep:rep+bill)}
+async function pdfOut(btn,how){const sp=PRINTSPEC;if(!sp?.fr)return;const label=btn.textContent;btn.disabled=true;btn.textContent="بيجهّز…";
+  const w=how==="open"?window.open("","_blank"):null; // open the tab while the tap still counts, fill it when the file is ready
+  try{const d=await frPdf(sp.fr),blob=d.output("blob"),url=URL.createObjectURL(new Blob([blob],{type:"application/pdf"}));
+    if(how==="open"){if(w)w.location.href=url;else location.assign(url)}
+    else{const a=document.createElement("a");a.href=url;a.download=`${sp.file}.pdf`;document.body.appendChild(a);a.click();a.remove();toast("اتنزّل في الملفات")}
+    setTimeout(()=>URL.revokeObjectURL(url),60000)}
+  catch(e){console.warn(e);if(w)w.close();toast("مقدرتش أعمل الـ PDF، جرب تاني.")}
+  finally{btn.disabled=false;btn.textContent=label}}
 function showPrint(html){let root=document.getElementById("printRoot");if(!root){root=document.createElement("div");root.id="printRoot";document.body.appendChild(root)}
-  root.innerHTML=`<div class="ptool">${PRINTSPEC?`<button class="btn primary" data-act="rpPdf">نزّل PDF</button><button class="btn" data-act="rpPrint">اطبع</button>`:`<button class="btn primary" data-act="rpPrint">اطبع / احفظ PDF</button>`}<button class="btn" data-act="rpClose">رجوع</button></div>${html}`;root.hidden=false;PRINTSPEC=PRINTSPEC}
+  root.innerHTML=`<div class="ptool">${PRINTSPEC?.fr?`<button class="btn primary" data-act="rpOpen">افتح PDF</button><button class="btn" data-act="rpSave">نزّل</button><button class="btn" data-act="rpPdf">شارك / اطبع</button>`:PRINTSPEC?`<button class="btn primary" data-act="rpPdf">نزّل PDF</button><button class="btn" data-act="rpPrint">اطبع</button>`:`<button class="btn primary" data-act="rpPrint">اطبع / احفظ PDF</button>`}<button class="btn" data-act="rpClose">رجوع</button></div>${html}`;root.hidden=false;PRINTSPEC=PRINTSPEC}
 /* a real PDF file from the page on screen: works on the phone too, where printing from the installed app does nothing */
 function loadScript(src){return new Promise((res,rej)=>{const old=document.querySelector(`script[src="${src}"]`);if(old&&old.dataset.ok)return res();const sc=old||document.createElement("script");sc.src=src;sc.onload=()=>{sc.dataset.ok="1";res()};sc.onerror=()=>rej(new Error("load"));if(!old)document.head.appendChild(sc)})}
 async function savePdf(btn){const sp=PRINTSPEC;if(!sp){window.print();return}const label=btn?.textContent;if(btn){btn.disabled=true;btn.textContent="بيجهّز…"}
@@ -4866,6 +4876,7 @@ document.addEventListener("click",async e=>{
     case "rpPreview":rpPreview();break;
     case "rpPrint":window.print();break;
     case "rpPdf":savePdf(t);break;
+    case "rpOpen":case "rpSave":pdfOut(t,a==="rpOpen"?"open":"save");break;
     case "rpClose":{PRINTSPEC=null;const r=document.getElementById("printRoot");if(r){r.hidden=true;r.innerHTML=""}break}
     case "rpSave":guard(t,()=>rpSave(id||null));break;
     case "rpDel":guard(t,()=>rpDel(id));break;
