@@ -10,7 +10,7 @@ const CFG=window.STRIDE_FIREBASE_CONFIG||{};
 const DOMAIN="users.stride-clinic.app";
 const USER_RE=/^[a-z0-9._\-]{3,30}$/;
 const LOG_KEEP_DAYS=60;
-const APP_VERSION="17 ديسمبر · 186";
+const APP_VERSION="17 ديسمبر · 187";
 /* ---------- state ---------- */
 const S={db:null,auth:null,uid:null,profile:null,role:null,mySid:null,settingUp:false,setupDone:null,
   staff:{},types:[],prices:{},pdir:{},patients:{},log:{},config:null,users:{},usernames:{},myUsername:"",
@@ -91,9 +91,9 @@ async function onAuth(u){
   profUnsub=S.db.doc("users/"+u.uid).onSnapshot(d=>{
     const p=d.exists?d.data():null;S.profile=p;
     if(!p||p.active!==true){if(S.settingUp)return;S.role="none";clearSubs();render();return}
-    const pm=p.role==="doctor"?{appts:!!(p.seeAll||p.perms?.appts),files:!!p.perms?.files,notes:!!p.perms?.notes,edits:!!(p.seeAll||p.perms?.edits)}:{},changed=p.role!==S.role||p.staffId!==S.mySid||JSON.stringify(pm)!==JSON.stringify(S.perms||{});
+    const pm=p.role==="doctor"?{appts:!!(p.seeAll||p.perms?.appts),files:!!p.perms?.files,notes:!!p.perms?.notes,edits:!!(p.seeAll||p.perms?.edits),msgs:!!p.perms?.msgs}:{},changed=p.role!==S.role||p.staffId!==S.mySid||JSON.stringify(pm)!==JSON.stringify(S.perms||{});
     S.role=p.role;S.mySid=p.staffId;S.perms=pm;S.seeAll=!!(pm.appts||pm.files||pm.notes);
-    if(changed){setupRoleSubs();S.tab=restoredTab()||defaultTab()}
+    if(changed){setupRoleSubs();S.tab=restoredTab()||defaultTab();setTimeout(pushRefresh,4000)}
     if(p.mustChange&&!document.querySelector(".sheet"))setTimeout(()=>sheetAccount(true),150);
     sched();
   },e=>{console.warn(e);S.role="none";render()});
@@ -144,8 +144,8 @@ function setupRoleSubs(){
       if(S.perms.edits)r.push(c("audit").where("whoRole","==","doctor").onSnapshot(q=>{const o=toObj(q),cut=Date.now()-90*864e5;for(const k in o)if((o[k].t||0)<cut)delete o[k];S.dAudit=o;sched()},bad))}
     else if(S.perms?.edits){S.seeErr=false;r.push(c("audit").where("whoRole","==","doctor").onSnapshot(q=>{const o=toObj(q),cut=Date.now()-90*864e5;for(const k in o)if((o[k].t||0)<cut)delete o[k];S.dAudit=o;sched()},e=>{console.warn(e);S.seeErr=true;sched()}))}
   }
-  if(S.role==="owner")r.push(c("chats").onSnapshot(q=>{S.chats=toObj(q);sched();if(CHAT)chatDraw(false)},e=>console.warn("chats",e)));
-  else r.push(c("chats").where("members","array-contains",S.mySid).onSnapshot(q=>{S.chats=toObj(q);sched();if(CHAT)chatDraw(false)},e=>console.warn("chats",e)));
+  if(S.role==="owner")r.push(c("chats").onSnapshot(q=>{S.chats=toObj(q);sched();if(CHAT)chatDraw(false);pushOpenTry()},e=>console.warn("chats",e)));
+  else r.push(c("chats").where("members","array-contains",S.mySid).onSnapshot(q=>{S.chats=toObj(q);sched();if(CHAT)chatDraw(false);pushOpenTry()},e=>console.warn("chats",e)));
   if(isAdmin())r.push(sub(c("msgs").where("at",">=",Date.now()-30*864e5),o=>S.msgs=o));
   else{const tos=[S.mySid,"all",...(S.role==="doctor"?["docs"]:[])];r.push(sub(c("msgs").where("to","in",tos),o=>{S.msgsIn=o;S.msgs={...(S.msgsOut||{}),...o}}));
     if(S.perms?.msgs)r.push(sub(c("msgs").where("from","==",S.mySid),o=>{S.msgsOut=o;S.msgs={...o,...(S.msgsIn||{})}}))}
@@ -209,7 +209,7 @@ function render(){
   tabs.innerHTML=tl.map(([k,l,b])=>`<button class="tab" role="tab" data-act="tab" data-k="${k}" aria-selected="${S.tab===k}">${ico(k)}<span>${l}</span>${b?`<span class="badge">${b}</span>`:""}</button>`).join("");
   tabs.hidden=false;
   const fn={dash:vDash,chats:vChats,ddash:vDDash,dpats:vDPats,dnotes:vDNotes,sessions:vSessions,appts:vAppts,myappts:vMyAppts,allappts:vAllAppts,docaudit:()=>vAudit(S.dAudit,true),visits:vVisits,review:vReview,patients:vPatients,calls:vCalls,att:vAtt,reports:vReports,ext:vExt,audit:vAudit,settings:vSettings,mine:vMine,myatt:vMyAtt,mypay:vMyPay}[S.tab];
-  main.innerHTML=(fn?msgBanner()+rulesNag()+backupNag()+drawerNag()+rentNag():"")+(fn?fn():"");
+  main.innerHTML=(fn?pushNag()+msgBanner()+rulesNag()+backupNag()+drawerNag()+rentNag():"")+(fn?fn():"");
   if(S.tab==="patients")renderPatientList();enhanceTimes(main);
 }
 /* time pickers: hour 1–12, minutes, ص / م (the phone's own picker can show 24 h). The real <input type="time"> stays hidden underneath
@@ -2617,6 +2617,7 @@ function sheetMsg(to,pid){const team=activeStaff().filter(s=>s.id!==S.mySid&&!s.
   <div class="err" id="formErr"></div><button class="btn primary" data-act="msgSend" data-id="${pid||""}">ابعت</button>`)}
 async function msgSend(pid){const to=val("m_to"),text=val("m_text").trim();if(!text)return setErr("اكتب الملحوظة");const p=pid?S.patients[pid]||S.pdir?.[pid]:null;
   await S.db.collection("msgs").add({from:S.mySid,fromName:meName(),to,text,pid:pid||null,pname:p?.name||null,at:Date.now(),seen:{}});
+  pushTo(to==="all"?activeStaff().filter(s=>!s.me).map(s=>s.id).concat("owner"):to==="docs"?activeStaff().filter(s=>s.role==="doctor"&&!s.me).map(s=>s.id):[to],`ملحوظة من ${meName()}`,(p?.name?p.name+": ":"")+text.slice(0,200),"","note");
   closeSheet();toast(to==="all"?"اتبعتت للكل":`اتبعتت لـ ${staffName(to)}`)}
 async function msgSeen(id){const m=S.msgs?.[id];if(!m)return;await S.db.doc("msgs/"+id).update({["seen."+S.mySid]:Date.now()})}
 function msgSentPanel(){if(!msgCan())return "";const me=S.mySid,own=S.role==="owner",L=Object.values(S.msgs||{}).filter(m=>(m.from===me||own)&&m.at>Date.now()-14*864e5).sort((a,b)=>b.at-a.at).slice(0,10);
@@ -2681,7 +2682,7 @@ async function chatPost(id,msg,known){const at=Date.now(),me=S.mySid,c=known||ch
   b.set(S.db.collection("chats").doc(id).collection("m").doc(),{by:me,at,...msg});
   b.set(S.db.doc("chats/"+id),{members:(c.members||[]).slice().sort(),pid:c.pid||null,pname:c.pname||null,lastAt:at,lastText:chatTxt(msg).slice(0,140),lastBy:me,read:{[me]:at},unread:{[o]:inc(1)}},{merge:true});
   await b.commit();
-  if(S.role!=="owner"&&(c.members||[]).includes("owner"))alertOwner(`رسالة من ${meName()}`,`${c.pname?c.pname+": ":""}${chatTxt(msg).slice(0,120)}`,3)}
+  pushTo([o],`${meName()}${c.pname?" · "+c.pname:""}`,(msg.fwd?"محوّلة: ":"")+chatTxt(msg).slice(0,200),"#chat="+id,"chat-"+id)}
 async function chatSend(stk){const id=CHAT?.id;if(!id)return;const ta=document.getElementById("ch_text"),text=stk?"":(ta?.value||"").trim();if(!stk&&!text)return;
   const msg=stk?{sticker:stk}:{text};const r=CHAT.reply;if(r)msg.reply={id:r.id,by:r.by,text:chatTxt(r).slice(0,140)};
   if(!stk){ta.value="";ta.style.height="auto"}CHAT.reply=null;const sg=document.getElementById("ch_stk");if(sg)sg.hidden=true;
@@ -2698,6 +2699,32 @@ function sheetChatFwd(mid){const m=chatMsg(mid);if(!m)return;const me=S.mySid,fr
 let FWD=null;
 async function chatFwdGo(i){const f=FWD,c=f?.L[+i];if(!c)return;const msg=f.m.sticker?{sticker:f.m.sticker}:{text:f.m.text||""};msg.fwd=f.fwdName;
   try{await chatPost(c.id,msg,c);toast("اتحوّلت");FWD=null;chatOpen(c.id,c)}catch(e){toast("ما اتحوّلتش، جرب تاني")}}
+/* ---------- إشعارات بره الأبلكيشن (Web Push through our free Cloudflare worker) ---------- */
+const PUSH_URL="";
+function pushOk(){return !!PUSH_URL&&"serviceWorker" in navigator&&"PushManager" in window&&"Notification" in window}
+function isIOS(){return /iphone|ipad|ipod/i.test(navigator.userAgent)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1)}
+function isStandalone(){return matchMedia("(display-mode: standalone)").matches||navigator.standalone===true}
+const u8=s=>Uint8Array.from(atob(s.replace(/-/g,"+").replace(/_/g,"/")+"===".slice((s.length+3)%4)),c=>c.charCodeAt(0));
+function pushKey(ep){let h=0;for(let i=0;i<ep.length;i++)h=(h*31+ep.charCodeAt(i))|0;return "d"+(h>>>0).toString(36)}
+async function pushSave(sub){const j=sub.toJSON(),k=pushKey(j.endpoint);localStorage.setItem("pushKey",k);
+  await S.db.doc("push/"+S.mySid).set({subs:{[k]:JSON.stringify({endpoint:j.endpoint,keys:j.keys})},at:{[k]:Date.now()},dev:{[k]:(isIOS()?"iPhone":/android/i.test(navigator.userAgent)?"Android":"كمبيوتر")}},{merge:true})}
+async function pushEnable(){if(!pushOk())return toast("الإشعارات مش متاحة على الجهاز ده");
+  if(isIOS()&&!isStandalone())return toast("افتح الأبلكيشن من أيقونته على الشاشة الرئيسية الأول");
+  const perm=await Notification.requestPermission();if(perm!=="granted"){toast("الإشعارات اترفضت. فعّلها من إعدادات التليفون ← Stride ← الإشعارات");render();return}
+  const reg=await navigator.serviceWorker.ready,key=await (await fetch(PUSH_URL+"/key")).text();
+  let sub=await reg.pushManager.getSubscription();if(!sub)sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:u8(key.trim())});
+  await pushSave(sub);localStorage.removeItem("pushLater");toast("الإشعارات اتفعّلت");render()}
+async function pushRefresh(){try{if(!pushOk()||Notification.permission!=="granted"||!S.mySid)return;const reg=await navigator.serviceWorker.ready,sub=await reg.pushManager.getSubscription();if(sub)await pushSave(sub)}catch(e){console.warn("push",e)}}
+async function pushTo(to,title,body,url,tag){if(!PUSH_URL)return;to=[...new Set(to)].filter(x=>x&&x!==S.mySid);if(!to.length)return;
+  try{const token=await S.auth.currentUser.getIdToken();await fetch(PUSH_URL+"/send",{method:"POST",headers:{"content-type":"text/plain"},body:JSON.stringify({token,to,title,body,url:url||"",tag:tag||""}),keepalive:true})}catch(e){console.warn("push",e)}}
+function pushNag(){if(!pushOk()||!S.mySid||localStorage.getItem("pushLater")>Date.now())return "";
+  const p=Notification.permission;if(p==="granted"&&localStorage.getItem("pushKey"))return "";
+  if(isIOS()&&!isStandalone())return "";
+  return `<div class="msgs"><div class="msg"><span class="dav b">${ico("bell")}</span><span class="grow"><b>فعّل الإشعارات</b><span class="msg-t">${p==="denied"?"الإشعارات مقفولة. افتح إعدادات التليفون ← Stride ← الإشعارات وشغّلها.":"عشان توصلك الرسايل والملحوظات والتليفون مقفول."}</span></span>${p==="denied"?"":`<button class="btn sm primary" data-act="pushOn">فعّل</button>`}<button class="btn sm" data-act="pushLater">بعدين</button></div></div>`}
+let PUSH_OPEN=(location.hash||"").startsWith("#chat=")?location.hash.slice(6):null;
+function pushOpen(url){if(!url)return;if(url.startsWith("#chat=")){PUSH_OPEN=url.slice(6);pushOpenTry()}else if(url.startsWith("#tab=")){S.tab=url.slice(5);render()}}
+function pushOpenTry(){if(!PUSH_OPEN||!S.mySid)return;const id=PUSH_OPEN;if(!S.chats?.[id]&&!id.split("_").slice(0,2).includes(S.mySid)&&S.role!=="owner")return;PUSH_OPEN=null;try{history.replaceState(null,"",location.pathname)}catch(e){}S.tab="chats";render();chatOpen(id)}
+if("serviceWorker" in navigator)navigator.serviceWorker.addEventListener("message",e=>{if(e.data?.open!==undefined)pushOpen(e.data.open)});
 /* ---------- المتابعة: calls to make (owner + Reham). Stored as cfg/call_* so no new security rules are needed ---------- */
 const CALL_WHY=["نحجز ميعاد","نسأل عليه","نفكّره بالتجديد","نرد على سؤال","أخرى"];
 let CALLBOOK=null; // the call a booking is being made from; closed when that booking is saved
@@ -4528,6 +4555,7 @@ function getPos(){return new Promise((res,rej)=>{if(!navigator.geolocation)retur
 function geoError(e){return e?.code===1?"لازم تسمح للتطبيق يعرف مكانك. من إعدادات الموبايل: Privacy ← Location ← Safari (أو Chrome) ← While Using، وبعدين جرّب تاني.":e?.code==="nogeo"?"الموبايل ده مش بيدعم تحديد المكان.":"مقدرناش نحدد مكانك. اتأكد إن الـ Location شغال وجرّب تاني جوه المركز."}
 /* owner alerts go through ntfy (free push app); the topic name lives in the staff-only settings, not in the code */
 function alertOwner(title,message,priority=4){
+  if(S.mySid!=="owner")pushTo(["owner"],title,message,"","alert");
   const topic=S.notify?.topic;if(!topic||S.notify.on===false)return;
   fetch("https://ntfy.sh/",{method:"POST",body:JSON.stringify({topic,title,message,priority,tags:["warning"]})}).catch(()=>{});
 }
@@ -4802,6 +4830,8 @@ document.addEventListener("click",async e=>{
     case "chatStart":guard(t,chatStart);break;
     case "chatOpen":chatOpen(id);break;
     case "chatSend":chatSend();break;
+    case "pushOn":guard(t,pushEnable);break;
+    case "pushLater":localStorage.setItem("pushLater",Date.now()+3*864e5);render();break;
     case "chatStk":chatSend(id);break;
     case "chatStkT":{const g=document.getElementById("ch_stk");if(g)g.hidden=!g.hidden;break}
     case "chatSel":if(CHAT){CHAT.sel=CHAT.sel===id?null:id;chatDraw(false)}break;

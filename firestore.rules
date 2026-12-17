@@ -85,6 +85,11 @@ service cloud.firestore {
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['seen'])
         && request.resource.data.seen.diff(resource.data.seen).affectedKeys().hasOnly([mySid()]));
     }
+    // phones that turned on notifications: each person writes only their own; staff can read them so a message can reach the other person
+    match /push/{sid} {
+      allow read: if isStaff();
+      allow write: if isStaff() && sid == mySid();
+    }
     // chats between two people (Reham only with the owner); the owner can read every chat
     match /chats/{id} {
       allow read: if isOwner() || (isStaff() && mySid() in resource.data.members);
