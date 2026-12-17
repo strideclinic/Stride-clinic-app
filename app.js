@@ -10,7 +10,7 @@ const CFG=window.STRIDE_FIREBASE_CONFIG||{};
 const DOMAIN="users.stride-clinic.app";
 const USER_RE=/^[a-z0-9._\-]{3,30}$/;
 const LOG_KEEP_DAYS=60;
-const APP_VERSION="17 ديسمبر · 179";
+const APP_VERSION="17 ديسمبر · 180";
 /* ---------- state ---------- */
 const S={db:null,auth:null,uid:null,profile:null,role:null,mySid:null,settingUp:false,setupDone:null,
   staff:{},types:[],prices:{},pdir:{},patients:{},log:{},config:null,users:{},usernames:{},myUsername:"",
@@ -4160,7 +4160,7 @@ function sheetPatient(id){
   const F=(k,l,t="input",extra="")=>t==="ta"?`<label class="f">${l}<textarea id="pt_${k}">${esc(p[k]||"")}</textarea></label>`:`<label class="f">${l}<input id="pt_${k}" value="${esc(p[k]||"")}" ${extra}></label>`;
   openSheet(id?p.name:"ملف مريض جديد",`
   ${id?`<div class="bar">${balChip(b)}<span class="sub grow">${b||doneCount(p)?`كل جلساته من الأول <b>${doneCount(p)}</b>${(p.packs||[]).some(k=>k.preUsed)?` (منهم ${(p.packs||[]).reduce((t,k)=>t+(k.preUsed||0),0)} قبل السيستم)`:""}${p.exams?` + ${p.exams>1?p.exams+" كشف":"الكشف"} (مش بيتحسب جلسة)`:""}${(()=>{const t=patCountTxt(p);return t.startsWith("باكدج")?` · ${t}`:""})()} · إجمالي ${money(b?.charged||0)} · دفع ${money(b?.paid||0)}`:""}</span></div>
-  <div class="bar"><button class="btn sm" data-act="payFor" data-id="${id}">+ دفعة</button><button class="btn sm" data-act="sellPack" data-id="${id}">+ باكدج</button><button class="btn sm" data-act="newRate" data-id="${id}">+ بالجلسة</button><button class="btn sm teal" data-act="newInvoice" data-id="${id}">فاتورة جلسات</button><button class="btn sm teal" data-act="newReport" data-id="${id}">تقرير</button><button class="btn sm" data-act="discount" data-id="${id}">خصم</button><button class="btn sm" data-act="newCall" data-id="${id}">📞 متابعة</button><button class="btn sm" data-act="finRep" data-id="${id}">🧾 تقرير حسابي</button></div>
+  <div class="bar"><button class="btn sm" data-act="payFor" data-id="${id}">+ دفعة</button><button class="btn sm" data-act="sellPack" data-id="${id}">+ باكدج</button><button class="btn sm" data-act="newRate" data-id="${id}">+ بالجلسة</button><button class="btn sm teal" data-act="newReport" data-id="${id}">تقرير</button><button class="btn sm" data-act="discount" data-id="${id}">خصم</button><button class="btn sm" data-act="newCall" data-id="${id}">📞 متابعة</button><button class="btn sm" data-act="finRep" data-id="${id}">🧾 تقرير حسابي</button></div>
   ${p.opening?`<div class="note">رصيد قديم من قبل السيستم: ${p.opening>0?`عليه ${money(p.opening)}`:`ليه ${money(-p.opening)}`}</div>`:""}
   <button class="btn" data-act="patFile" data-id="${id}" data-name="${esc(p.name||"")}" style="width:100%;display:flex;justify-content:space-between"><span>🗂 ملف العيان: البرنامج والأيام اللي جه فيها والتحسن</span><b>›</b></button>
   <button class="btn" data-act="plan" data-id="${id}" style="width:100%;display:flex;justify-content:space-between"><span>📋 البرنامج العلاجي</span><b>›</b></button>
@@ -4868,7 +4868,6 @@ document.addEventListener("click",async e=>{
     case "payerOldBill":payerOldBill(id,t.dataset.k);break;
     case "doImport":guard(t,()=>doImport());break;
     case "hideImport":guard(t,async()=>{await db.doc("priv/config").set({importHidden:true},{merge:true});toast("الخانة اتخفت")});break;
-    case "newInvoice":sheetReport(id,null,"invoice");break;
     case "newReport":sheetReport(id,null,"report");break;
     case "openReport":sheetReport(id,t.dataset.k);break;
     case "rpAddRow":{readReportForm();const last=RP.rows[RP.rows.length-1];RP.rows.push({date:"",price:last?last.price:0,exam:false});drawRows();break}
