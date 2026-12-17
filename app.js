@@ -10,7 +10,7 @@ const CFG=window.STRIDE_FIREBASE_CONFIG||{};
 const DOMAIN="users.stride-clinic.app";
 const USER_RE=/^[a-z0-9._\-]{3,30}$/;
 const LOG_KEEP_DAYS=60;
-const APP_VERSION="17 ديسمبر · 187";
+const APP_VERSION="17 ديسمبر · 188";
 /* ---------- state ---------- */
 const S={db:null,auth:null,uid:null,profile:null,role:null,mySid:null,settingUp:false,setupDone:null,
   staff:{},types:[],prices:{},pdir:{},patients:{},log:{},config:null,users:{},usernames:{},myUsername:"",
@@ -144,6 +144,7 @@ function setupRoleSubs(){
       if(S.perms.edits)r.push(c("audit").where("whoRole","==","doctor").onSnapshot(q=>{const o=toObj(q),cut=Date.now()-90*864e5;for(const k in o)if((o[k].t||0)<cut)delete o[k];S.dAudit=o;sched()},bad))}
     else if(S.perms?.edits){S.seeErr=false;r.push(c("audit").where("whoRole","==","doctor").onSnapshot(q=>{const o=toObj(q),cut=Date.now()-90*864e5;for(const k in o)if((o[k].t||0)<cut)delete o[k];S.dAudit=o;sched()},e=>{console.warn(e);S.seeErr=true;sched()}))}
   }
+  r.push(S.db.doc("push/"+S.mySid).onSnapshot(d=>{S.pushMine=d.exists?d.data():null},()=>{}));
   if(S.role==="owner")r.push(c("chats").onSnapshot(q=>{S.chats=toObj(q);sched();if(CHAT)chatDraw(false);pushOpenTry()},e=>console.warn("chats",e)));
   else r.push(c("chats").where("members","array-contains",S.mySid).onSnapshot(q=>{S.chats=toObj(q);sched();if(CHAT)chatDraw(false);pushOpenTry()},e=>console.warn("chats",e)));
   if(isAdmin())r.push(sub(c("msgs").where("at",">=",Date.now()-30*864e5),o=>S.msgs=o));
@@ -2635,7 +2636,7 @@ function chatsUnreadN(){return Object.values(S.chats||{}).filter(chatUnread).red
 function chatTitle(c){const me=S.mySid,mine=(c.members||[]).includes(me),o=(c.members||[]).filter(x=>x!==me);return mine?staffName(o[0]):(c.members||[]).map(staffName).join(" و ")}
 function vChats(){const me=S.mySid,L=Object.values(S.chats||{}).sort((a,b)=>(b.lastAt||0)-(a.lastAt||0)),mine=L.filter(c=>(c.members||[]).includes(me)),others=L.filter(c=>!(c.members||[]).includes(me));
   const row=c=>`<button class="drow" data-act="chatOpen" data-id="${esc(c.id)}"><span class="dav ${chatUnread(c)?"a":""}">${ico("chat")}</span><span class="grow"><b>${esc(chatTitle(c))}${c.pid?` · <span style="color:var(--accent)">${esc(c.pname||"")}</span>`:" · عام"}</b><small class="${chatUnread(c)?"unr":""}">${c.lastBy?esc((c.lastBy===me?"انت: ":"")+(c.lastText||"").slice(0,70)):"لسه مفيش رسايل"}${c.lastBy===me&&(c.members||[]).includes(me)?((c.read||{})[(c.members||[]).find(x=>x!==me)]>=c.lastAt?` <span class="okc">✓✓ اتشافت</span>`:` <span class="snt">✓</span>`):""}</small></span>${chatUnread(c)?`<span class="cnt">${(c.unread||{})[me]||1}</span>`:`<small>${c.lastAt?esc(fmtAt(c.lastAt)):""}</small>`}</button>`;
-  return `<div class="panel"><div class="sec-title"><h2>المحادثات</h2><button class="btn primary sm" data-act="chatNew">+ محادثة</button></div>
+  return `<div class="panel"><div class="sec-title"><h2>المحادثات</h2><span class="bar" style="margin:0"><button class="btn sm" data-act="pushTest" style="gap:4px">${ico("bell")}الإشعارات</button><button class="btn primary sm" data-act="chatNew">+ محادثة</button></span></div>
   <div class="dlist">${mine.map(row).join("")||`<p class="sub" style="margin:0">ابدأ محادثة مع ${S.role==="secretary"?"د. محي":"أي دكتور"}، عامة أو عن عيان معيّن.</p>`}</div></div>
   ${S.role==="owner"&&others.length?`<div class="panel"><h2>بين الدكاترة</h2><p class="sub" style="margin:0">بتشوفها انت بس، ومحدش غيرهم.</p><div class="dlist">${others.map(row).join("")}</div></div>`:""}`}
 function sheetChatNew(pid,pname){const P=chatPeers();
@@ -2715,7 +2716,7 @@ async function pushEnable(){if(!pushOk())return toast("الإشعارات مش �
   let sub=await reg.pushManager.getSubscription();if(!sub)sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:u8(key.trim())});
   await pushSave(sub);localStorage.removeItem("pushLater");toast("الإشعارات اتفعّلت");render()}
 async function pushRefresh(){try{if(!pushOk()||Notification.permission!=="granted"||!S.mySid)return;const reg=await navigator.serviceWorker.ready,sub=await reg.pushManager.getSubscription();if(sub)await pushSave(sub)}catch(e){console.warn("push",e)}}
-async function pushTo(to,title,body,url,tag){if(!PUSH_URL)return;to=[...new Set(to)].filter(x=>x&&x!==S.mySid);if(!to.length)return;
+async function pushTo(to,title,body,url,tag,self){if(!PUSH_URL)return;to=[...new Set(to)].filter(x=>x&&(self||x!==S.mySid));if(!to.length)return;
   try{const token=await S.auth.currentUser.getIdToken();await fetch(PUSH_URL+"/send",{method:"POST",headers:{"content-type":"text/plain"},body:JSON.stringify({token,to,title,body,url:url||"",tag:tag||""}),keepalive:true})}catch(e){console.warn("push",e)}}
 function pushNag(){if(!pushOk()||!S.mySid||localStorage.getItem("pushLater")>Date.now())return "";
   const p=Notification.permission;if(p==="granted"&&localStorage.getItem("pushKey"))return "";
@@ -2725,6 +2726,22 @@ let PUSH_OPEN=(location.hash||"").startsWith("#chat=")?location.hash.slice(6):nu
 function pushOpen(url){if(!url)return;if(url.startsWith("#chat=")){PUSH_OPEN=url.slice(6);pushOpenTry()}else if(url.startsWith("#tab=")){S.tab=url.slice(5);render()}}
 function pushOpenTry(){if(!PUSH_OPEN||!S.mySid)return;const id=PUSH_OPEN;if(!S.chats?.[id]&&!id.split("_").slice(0,2).includes(S.mySid)&&S.role!=="owner")return;PUSH_OPEN=null;try{history.replaceState(null,"",location.pathname)}catch(e){}S.tab="chats";render();chatOpen(id)}
 if("serviceWorker" in navigator)navigator.serviceWorker.addEventListener("message",e=>{if(e.data?.open!==undefined)pushOpen(e.data.open)});
+async function sheetPushTest(){let reg=null,sub=null,info=[];
+  try{reg=await navigator.serviceWorker?.getRegistration?.();await reg?.update?.().catch(()=>{});sub=await reg?.pushManager?.getSubscription?.()}catch(e){info.push("خطأ: "+(e.message||e))}
+  const swOk=!!reg?.active,ver=reg?.active?await new Promise(r=>{try{const ch=new MessageChannel();ch.port1.onmessage=e=>r(e.data);reg.active.postMessage({ping:1},[ch.port2]);setTimeout(()=>r(null),1500)}catch(e){r(null)}}):null;
+  const saved=sub?pushKey(sub.endpoint):null,stored=S.pushMine?.subs?Object.keys(S.pushMine.subs):[];
+  const row=(ok,t)=>`<div class="drow"><span class="dav ${ok?"g":"a"}">${ico(ok?"in":"bell")}</span><span class="grow"><b>${t}</b></span></div>`;
+  openSheet("اختبار الإشعارات",`<div class="dlist">
+   ${row(pushOk(),"الجهاز بيدعم الإشعارات")}
+   ${row(!isIOS()||isStandalone(),"مفتوح من أيقونة الشاشة الرئيسية")}
+   ${row(Notification?.permission==="granted","الإذن: "+(window.Notification?Notification.permission:"—"))}
+   ${row(swOk&&ver==="sw2","العامل الخلفي: "+(swOk?(ver||"قديم"):"مش موجود"))}
+   ${row(!!sub,"الاشتراك على الجهاز: "+(saved||"مفيش"))}
+   ${row(saved&&stored.includes(saved),"متسجّل في الأبلكيشن: "+(stored.join("، ")||"لأ"))}
+  </div>${info.map(x=>`<p class="err">${esc(x)}</p>`).join("")}
+  <div class="bar"><button class="btn" data-act="pushLocal">إشعار من التليفون نفسه</button><button class="btn primary" data-act="pushSelf">إشعار من السيرفر</button></div>
+  <p class="sub" style="margin:0">«من السيرفر»: دوس عليه واقفل الشاشة على طول، المفروض ييجي في ثواني.</p>
+  <button class="btn" data-act="pushOn">سجّل الجهاز ده من جديد</button>`)}
 /* ---------- المتابعة: calls to make (owner + Reham). Stored as cfg/call_* so no new security rules are needed ---------- */
 const CALL_WHY=["نحجز ميعاد","نسأل عليه","نفكّره بالتجديد","نرد على سؤال","أخرى"];
 let CALLBOOK=null; // the call a booking is being made from; closed when that booking is saved
@@ -4831,6 +4848,9 @@ document.addEventListener("click",async e=>{
     case "chatOpen":chatOpen(id);break;
     case "chatSend":chatSend();break;
     case "pushOn":pushEnable().catch(e=>{console.warn(e);toast("ما اتفعّلتش: "+(e?.message||e))});break;
+    case "pushTest":sheetPushTest();break;
+    case "pushLocal":navigator.serviceWorker.ready.then(r=>r.showNotification("Stride Clinic",{body:"ده إشعار تجربة من التليفون نفسه",icon:"icons/icon-192.png"})).then(()=>toast("اتبعت"),e=>toast("ما ظهرش: "+(e?.message||e)));break;
+    case "pushSelf":pushTo([S.mySid],"Stride Clinic","ده إشعار تجربة من السيرفر ✓","#tab=chats","test",true).then(()=>toast("اتبعت، اقفل الشاشة"));break;
     case "pushLater":localStorage.setItem("pushLater",Date.now()+3*864e5);render();break;
     case "chatStk":chatSend(id);break;
     case "chatStkT":{const g=document.getElementById("ch_stk");if(g)g.hidden=!g.hidden;break}

@@ -1,4 +1,5 @@
 // Stride Clinic service worker: shows notifications that arrive while the app is closed, and opens the right place when tapped.
+self.addEventListener("message", e => { if (e.data && e.data.ping && e.ports && e.ports[0]) e.ports[0].postMessage("sw2") });
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", e => e.waitUntil(self.clients.claim()));
 self.addEventListener("push", e => {
