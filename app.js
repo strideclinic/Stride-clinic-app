@@ -10,7 +10,7 @@ const CFG=window.STRIDE_FIREBASE_CONFIG||{};
 const DOMAIN="users.stride-clinic.app";
 const USER_RE=/^[a-z0-9._\-]{3,30}$/;
 const LOG_KEEP_DAYS=60;
-const APP_VERSION="17 ديسمبر · 184";
+const APP_VERSION="17 ديسمبر · 185";
 /* ---------- state ---------- */
 const S={db:null,auth:null,uid:null,profile:null,role:null,mySid:null,settingUp:false,setupDone:null,
   staff:{},types:[],prices:{},pdir:{},patients:{},log:{},config:null,users:{},usernames:{},myUsername:"",
@@ -2650,20 +2650,21 @@ async function chatStart(){const to=val("ch_to");if(!to)return setErr("اختا�
   const h=document.getElementById("ch_pid");if(h){pid=h.value;pname=h.dataset.name}else if(radio("ch_k")==="pat"){const r=document.querySelector('input[name="ch_p"]:checked');if(!r)return setErr("اختار العيان");pid=r.value;pname=r.dataset.name}
   const id=chatId(S.mySid,to,pid),ref=S.db.doc("chats/"+id);
   if(!S.chats?.[id])await ref.set({members:[S.mySid,to].sort(),pid:pid||null,pname:pname||null,createdAt:Date.now(),by:S.mySid},{merge:true});
-  chatOpen(id)}
-function chatOpen(id){CHAT={id};if(chatUnsub)chatUnsub();
-  const c=S.chats?.[id]||{},mine=(c.members||[]).includes(S.mySid);
+  chatOpen(id,{id,members:[S.mySid,to].sort(),pid:pid||null,pname:pname||null})}
+function chatMeta(id){if(S.chats?.[id])return S.chats[id];if(CHAT?.id===id&&CHAT.c)return CHAT.c;const p=id.split("_");return {id,members:p.slice(0,2),pid:p[2]&&p[2]!=="gen"?p[2]:null}}
+function chatOpen(id,meta){CHAT={id,c:meta||S.chats?.[id]||null};if(chatUnsub)chatUnsub();
+  const c=chatMeta(id),mine=(c.members||[]).includes(S.mySid);
   openSheet(`${esc(chatTitle(c))}${c.pid?` · ${esc(c.pname||"")}`:" · عامة"}`,`<div id="ch_msgs" class="chatbox"><p class="sub">بيحمّل…</p></div>
   ${mine?`<div class="chatin"><textarea id="ch_text" rows="1" placeholder="اكتب رسالة"></textarea><button class="ibtn" data-act="chatSend" aria-label="ابعت">${ico("send")}</button></div>`:`<p class="sub" style="margin:0">انت بتشوف المحادثة دي بس.</p>`}`,
   root=>{const ta=root.querySelector("#ch_text");if(ta)ta.addEventListener("input",()=>{ta.style.height="auto";ta.style.height=Math.min(120,ta.scrollHeight)+"px"})});
   chatUnsub=S.db.collection("chats").doc(id).collection("m").orderBy("at").limitToLast(200).onSnapshot(q=>{const box=document.getElementById("ch_msgs");if(!box||CHAT?.id!==id){chatUnsub&&chatUnsub();chatUnsub=null;return}
-    const me=S.mySid,L=q.docs.map(d=>d.data()),o=((S.chats?.[id]?.members)||[]).find(x=>x!==me),seenAt=(S.chats?.[id]?.read||{})[o]||0;
+    const me=S.mySid,L=q.docs.map(d=>d.data()),o=(chatMeta(id).members||[]).find(x=>x!==me),seenAt=(chatMeta(id).read||{})[o]||0;
     box.innerHTML=L.map(m=>`<div class="bub ${m.by===me?"me":""}">${m.by!==me&&!mine?`<b>${esc(staffName(m.by))}</b>`:""}<span>${esc(m.text)}</span><small>${esc(fmtAt(m.at))}${m.by===me&&mine?(seenAt>=m.at?" · اتشافت":""):""}</small></div>`).join("")||`<p class="sub">لسه مفيش رسايل. ابدأ انت.</p>`;
     box.scrollTop=box.scrollHeight;if(mine&&L.length)S.db.doc("chats/"+id).update({["read."+me]:Date.now()}).catch(()=>{})},e=>{const box=document.getElementById("ch_msgs");if(box)box.innerHTML=`<p class="sub">المحادثات لسه مش شغالة: قواعد الأمان محتاجة تتحدث.</p>`})}
 async function chatSend(){const id=CHAT?.id,ta=document.getElementById("ch_text"),text=(ta?.value||"").trim();if(!id||!text)return;ta.value="";ta.style.height="auto";
   const b=S.db.batch(),at=Date.now();b.set(S.db.collection("chats").doc(id).collection("m").doc(),{by:S.mySid,text,at});b.update(S.db.doc("chats/"+id),{lastAt:at,lastText:text.slice(0,140),lastBy:S.mySid,["read."+S.mySid]:at});
   try{await b.commit()}catch(e){ta.value=text;toast("الرسالة ما اتبعتتش، جرب تاني")}
-  const c=S.chats?.[id];if(c&&S.role!=="owner"&&(c.members||[]).includes("owner"))alertOwner(`رسالة من ${meName()}`,`${c.pname?c.pname+": ":""}${text.slice(0,120)}`,3)}
+  const c=chatMeta(id);if(c&&S.role!=="owner"&&(c.members||[]).includes("owner"))alertOwner(`رسالة من ${meName()}`,`${c.pname?c.pname+": ":""}${text.slice(0,120)}`,3)}
 /* ---------- المتابعة: calls to make (owner + Reham). Stored as cfg/call_* so no new security rules are needed ---------- */
 const CALL_WHY=["نحجز ميعاد","نسأل عليه","نفكّره بالتجديد","نرد على سؤال","أخرى"];
 let CALLBOOK=null; // the call a booking is being made from; closed when that booking is saved
