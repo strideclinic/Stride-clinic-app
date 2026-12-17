@@ -10,7 +10,7 @@ const CFG=window.STRIDE_FIREBASE_CONFIG||{};
 const DOMAIN="users.stride-clinic.app";
 const USER_RE=/^[a-z0-9._\-]{3,30}$/;
 const LOG_KEEP_DAYS=60;
-const APP_VERSION="17 ديسمبر · 190";
+const APP_VERSION="17 ديسمبر · 191";
 /* ---------- state ---------- */
 const S={db:null,auth:null,uid:null,profile:null,role:null,mySid:null,settingUp:false,setupDone:null,
   staff:{},types:[],prices:{},pdir:{},patients:{},log:{},config:null,users:{},usernames:{},myUsername:"",
@@ -91,7 +91,7 @@ async function onAuth(u){
   profUnsub=S.db.doc("users/"+u.uid).onSnapshot(d=>{
     const p=d.exists?d.data():null;S.profile=p;
     if(!p||p.active!==true){if(S.settingUp)return;S.role="none";clearSubs();render();return}
-    const pm=p.role==="doctor"?{appts:!!(p.seeAll||p.perms?.appts),files:!!p.perms?.files,notes:!!p.perms?.notes,edits:!!(p.seeAll||p.perms?.edits),msgs:!!p.perms?.msgs}:{},changed=p.role!==S.role||p.staffId!==S.mySid||JSON.stringify(pm)!==JSON.stringify(S.perms||{});
+    const pm=p.role==="doctor"?{appts:!!(p.seeAll||p.perms?.appts),files:!!p.perms?.files,notes:!!p.perms?.notes,edits:!!(p.seeAll||p.perms?.edits),msgs:!!p.perms?.msgs,senior:!!p.perms?.senior}:{},changed=p.role!==S.role||p.staffId!==S.mySid||JSON.stringify(pm)!==JSON.stringify(S.perms||{});
     S.role=p.role;S.mySid=p.staffId;S.perms=pm;S.seeAll=!!(pm.appts||pm.files||pm.notes);
     if(changed){setupRoleSubs();S.tab=restoredTab()||defaultTab();setTimeout(pushRefresh,4000)}
     if(p.mustChange&&!document.querySelector(".sheet"))setTimeout(()=>sheetAccount(true),150);
@@ -114,7 +114,7 @@ function setupRoleSubs(){
   r.push(subDoc("pub/types",d=>S.types=d?.list||[]));
   r.push(subDoc("pub/hep",d=>S.hepLib=d||{}));
   r.push(subDoc("pub/geo",d=>S.geo=d||null));
-  r.push(subDoc("pub/notify",d=>S.notify=d||null));
+  r.push(subDoc("pub/notify",d=>S.notify=d||null));r.push(subDoc("pub/seniors",d=>S.seniors=(d?.ids)||[]));
   r.push(subDoc("pub/lock",d=>S.lock=d||{}));
   r.push(subDoc("pub/backfill",d=>{S.backfill=d||null;syncBackfillSub()}));
   r.push(sub(c("pdir"),o=>S.pdir=o));
@@ -2563,7 +2563,7 @@ function vDash(){
     ${!pend?`<p class="sub" style="margin:0">مفيش حاجة مستنياك.</p>`:""}</div></div>${msgSentPanel()}`;
 }
 /* ---------- doctor's home: today, what needs a comment, this month, and his patients ---------- */
-const PERMS=[["msgs","يبعت ملحوظات للدكاترة","ملحوظة لدكتور أو للدكاترة كلهم، من غير رد"],["appts","كل الحجوزات","جدول كل الدكاترة، من غير أسعار"],["files","كل ملفات العيانين","الملف والبرنامج والجلسات لأي عيان، من غير فلوس"],["notes","تقييمات وكومنتات الدكاترة","كل اللي الدكاترة كتبوه على كل العيانين"],["edits","تعديلات الدكاترة","مين عدّل إيه"]];
+const PERMS=[["senior","يوصله كل إشعارات الحالات","مين وصل، مين دخل مع مين، مين لغى، مين مستني، ومين خرج من غير كومنت"],["msgs","يبعت ملحوظات للدكاترة","ملحوظة لدكتور أو للدكاترة كلهم، من غير رد"],["appts","كل الحجوزات","جدول كل الدكاترة، من غير أسعار"],["files","كل ملفات العيانين","الملف والبرنامج والجلسات لأي عيان، من غير فلوس"],["notes","تقييمات وكومنتات الدكاترة","كل اللي الدكاترة كتبوه على كل العيانين"],["edits","تعديلات الدكاترة","مين عدّل إيه"]];
 function can(k){return S.role!=="doctor"?isAdmin():!!S.perms?.[k]}
 function sheetDDList(k){const me=S.mySid,d=today();
   if(k==="notes"){const L=Object.values(S.appts).filter(a=>apptDocs(a).includes(me)&&shownAppt(a)&&!(a.docNote||"").trim()&&a.date>=addDays(d,-7)&&a.date<=d&&(a.confirmed||a.status==="done")).sort((a,b)=>b.date.localeCompare(a.date));
@@ -2760,7 +2760,16 @@ function schedSend(d){const L=Object.values(S.appts).filter(a=>a.date===d&&!a.wa
   ids.forEach(s=>{const arr=by[s],txt=arr.map(a=>`${hour12(a.time)} ${a.patientName}`).join("، ");pushTo([s],`جدولك ${d===today()?"النهارده":dayLabel(d)} · ${arr.length} حالة`,txt.length>230?txt.slice(0,225)+"…":txt,"#tab=myappts","sched-"+d)});
   toast(`اتبعت لـ ${ids.map(staffName).join("، ")}`)}
 function apptGoneNotify(a,status,reason){if(!a||a.date<today())return; // the doctor hears when his patient cancels or doesn't come
-  pushTo(apptDocs(a),`${status==="noshow"?"محضرش":"اتلغى"}: ${a.patientName}`,`ميعاده ${a.date===today()?"النهارده":dayLabel(a.date)} ${hour12(a.time)}${reason?" · "+reason:""}`,"#tab=myappts","gone-"+a.id)}
+  pushTo([...apptDocs(a),...seniors()],`${status==="noshow"?"محضرش":"اتلغى"}: ${a.patientName}`,`ميعاده ${a.date===today()?"النهارده":dayLabel(a.date)} ${hour12(a.time)}${reason?" · "+reason:""}`,"#tab=myappts","gone-"+a.id)}
+const seniors=()=>(S.seniors||[]).filter(x=>S.staff[x]&&S.staff[x].active!==false);
+function flowPush(kind,a,extra={}){if(!a||a.date!==today())return; // patient flow → the doctor (arrive) and the senior doctors (everything)
+  const docs=apptDocs(a),dn=docs.map(staffName).filter(x=>x!=="—").join(" و"),who=a.patientName||"",tag=kind+"-"+a.id;
+  if(kind==="arrive")return pushTo([...docs,...seniors()],`وصل: ${who}`,`ميعاده ${hour12(a.time)}${a.kind==="exam"?" · كشف":""}${dn?" · مع "+dn:""}${extra.late>5?" · اتأخر "+hm(extra.late):""}`,"#tab=myappts",tag);
+  const sn=seniors().filter(x=>!(kind==="start"&&docs.includes(x)));if(!sn.length)return;
+  const t={start:[`دخل: ${who}`,`مع ${dn||"—"}${extra.waited!=null?" · استنى "+hm(extra.waited):""}`],
+    done:[`خرج: ${who}`,`${dn?"مع "+dn:""}${extra.dur!=null?" · الجلسة "+hm(extra.dur):""}${!(a.docNote||"").trim()?" · لسه مكتبش كومنت":""}`],
+    wait:[`مستني: ${who}`,`بقاله ${hm(extra.w||0)} ولسه مدخلش${dn?" · مع "+dn:""} · ميعاده ${hour12(a.time)}`]}[kind];
+  if(t)pushTo(sn,t[0],t[1],"#tab="+(S.perms?.appts?"allappts":"myappts"),tag)}
 /* ---------- المتابعة: calls to make (owner + Reham). Stored as cfg/call_* so no new security rules are needed ---------- */
 const CALL_WHY=["نحجز ميعاد","نسأل عليه","نفكّره بالتجديد","نرد على سؤال","أخرى"];
 let CALLBOOK=null; // the call a booking is being made from; closed when that booking is saved
@@ -3430,7 +3439,7 @@ async function apptEnd(id){ // doctor finishing: comment + progress (required) +
 }
 async function saveApptEnd(id){if(lockBlock(S.appts[id]?.date))return;const a=S.appts[id];
   const note=val("e_note").trim(),tr=readTrack();if(tr.err)return setErr(tr.err);if(note.length<5)return setErr("لازم تكتب كومنت على الحالة قبل ما تسجّل إنها خلصت");
-  ptChanged(a,"done");
+  ptChanged({...a,docNote:note},"done");
   let saved=!a.patientId;if(a.patientId){try{await S.db.doc("plans/"+a.patientId).set({pid:a.patientId,name:a.patientName||"",track:firebase.firestore.FieldValue.arrayUnion({aid:id,date:a.date,by:S.mySid,name:meName(),at:Date.now(),...tr.v,text:note,exam:a.kind==="exam"})},{merge:true});saved=true;delete TRKC[a.patientId]}catch(e){console.warn("track",e)}}
   const sum=`[${TRK_ST.find(x=>x[0]===tr.v.st)?.[1]||""} · الوجع ${tr.v.pain}/10${tr.v.romL?` · ${tr.v.romL} ${tr.v.rom}°`:""}]`;
   /* the doctor is never stuck: a session Reham already confirmed, or one already marked done, only gets the note; if the appointment can't take it, the program keeps it */
@@ -4613,14 +4622,14 @@ function ptAlert(kind,a,extra){ // sent from the phone that recorded it, straigh
 }
 function ptChanged(a,status,times={}){ // compare old → new status and send what happened
   if(!a||a.status===status)return;const nm=nowMin();
-  if(status==="arrived"){ptAlert("arrive",a,{late:(mins(times.arrived)??nm)-(mins(a.time)??nm)});if(a.date===today())pushTo(apptDocs(a),`وصل: ${a.patientName}`,`ميعاده ${hour12(a.time)}${a.kind==="exam"?" · كشف":""}`,"#tab=myappts","arr-"+a.id)}
-  else if(status==="started"){const ar=mins(a.arrived),st=mins(times.start)??nm;ptAlert("start",a,{waited:ar!=null?Math.max(0,st-ar):null})}
-  else if(status==="done"){const sa=mins(a.start),en=mins(times.end)??nm;ptAlert("done",a,{dur:sa!=null?Math.max(0,en-sa):null})}
+  if(status==="arrived"){ptAlert("arrive",a,{late:(mins(times.arrived)??nm)-(mins(a.time)??nm)});flowPush("arrive",a,{late:(mins(times.arrived)??nm)-(mins(a.time)??nm)})}
+  else if(status==="started"){const ar=mins(a.arrived),st=mins(times.start)??nm,x={waited:ar!=null?Math.max(0,st-ar):null};ptAlert("start",a,x);flowPush("start",a,x)}
+  else if(status==="done"){const sa=mins(a.start),en=mins(times.end)??nm,x={dur:sa!=null?Math.max(0,en-sa):null};ptAlert("done",a,x);flowPush("done",a,x)}
 }
 function watchWaiting(){ // reception / owner phones check every minute who has been waiting too long
   if(!isAdmin())return;const lim=ptCfg().wait;if(!lim)return;
   for(const a of Object.values(S.appts)){const w=waitMin(a);if(w==null||w<lim)continue;const lvl=Math.floor(w/lim);
-    if(lvl>(a.waitLevel||0)){a.waitLevel=lvl;S.db.doc("appts/"+a.id).update({waitLevel:lvl}).catch(()=>{});ptAlert("wait",a,{w})}}
+    if(lvl>(a.waitLevel||0)){a.waitLevel=lvl;S.db.doc("appts/"+a.id).update({waitLevel:lvl}).catch(()=>{});ptAlert("wait",a,{w});flowPush("wait",a,{w})}}
 }
 setInterval(()=>{watchWaiting();if(["sessions","myappts","appts"].includes(S.tab))sched()},60000);
 async function checkPlace(kind){ // returns location info, or throws a readable message when outside the clinic
@@ -4729,7 +4738,8 @@ async function saveStaff(id){
     const me=S.role==="owner"&&document.getElementById("s_me")?document.getElementById("s_me").checked&&role==="doctor":!!s.me;
     b.update(S.db.doc("staff/"+id),{name,role,active,me});
     const U=S.users[s.uid],hasP=S.role==="owner"&&document.getElementById("s_p_appts"),pm=hasP?Object.fromEntries(PERMS.map(([k])=>[k,role==="doctor"&&document.getElementById("s_p_"+k).checked])):null;
-    const was=U?{appts:!!(U.perms?.appts||U.seeAll),files:!!U.perms?.files,notes:!!U.perms?.notes,edits:!!(U.perms?.edits||U.seeAll)}:{};
+    const was=U?{...Object.fromEntries(PERMS.map(([k])=>[k,!!U.perms?.[k]])),appts:!!(U.perms?.appts||U.seeAll),edits:!!(U.perms?.edits||U.seeAll)}:{};
+    if(pm&&!!pm.senior!==!!was.senior)b.set(S.db.doc("pub/seniors"),{ids:pm.senior?firebase.firestore.FieldValue.arrayUnion(id):firebase.firestore.FieldValue.arrayRemove(id)},{merge:true});
     if(s.uid&&U&&U.staffId===id)b.update(S.db.doc("users/"+s.uid),{active,role,...(pm?{perms:pm,seeAll:false}:{})});
     await b.commit();if(pm){const on=PERMS.filter(([k])=>pm[k]&&!was[k]).map(x=>x[1]),off=PERMS.filter(([k])=>!pm[k]&&was[k]).map(x=>x[1]);if(on.length||off.length)audit("settings","غيّر الصلاحيات",{target:name,info:[on.length?"فتح: "+on.join("، "):"",off.length?"قفل: "+off.join("، "):""].filter(Boolean).join(" · ")})}closeSheet();toast("اتحفظ");return;
   }
