@@ -10,7 +10,7 @@ const CFG=window.STRIDE_FIREBASE_CONFIG||{};
 const DOMAIN="users.stride-clinic.app";
 const USER_RE=/^[a-z0-9._\-]{3,30}$/;
 const LOG_KEEP_DAYS=60;
-const APP_VERSION="17 ديسمبر · 181";
+const APP_VERSION="17 ديسمبر · 182";
 /* ---------- state ---------- */
 const S={db:null,auth:null,uid:null,profile:null,role:null,mySid:null,settingUp:false,setupDone:null,
   staff:{},types:[],prices:{},pdir:{},patients:{},log:{},config:null,users:{},usernames:{},myUsername:"",
@@ -127,7 +127,7 @@ function setupRoleSubs(){
     r.push(sub(c("visits").where("date",">=",winStart()),setLive("visits")));
     r.push(sub(c("payments").where("date",">=",winStart()),setLive("payments")));
     r.push(sub(c("exp").where("date",">=",winStart()),setLive("exp")));
-    r.push(subDoc("cfg/rules",d=>{S.rules=d||{}}));r.push(subDoc("cfg/prices",d=>{S.prices={};S.packTypes=d?.packs||[];S.single=d?.single||{};S.parts=d?.parts||{}}));
+    r.push(subDoc("cfg/rules",d=>{S.rules=d||{}}));if(S.role==="owner")r.push(sub(c("plans").where("pendN",">",0),o=>{S.pendPlans=o}));r.push(subDoc("cfg/prices",d=>{S.prices={};S.packTypes=d?.packs||[];S.single=d?.single||{};S.parts=d?.parts||{}}));
     r.push(subDoc("cfg/ext",d=>{S.ext=d||{}}));
     r.push(subDoc("cfg/drawer",d=>{S.drawer=d?.days||{}}));
     r.push(sub(c("cfg"),o=>{const cl={};for(const [k,v] of Object.entries(o))if(k.startsWith("call_"))cl[k]={...v,id:k};S.calls=cl;S.payerList=o.payers?.list||[];const acct={};for(const [k,v] of Object.entries(o))if(k.startsWith("payer_"))acct[k.slice(6)]=v;S.payerAcct=acct}));
@@ -764,20 +764,68 @@ const pfE=s=>esc(s);
 function pfSideBtns(k,v){return ["Rt","Lt","Both"].map(x=>`<button class="btn sm ${v.side===x?"primary":""}" data-act="pfSide" data-id="${pfE(k)}" data-v="${x}">${x==="Both"?"Rt+Lt":x}</button>`).join("")}
 function pfLabel(k,v){return `${pfName(k)}${v?.side?` (${v.side==="Both"?"Rt+Lt":v.side})`:""}${v?.note?` · ${v.note}`:""}`}
 function pfCheck(k,label,extra){const v=PL.s.sel[k]||{};return `<div class="pf-it ${v.on?"on":""}"><label><input type="checkbox" data-pf="on" data-k="${pfE(k)}" ${v.on?"checked":""}> ${pfE(label)}</label>${v.on?extra(v):""}</div>`}
-function pfRegionEdit(r){const R=PF[r];let h="";
-  for(const [c,t] of PF_CATS){h+=`<h4>${t}</h4><div class="pf-grid">`+pfList(r,c).map(({n,m,k,cu})=>{
-    return pfCheck(k,n+(cu?" ✱":""),v=>m==="RL"?`<div class="bar pf-sub">${pfSideBtns(k,v)}</div>`:m==="T"?`<input class="pf-sub" data-pf="note" data-k="${pfE(k)}" value="${pfE(v.note||"")}" placeholder="grade / direction / …×…">`:"")}).join("")+`</div>`+pfAddBox(r,c,`حاجة مش موجودة في ${t}`)}
-  h+=`<h4>Exercise</h4>`;for(const [g,L] of pfExGroups(r)){h+=g?`<div class="pf-g">${g}</div>`:"";h+=`<div class="pf-grid">`+L.map(n=>{const k=`${r}.ex.${g}.${n}`;
-    return pfCheck(k,n,v=>`<div class="pf-prog pf-sub">${[0,1,2,3].map(i=>`<input data-pf="p${i}" data-k="${pfE(k)}" value="${pfE((v.p||[])[i]||"")}" placeholder="Progress ${i+1}">`).join("")}</div>`)}).join("")+`</div>`}
-  return h+pfAddBox(r,"ex","تمرين مش موجود")}
-function pfAgentsEdit(){return `<h4>Physical Agents</h4><div class="pf-grid">`+pfAgents().map(n=>{const k=`ag.${n}`;return pfCheck(k,n,v=>`<div class="pf-prog pf-sub" style="grid-template-columns:1fr 1fr"><input data-pf="area" data-k="${pfE(k)}" value="${pfE(v.area||"")}" placeholder="Area"><input data-pf="time" data-k="${pfE(k)}" value="${pfE(v.time||"")}" placeholder="Time"></div>`)}).join("")+`</div>`+pfAddBox(null,"ag","جهاز تاني")}
-function pfRegionView(r){const R=PF[r],S_=PL.s.sel;let h="";
-  for(const [c,t] of PF_CATS){const L=pfList(r,c).map(x=>x.k).filter(k=>S_[k]?.on);if(L.length)h+=`<h4>${t}</h4><ul class="pf-ul">${L.map(k=>`<li>${pfE(pfLabel(k,S_[k]))}</li>`).join("")}</ul>`}
-  const ex=[];for(const [g,L] of pfExGroups(r))for(const n of L){const k=`${r}.ex.${g}.${n}`;if(S_[k]?.on)ex.push([g,n,S_[k]])}
-  if(ex.length)h+=`<h4>Exercise</h4><div class="pf-tbl"><table><tr><th>Exercise</th><th>Progress 1</th><th>Progress 2</th><th>Progress 3</th><th>Progress 4</th></tr>${ex.map(([g,n,v])=>`<tr><td>${g?`<span class="sub">${g}</span> `:""}${pfE(n)}</td>${[0,1,2,3].map(i=>`<td>${pfE((v.p||[])[i]||"")}</td>`).join("")}</tr>`).join("")}</table></div>`;
-  return h}
-function pfAgentsView(){const L=pfAgents().map(n=>`ag.${n}`).filter(k=>PL.s.sel[k]?.on);if(!L.length)return "";
-  return `<h4>Physical Agents</h4><div class="pf-tbl"><table><tr><th></th><th>Area</th><th>Time</th></tr>${L.map(k=>{const v=PL.s.sel[k];return `<tr><td>${pfE(pfName(k))}</td><td>${pfE(v.area||"")}</td><td>${pfE(v.time||"")}</td></tr>`}).join("")}</table></div>`}
+/* ===== the Program Sheet as paper: «الورقة كاملة» = the whole sheet to tick (zoomable), «الورقة النهائية» = only what was chosen, laid out as a page ===== */
+function pfZoomFit(){return Math.max(.4,Math.min(1,Math.round((Math.min(window.innerWidth,780)-40)/960*10)/10))}
+function pfCustOf(k){return (PL?.s?.custom||[]).find(x=>(x.c==="ag"?`ag.${x.n}`:x.c==="ex"?`${x.r}.ex.Other.${x.n}`:`${x.r}.${x.c}.${x.n}`)===k)}
+function pfPend(k){return !!pfCustOf(k)?.pending}
+function pfOn(k){return !!PL.s.sel[k]?.on&&!pfPend(k)}
+function pfDose(v){return [v.sets&&v.reps?`${v.sets}×${v.reps}`:v.sets?`${v.sets} sets`:v.reps?`${v.reps} reps`:"",v.kg?`${v.kg} kg`:""].filter(Boolean).join(" · ")}
+function pfPendTag(k){const c=pfCustOf(k);if(!c?.pending)return "";return S.role==="owner"?`<span class="pp-pend">جديدة من ${pfE(c.byName||"")}: <button class="btn sm teal" data-act="pfOk" data-id="${pfE(k)}">وافق</button><button class="btn sm" data-act="pfNo" data-id="${pfE(k)}">ارفض</button></span>`:`<span class="pp-pend">مستنية موافقة د. محي</span>`}
+function ppItem(k,n,m,cu){const v=PL.s.sel[k]||{},on=!!v.on;
+  return `<div class="pp-it ${on?"on":""} ${pfPend(k)?"pend":""}"><label><input type="checkbox" data-pf="on" data-k="${pfE(k)}" ${on?"checked":""}><span>${pfE(n)}</span></label>${pfPendTag(k)}
+    ${on&&m==="RL"?`<span class="pp-rl">${["Rt","Lt","Both"].map(x=>`<button class="${v.side===x?"on":""}" data-act="pfSide" data-id="${pfE(k)}" data-v="${x}">${x==="Both"?"Rt+Lt":x}</button>`).join("")}</span>`:""}
+    ${on&&m==="T"?`<input class="pp-in" data-pf="note" data-k="${pfE(k)}" value="${pfE(v.note||"")}" placeholder="grade / …×…">`:""}</div>`}
+function pfRegionEdit(r){const R=PF[r];let h=`<div class="pp-title">• ${pfE(R.title)}</div>`;
+  for(const [c,t] of PF_CATS)h+=`<div class="pp-row"><div class="pp-cat">${t}</div><div class="pp-cells">${pfList(r,c).map(({n,m,k,cu})=>ppItem(k,n,m,cu)).join("")}${pfAddBox(r,c,"+ حاجة مش في الورقة")}</div></div>`;
+  h+=`<table class="pp-ex"><tr><th class="pp-g"></th><th>Exercise</th><th>Sets</th><th>Reps</th><th>Kg</th><th>Progress 1</th><th>Progress 2</th><th>Progress 3</th><th>Progress 4</th></tr>`;
+  for(const [g,L] of pfExGroups(r))L.forEach((n,i)=>{const k=`${r}.ex.${g}.${n}`,v=PL.s.sel[k]||{},on=!!v.on;
+    const num=(f,ph)=>on?`<div class="pp-step"><button data-act="pfStep" data-id="${pfE(k)}" data-f="${f}" data-v="-1">−</button><input data-pf="${f}" data-k="${pfE(k)}" value="${pfE(v[f]||"")}" inputmode="decimal" placeholder="${ph}"><button data-act="pfStep" data-id="${pfE(k)}" data-f="${f}" data-v="1">+</button></div>`:"";
+    h+=`<tr class="${on?"on":""}">${i===0?`<td class="pp-g" rowspan="${L.length}"><span>${pfE(g)}</span></td>`:""}<td class="pp-n"><label><input type="checkbox" data-pf="on" data-k="${pfE(k)}" ${on?"checked":""}><span>${pfE(n)}</span></label>${pfPendTag(k)}</td>
+      <td>${num("sets","")}</td><td>${num("reps","")}</td><td>${num("kg","")}</td>${[0,1,2,3].map(j=>`<td>${on?`<input class="pp-in" data-pf="p${j}" data-k="${pfE(k)}" value="${pfE((v.p||[])[j]||"")}">`:""}</td>`).join("")}</tr>`});
+  return h+`</table>${pfAddBox(r,"ex","+ تمرين مش في الورقة")}`}
+function pfAgentsEdit(){return `<div class="pp-row"><div class="pp-cat">Physical Agents</div><div class="pp-cells">${pfAgents().map(n=>{const k=`ag.${n}`,v=PL.s.sel[k]||{};
+  return `<div class="pp-it ${v.on?"on":""}"><label><input type="checkbox" data-pf="on" data-k="${pfE(k)}" ${v.on?"checked":""}><span>${pfE(n)}</span></label>${pfPendTag(k)}${v.on?`<input class="pp-in" data-pf="area" data-k="${pfE(k)}" value="${pfE(v.area||"")}" placeholder="Area"><input class="pp-in" data-pf="time" data-k="${pfE(k)}" value="${pfE(v.time||"")}" placeholder="Time">`:""}</div>`}).join("")}${pfAddBox(null,"ag","+ جهاز تاني")}</div></div>`}
+function pfFinalPaper(){const s=PL.s,sel=s.sel;let boxes="",exRows="";const side=v=>v.side?` (${v.side==="Both"?"Rt+Lt":v.side})`:"";
+  for(const r of ["up","low"]){for(const [c,t] of PF_CATS){const L=pfList(r,c).filter(x=>pfOn(x.k));if(L.length)boxes+=`<div class="fp-box"><b>${t} <span>· ${r==="up"?"Upper":"Lower"}</span></b><ul>${L.map(x=>`<li>${pfE(x.n)}${side(sel[x.k])}${sel[x.k].note?` <i>${pfE(sel[x.k].note)}</i>`:""}</li>`).join("")}</ul></div>`}
+    for(const [g,L] of pfExGroups(r))for(const n of L){const k=`${r}.ex.${g}.${n}`;if(pfOn(k)){const v=sel[k];exRows+=`<tr><td>${g?`<small>${pfE(g)}</small> `:""}${pfE(n)}</td><td>${pfE(v.sets||"")}</td><td>${pfE(v.reps||"")}</td><td>${pfE(v.kg||"")}</td><td>${pfE([0,1,2,3].map(i=>(v.p||[])[i]).filter(Boolean).join(" → "))}</td></tr>`}}}
+  const ag=pfAgents().map(n=>`ag.${n}`).filter(pfOn);
+  const empty=!boxes&&!exRows&&!ag.length;
+  return `<div class="fp-page"><div class="fp-head"><div><b>Stride Clinic</b><span>Treatment Program</span></div><div class="fp-meta" dir="rtl"><b>${pfE(PL.name)}</b>${s.dx?`<span dir="ltr">Dx: ${pfE(s.dx)}</span>`:""}<span>${dmy(today())}</span></div></div>
+  ${empty?`<p class="sub" style="text-align:center;padding:30px 0">لسه مفيش حاجة متعلّم عليها. افتح «الورقة كاملة» وعلّم.</p>`:""}
+  ${boxes?`<div class="fp-grid">${boxes}</div>`:""}
+  ${exRows?`<div class="fp-sec">Exercise</div><table class="fp-tbl"><tr><th>Exercise</th><th>Sets</th><th>Reps</th><th>Kg</th><th>Progress</th></tr>${exRows}</table>`:""}
+  ${ag.length?`<div class="fp-sec">Physical Agents</div><table class="fp-tbl"><tr><th></th><th>Area</th><th>Time</th></tr>${ag.map(k=>`<tr><td>${pfE(pfName(k))}</td><td>${pfE(sel[k].area||"")}</td><td>${pfE(sel[k].time||"")}</td></tr>`).join("")}</table>`:""}
+  ${s.goals.some(Boolean)?`<div class="fp-sec">Goals</div><div class="fp-goals">${s.goals.filter(Boolean).map((g,i)=>`<span>${i+1}. ${pfE(g)}</span>`).join("")}</div>`:""}
+  ${s.other?`<div class="fp-sec">Notes</div><div class="fp-notes" dir="auto">${pfE(s.other)}</div>`:""}</div>`}
+/* the final page as a PDF (A4 portrait) */
+async function pfFinalPdf(){await loadScript("vendor/jspdf.umd.min.js");const {jsPDF}=window.jspdf;const d=new jsPDF({unit:"mm",format:"a4"});
+  const [fr,fb]=await Promise.all([b64("fonts/Amiri-Regular.ttf"),b64("fonts/Amiri-Bold.ttf")]);d.addFileToVFS("ar.ttf",fr);d.addFont("ar.ttf","ar","normal");d.addFileToVFS("arb.ttf",fb);d.addFont("arb.ttf","ar","bold");
+  let wm=null;try{wm=await imgData("icons/watermark-full.png")}catch(e){}
+  const PW=210,PH=297,L=14,R=PW-14,W=R-L,s=PL.s,sel=s.sel,AR=/[\u0600-\u06FF]/;let y=0;
+  const T=(t,x,yy,o={})=>{t=String(t);if(AR.test(t)){d.setFont("ar",o.b?"bold":"normal");d.setFontSize((o.s||10)+1);d.text(t,x,yy,{align:o.al||"left"})}else{d.setFont("helvetica",o.b?"bold":"normal");d.setFontSize(o.s||10);d.text(t,x,yy,o.al?{align:o.al}:undefined)}};
+  const page=()=>{if(y)d.addPage();if(wm){const w=150,h=w*wm.h/wm.w;try{d.setGState(new d.GState({opacity:.18}))}catch(e){}d.addImage(wm.d,"PNG",(PW-w)/2,(PH-h)/2,w,h,undefined,"FAST");try{d.setGState(new d.GState({opacity:1}))}catch(e){}}
+    d.setDrawColor(42,66,136);d.setLineWidth(.5);d.rect(7,7,PW-14,PH-14);d.setLineWidth(.2);d.rect(9,9,PW-18,PH-18);
+    T("Stride Clinic",L+2,22,{b:1,s:16});T("Treatment Program",L+2,28,{s:10});T(PL.name,R-2,22,{b:1,s:13,al:"right"});if(s.dx)T(`Dx: ${s.dx}`,R-2,28,{s:9.5,al:"right"});T(dmy(today()),R-2,33,{s:8.5,al:"right"});
+    d.setDrawColor(42,66,136);d.line(L,37,R,37);y=44};
+  const need=h=>{if(y+h>PH-18)page()};page();
+  const sec=t=>{need(12);d.setFillColor(226,231,241);d.rect(L,y-4.5,W,7,"F");T(t,L+2,y,{b:1,s:10.5});y+=6};
+  const side=v=>v.side?` (${v.side==="Both"?"Rt+Lt":v.side})`:"";
+  for(const r of ["up","low"])for(const [c,t] of PF_CATS){const Ls=pfList(r,c).filter(x=>pfOn(x.k));if(!Ls.length)continue;sec(`${t} · ${r==="up"?"Upper":"Lower"}`);
+    const items=Ls.map(x=>`${x.n}${side(sel[x.k])}${sel[x.k].note?` [${sel[x.k].note}]`:""}`),cw=W/2;for(let i=0;i<items.length;i+=2){need(6);[0,1].forEach(j=>{const it=items[i+j];if(it){d.setFillColor(42,66,136);d.circle(L+3+j*cw,y-1.2,.7,"F");T(d.splitTextToSize(it,cw-8)[0],L+6+j*cw,y,{s:9.5})}});y+=5.5}y+=2}
+  const ex=[];for(const r of ["up","low"])for(const [g,Ls] of pfExGroups(r))for(const n of Ls){const k=`${r}.ex.${g}.${n}`;if(pfOn(k))ex.push([g,n,sel[k]])}
+  if(ex.length){sec("Exercise");const cw=[62,16,16,16,W-110];const head=["Exercise","Sets","Reps","Kg","Progress"];const row=(c,b)=>{need(7);let x=L;c.forEach((t,i)=>{d.setDrawColor(150);d.rect(x,y-4.6,cw[i],6.6);T(d.splitTextToSize(String(t),cw[i]-2)[0]||"",i?x+cw[i]/2:x+1.5,y,{s:9,b,al:i?"center":undefined});x+=cw[i]});y+=6.6};
+    row(head,1);ex.forEach(([g,n,v])=>row([`${g?g+" · ":""}${n}`,v.sets||"",v.reps||"",v.kg||"",[0,1,2,3].map(i=>(v.p||[])[i]).filter(Boolean).join(" > ")]));y+=3}
+  const ag=pfAgents().map(n=>`ag.${n}`).filter(pfOn);if(ag.length){sec("Physical Agents");ag.forEach(k=>{need(6);T(`${pfName(k)}${sel[k].area?` · Area: ${sel[k].area}`:""}${sel[k].time?` · Time: ${sel[k].time}`:""}`,L+3,y,{s:9.5});y+=5.5});y+=2}
+  if(s.goals.some(Boolean)){sec("Goals");s.goals.filter(Boolean).forEach((g,i)=>{need(6);T(`${i+1}. ${g}`,L+3,y,{s:9.5});y+=5.5});y+=2}
+  if(s.other){sec("Notes");d.splitTextToSize(s.other,W-6).forEach(l=>{need(6);T(l,AR.test(l)?R-3:L+3,y,{s:9.5,al:AR.test(l)?"right":undefined});y+=5.5})}
+  return d}
+async function planFinalPdf(btn){const label=btn?.textContent;if(btn){btn.disabled=true;btn.textContent="بيجهّز…"}
+  try{const d=await pfFinalPdf();await shareBlob(d.output("blob"),`Program - ${PL.name}.pdf`)}catch(e){console.warn("pdf",e);toast("مقدرتش أعمل الـ PDF، جرب تاني.")}
+  finally{if(btn){btn.disabled=false;btn.textContent=label}}}
+async function pfDecide(k,ok){const c=pfCustOf(k);if(!c)return;const custom=(PL.s.custom||[]).filter(x=>x!==c);if(ok)custom.push({...c,pending:false,okAt:Date.now()});else delete PL.s.sel[k];
+  PL.s.custom=custom;const pendN=custom.filter(x=>x.pending).length;
+  await S.db.doc("plans/"+PL.pid).set({custom,sel:PL.s.sel,pendN},{merge:true});PL.orig.custom=JSON.parse(JSON.stringify(custom));PL.orig.sel=JSON.parse(JSON.stringify(PL.s.sel));
+  audit("settings",ok?"وافق على حاجة جديدة في البرنامج":"رفض حاجة جديدة في البرنامج",{target:PL.name,info:c.n});toast(ok?"اتضافت للبرنامج":"اترفضت");drawPlan()}
 function pfProgress(){const s=PL.s;return `<div class="pf-goals">${[0,1,2,3].map(i=>`<label class="f">Goal ${i+1}<input data-pfg="${i}" value="${pfE(s.goals[i]||"")}" placeholder="مثلًا Pain / ROM flex / Walking"></label>`).join("")}</div>
   <div class="list">${s.notes.map((r,i)=>`<div class="pf-note"><div class="sec-title" style="margin:0"><b>#${i+1}</b><input type="date" data-pfn="date" data-i="${i}" value="${pfE(r.date||"")}" style="width:auto"><span class="sub">${pfE(r.name||"")}</span></div>
     <div class="pf-prog">${[0,1,2,3].map(j=>`<input data-pfn="g${j}" data-i="${i}" value="${pfE((r.g||[])[j]||"")}" placeholder="${pfE(s.goals[j]||`Goal ${j+1}`)}">`).join("")}</div>
@@ -785,7 +833,7 @@ function pfProgress(){const s=PL.s;return `<div class="pf-goals">${[0,1,2,3].map
   <button class="btn sm teal" data-act="pfNoteAdd">+ زوّد Progress Note النهارده</button>`}
 function drawPlan(){const d=PL.d,s=PL.s,cm=d.comments||[],ch=(d.changes||[]).slice(-15).reverse();const tab=PL.tab,cnt=r=>Object.keys(s.sel).filter(k=>k.startsWith(r+".")&&s.sel[k].on).length;
   const tabs=[["up",`Upper (${cnt("up")})`],["low",`Lower (${cnt("low")})`],["prog",`Progress Note (${s.notes.length})`],["hep",`تمارين البيت (${Object.values(s.hep.items).filter(v=>v.on).length})`],["trk",`التحسن (${(d.track||[]).length})`],["cm",`كومنتات (${cm.length})`]];
-  let body="";if(tab==="up"||tab==="low")body=(PL.edit?pfRegionEdit(tab)+pfAgentsEdit():(pfRegionView(tab)+pfAgentsView())||`<p class="sub">مفيش حاجة متعلّم عليها هنا. دوس «عدّل الفورم».</p>`);
+  let body="";if(tab==="up"||tab==="low")body=PL.edit?`<div class="pp-zoom bar"><button class="btn sm" data-act="pfZoom" data-v="-1">−</button><span class="sub">${Math.round((PL.zoom||pfZoomFit())*100)}%</span><button class="btn sm" data-act="pfZoom" data-v="1">+</button><span class="sub grow">دوس على أي حاجة تعلّم عليها</span></div><div class="pp-wrap"><div class="pp-paper" style="zoom:${PL.zoom||pfZoomFit()}">${pfRegionEdit(tab)}${pfAgentsEdit()}</div></div>`:pfFinalPaper();
   else if(tab==="prog")body=pfProgress();
   else if(tab==="hep")body=hepTab();
   else if(tab==="trk")body=trkTab();
@@ -793,15 +841,42 @@ function drawPlan(){const d=PL.d,s=PL.s,cm=d.comments||[],ch=(d.changes||[]).sli
     <label class="f">اكتب كومنت<textarea id="pl_c" rows="3" placeholder="مثلًا: العيان اتحسن في الثني، زودت التقوية"></textarea></label><button class="btn teal" data-act="planComment">ابعت الكومنت</button>
     ${ch.length?`<details style="margin-top:12px"><summary style="cursor:pointer" class="sub">التعديلات اللي حصلت (${(d.changes||[]).length})</summary><div class="list">${ch.map(c=>`<div class="row" style="cursor:default;grid-template-columns:1fr"><span class="t">${esc(c.name)} <span class="sub">${esc(fmtAt(c.at))}</span></span><span class="m">${esc(c.what)}</span></div>`).join("")}</div></details>`:""}`;
   const sh=document.querySelector("#sheetRoot .sheet"),sc=sh?.scrollTop||0,sc2=sh?.parentElement?.scrollTop||0,same=document.getElementById("pf_body")&&PL._t===tab;PL._t=tab;
-  openSheet(`البرنامج · ${PL.name}`,`<style>.pf h4{margin:12px 0 4px;padding:4px 8px;background:var(--line,#e6ebf3);border-radius:6px;font-size:14px}.pf .pf-g{font-weight:700;margin:6px 0 2px;color:var(--acc,#2b3f86)}.pf-grid{display:grid;gap:4px}.pf-it{border:1px solid var(--line,#e2e8f0);border-radius:8px;padding:6px 8px}.pf-it.on{border-color:var(--acc,#2b3f86);background:rgba(43,63,134,.06)}.pf-it label{display:flex;gap:8px;align-items:center;cursor:pointer;font-weight:600}.pf-it input[type=checkbox]{width:18px;height:18px}.pf-sub{margin-top:6px}.pf-prog{display:grid;grid-template-columns:repeat(4,1fr);gap:4px}.pf-prog input,.pf-sub{min-width:0;font-size:16px;padding:6px}.pf-ul{margin:0;padding-inline-start:18px}.pf-tbl{overflow-x:auto}.pf-tbl table{border-collapse:collapse;width:100%;font-size:13px}.pf-tbl td,.pf-tbl th{border:1px solid var(--line,#d5dbe5);padding:4px 6px;text-align:start}.pf-goals{display:grid;grid-template-columns:1fr 1fr;gap:6px}.pf-add{display:flex;gap:6px;margin-top:6px}.pf-add input{flex:1;min-width:0;font-size:16px;padding:6px}.pf-note{border:1px solid var(--line,#e2e8f0);border-radius:8px;padding:8px;margin-bottom:6px;display:grid;gap:6px}@media(max-width:420px){.pf-prog{grid-template-columns:1fr 1fr}}</style>
+  openSheet(`البرنامج · ${PL.name}`,`<style>.pp-wrap{overflow:auto;border-radius:10px;background:#dfe5ee;padding:8px;-webkit-overflow-scrolling:touch}
+.pp-paper{width:960px;background:#fff;color:#14213D;padding:14px 16px;box-shadow:0 2px 10px rgba(0,0,0,.15);font:13px/1.35 Arial,Helvetica,sans-serif}
+.pp-title{font-weight:700;font-size:15px;margin-bottom:6px}
+.pp-row{display:grid;grid-template-columns:150px 1fr;border:1px solid #556;border-bottom:0}.pp-row:last-of-type{border-bottom:1px solid #556}
+.pp-cat{background:#e2e6ec;font-weight:700;display:flex;align-items:center;padding:6px;border-inline-end:1px solid #556}
+.pp-cells{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0 8px;padding:5px 6px}
+.pp-it{padding:2px 2px;border-radius:5px}.pp-it.on{background:#e8eefc}.pp-it.pend{outline:1px dashed #c58a1d}
+.pp-it label,.pp-n label{display:flex;gap:6px;align-items:flex-start;cursor:pointer}.pp-it input[type=checkbox],.pp-n input[type=checkbox]{width:15px;height:15px;margin:1px 0 0;flex:none;accent-color:#2A4288}
+.pp-it.on span,.pp-ex tr.on .pp-n span{font-weight:700}
+.pp-rl{display:inline-flex;gap:2px;margin:2px 0 0 20px}.pp-rl button{font:700 11px Arial;border:1px solid #99a;background:#fff;border-radius:4px;padding:1px 5px;color:#334}.pp-rl button.on{background:#2A4288;color:#fff;border-color:#2A4288}
+.pp-in{display:block;width:calc(100% - 20px);margin:2px 0 0 20px;font:12px Arial;padding:2px 4px;border:1px solid #bbc;border-radius:4px;min-height:0;background:#fff;color:#111}
+.pp-pend{display:flex;gap:4px;align-items:center;flex-wrap:wrap;font:600 11px var(--f-body);color:#9a6408;margin:2px 0 0 20px}
+.pp-ex{width:100%;border-collapse:collapse;margin-top:8px;table-layout:fixed}.pp-ex th,.pp-ex td{border:1px solid #556;padding:3px 4px;font-size:12.5px;vertical-align:middle;background:transparent;color:#14213D;white-space:normal;text-align:start}
+.pp-ex th{background:#e2e6ec;text-align:center}.pp-ex th:nth-child(2){width:210px}.pp-ex th:nth-child(3),.pp-ex th:nth-child(4),.pp-ex th:nth-child(5){width:78px}.pp-ex .pp-g{width:26px;background:#e2e6ec;text-align:center;font-weight:700}.pp-ex .pp-g span{writing-mode:vertical-rl;transform:rotate(180deg)}
+.pp-ex tr.on td{background:#f1f4fd}.pp-ex td .pp-in{margin:0;width:100%}.pp-paper input{box-sizing:border-box}.pp-pend{direction:rtl;justify-content:flex-end}
+.pp-step{display:flex;align-items:center;gap:2px}.pp-step button{width:20px;height:22px;border:1px solid #99a;background:#fff;border-radius:4px;font:700 13px Arial;padding:0;color:#2A4288}.pp-step input{width:100%;min-width:0;text-align:center;font:12px Arial;padding:2px;border:1px solid #bbc;border-radius:4px;min-height:0;background:#fff;color:#111}
+.pp-paper .pf-add{display:flex;gap:6px;margin:4px 0;grid-column:1/-1}.pp-paper .pf-add input{font:12px Arial;padding:3px 6px;min-height:0;max-width:240px;background:#fff;color:#111}
+.pp-mode{margin:2px 0 8px}
+.fp-page{background:#fff;color:#14213D;border:1.5px solid #2A4288;outline:.6px solid #2A4288;outline-offset:-5px;padding:18px 18px 22px;border-radius:2px;font:14px/1.5 Arial,Helvetica,sans-serif;box-shadow:0 2px 12px rgba(0,0,0,.12)}
+.fp-head{display:flex;justify-content:space-between;gap:10px;border-bottom:1.5px solid #2A4288;padding-bottom:8px;margin-bottom:10px}.fp-head b{display:block;font-size:19px}.fp-head span{display:block;font-size:12px;color:#556}
+.fp-meta{text-align:end}.fp-meta b{font-family:var(--f-body)}
+.fp-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px}.fp-box{border:1px solid #c9d2e3;border-radius:8px;padding:8px 10px}.fp-box b{color:#2A4288;font-size:13.5px}.fp-box b span{font-weight:400;color:#667;font-size:12px}
+.fp-box ul{margin:4px 0 0;padding-inline-start:18px}.fp-box li{margin:1px 0}.fp-box i{color:#556;font-size:12px}
+.fp-sec{margin:12px 0 4px;background:#e2e7f1;padding:3px 8px;font-weight:700;border-radius:4px}
+.fp-tbl{width:100%;border-collapse:collapse}.fp-tbl th,.fp-tbl td{border:1px solid #9aa6bd;padding:4px 6px;font-size:13px;background:transparent;color:#14213D;text-align:center;white-space:normal}.fp-tbl td:first-child,.fp-tbl th:first-child{text-align:start}.fp-tbl th{background:#eef1f7}.fp-tbl small{color:#667}
+.fp-goals{display:flex;flex-wrap:wrap;gap:4px 16px}.fp-notes{white-space:pre-wrap}
+.pf h4{margin:12px 0 4px;padding:4px 8px;background:var(--line,#e6ebf3);border-radius:6px;font-size:14px}.pf .pf-g{font-weight:700;margin:6px 0 2px;color:var(--acc,#2b3f86)}.pf-grid{display:grid;gap:4px}.pf-it{border:1px solid var(--line,#e2e8f0);border-radius:8px;padding:6px 8px}.pf-it.on{border-color:var(--acc,#2b3f86);background:rgba(43,63,134,.06)}.pf-it label{display:flex;gap:8px;align-items:center;cursor:pointer;font-weight:600}.pf-it input[type=checkbox]{width:18px;height:18px}.pf-sub{margin-top:6px}.pf-prog{display:grid;grid-template-columns:repeat(4,1fr);gap:4px}.pf-prog input,.pf-sub{min-width:0;font-size:16px;padding:6px}.pf-ul{margin:0;padding-inline-start:18px}.pf-tbl{overflow-x:auto}.pf-tbl table{border-collapse:collapse;width:100%;font-size:13px}.pf-tbl td,.pf-tbl th{border:1px solid var(--line,#d5dbe5);padding:4px 6px;text-align:start}.pf-goals{display:grid;grid-template-columns:1fr 1fr;gap:6px}.pf-add{display:flex;gap:6px;margin-top:6px}.pf-add input{flex:1;min-width:0;font-size:16px;padding:6px}.pf-note{border:1px solid var(--line,#e2e8f0);border-radius:8px;padding:8px;margin-bottom:6px;display:grid;gap:6px}@media(max-width:420px){.pf-prog{grid-template-columns:1fr 1fr}}</style>
   ${d.updatedAt?`<p class="sub" style="margin:0">آخر تعديل: ${esc(d.updatedName||"")} · ${esc(fmtAt(d.updatedAt))}</p>`:""}
   <button class="btn sm" data-act="patFile" data-id="${PL.pid}" data-name="${pfE(PL.name)}" style="margin:4px 0;gap:6px">${ico("folder")}ملف العيان الكامل</button>
   <label class="f">Diagnosis<input id="pl_dx" dir="ltr" value="${pfE(s.dx)}" ${PL.edit?"":"readonly"} placeholder="مثلًا Lt knee OA"></label>
   <div class="seg" style="margin:6px 0;flex-wrap:wrap">${tabs.map(([k,l])=>`<button class="btn sm ${tab===k?"primary":""}" data-act="pfTab" data-id="${k}">${l}</button>`).join("")}</div>
+  ${tab==="up"||tab==="low"?`<div class="seg pp-mode"><button class="btn sm ${PL.edit?"primary":""}" data-act="pfEdit">الورقة كاملة (علّم)</button><button class="btn sm ${!PL.edit?"primary":""}" data-act="pfView">الورقة النهائية</button></div>`:""}
   <div class="pf" id="pf_body" dir="ltr" style="text-align:left">${body}</div>
   ${tab==="up"||tab==="low"?`<label class="f">Other / ملاحظات<textarea id="pl_other" rows="2" ${PL.edit?"":"readonly"}>${pfE(s.other)}</textarea></label>`:""}
   <div class="err" id="formErr"></div>
-  ${tab!=="cm"&&tab!=="trk"?`<div class="bar" style="position:sticky;bottom:0;background:var(--bg,#f4f7fb);padding:8px 0">${(tab==="up"||tab==="low")&&!PL.edit?`<button class="btn" data-act="pfEdit">عدّل الفورم</button>`:""}${!PL.edit&&PL.d.updatedAt&&tab!=="hep"?`<button class="btn" data-act="planPdf">PDF / طباعة</button>`:""}<button class="btn primary" data-act="planSave">حفظ</button>${PL.edit&&(tab==="up"||tab==="low")?`<button class="btn" data-act="pfView">اعرض المختار بس</button>`:""}</div>`:""}`,
+  ${tab!=="cm"&&tab!=="trk"?`<div class="bar" style="position:sticky;bottom:0;background:var(--bg,#f4f7fb);padding:8px 0">${(tab==="up"||tab==="low")&&PL.d.updatedAt?`<button class="btn" data-act="${PL.edit?"planPdf":"planFinalPdf"}">${PL.edit?"PDF الورقة كاملة":"PDF الورقة النهائية"}</button>`:""}${tab==="prog"&&PL.d.updatedAt?`<button class="btn" data-act="planPdf">PDF</button>`:""}<button class="btn primary" data-act="planSave">حفظ</button></div>`:""}`,
   root=>{if(same){root.scrollTop=sc;if(root.parentElement)root.parentElement.scrollTop=sc2}root.addEventListener("input",pfInput);root.addEventListener("change",pfInput)})}
 function pfInput(e){const x=e.target,s=PL.s;if(x.dataset.hep){if(x.dataset.hep==="on"&&e.type!=="change")return;if(hepInput(x)==="redraw")drawPlan();return}if(x.id==="pl_dx"){s.dx=x.value;return}if(x.id==="pl_other"){s.other=x.value;return}
   if(x.dataset.pfg!=null){s.goals[+x.dataset.pfg]=x.value;return}
@@ -811,14 +886,17 @@ function pfInput(e){const x=e.target,s=PL.s;if(x.dataset.hep){if(x.dataset.hep==
   if(f[0]==="p"&&f.length===2){v.p=v.p||["","","",""];v.p[+f[1]]=x.value}else v[f]=x.value}
 function pfDiff(a,b){const out=[],keys=new Set([...Object.keys(a.sel),...Object.keys(b.sel)]);
   for(const k of keys){const o=a.sel[k],n=b.sel[k];const on1=!!o?.on,on2=!!n?.on;if(!on1&&on2)out.push(`زوّد ${pfLabel(k,n)}`);else if(on1&&!on2)out.push(`شال ${pfLabel(k,o)}`);
-    else if(on1&&on2){const f=v=>JSON.stringify([v.side||"",v.note||"",v.area||"",v.time||"",...(v.p||[]).map(x=>x||"")].join("|"));if(f(o)!==f(n)){const pi=[0,1,2,3].filter(i=>((o.p||[])[i]||"")!==((n.p||[])[i]||""));out.push(pi.length&&f({...o,p:[]})===f({...n,p:[]})?`${pfName(k)}: Progress ${pi.map(i=>i+1).join("،")}`:`عدّل ${pfLabel(k,n)}`)}}}
+    else if(on1&&on2){const f=v=>JSON.stringify([v.side||"",v.note||"",v.area||"",v.time||"",v.sets||"",v.reps||"",v.kg||"",...(v.p||[]).map(x=>x||"")].join("|"));if(f(o)!==f(n)){const pi=[0,1,2,3].filter(i=>((o.p||[])[i]||"")!==((n.p||[])[i]||""));out.push(pi.length&&f({...o,p:[]})===f({...n,p:[]})?`${pfName(k)}: Progress ${pi.map(i=>i+1).join("،")}`:`عدّل ${pfLabel(k,n)}`)}}}
+  const nc=(b.custom||[]).filter(x=>!(a.custom||[]).some(o=>o.n===x.n&&o.c===x.c&&o.r===x.r));if(nc.length)out.push(`طلب يضيف: ${nc.map(x=>x.n).join("، ")}`);
   if(a.dx!==b.dx)out.push("عدّل Diagnosis");if(a.other!==b.other)out.push("عدّل الملاحظات");if(JSON.stringify(a.goals)!==JSON.stringify(b.goals))out.push("عدّل الـGoals");
   if(JSON.stringify({i:(a.hep||{}).items||{},n:(a.hep||{}).note||"",x:(a.hep||{}).sex||""})!==JSON.stringify({i:b.hep.items,n:b.hep.note||"",x:b.hep.sex||""})){const on=Object.keys(b.hep.items).filter(k=>b.hep.items[k].on);out.push(`تمارين البيت: ${on.map(k=>HEPI[k]?.n||k).join("، ")||"اتشالت"}`)}
   if(b.notes.length>a.notes.length)out.push(`زوّد Progress Note #${b.notes.length}`);else if(JSON.stringify(a.notes)!==JSON.stringify(b.notes))out.push("عدّل Progress Note");
   return out}
 async function planSave(){const s=PL.s;s.notes=s.notes.filter(r=>r.date||r.note||(r.g||[]).some(Boolean));const diff=pfDiff(PL.orig,s);if(!diff.length)return setErr("مفيش حاجة اتغيرت");
   const me=meName(),at=Date.now(),ch={by:S.mySid||S.role,name:me,at,what:diff.slice(0,12).join(" · ")+(diff.length>12?` · و${diff.length-12} كمان`:"")};
-  await S.db.doc("plans/"+PL.pid).set({pid:PL.pid,name:PL.name,sel:s.sel,goals:s.goals,notes:s.notes,dx:s.dx,other:s.other,custom:s.custom||[],hep:s.hep,updatedAt:at,updatedBy:S.mySid||S.role,updatedName:me,...(PL.d.createdAt?{}:{createdAt:at,createdName:me}),changes:firebase.firestore.FieldValue.arrayUnion(ch)},{merge:true});
+  const pendN=(s.custom||[]).filter(x=>x.pending).length,newPend=(s.custom||[]).filter(x=>x.pending&&!(PL.orig.custom||[]).some(o=>o.n===x.n&&o.c===x.c&&o.r===x.r));
+  if(newPend.length)alertOwner(`${me} عايز يضيف للبرنامج`,`${PL.name}: ${newPend.map(x=>x.n).join("، ")} · مستني موافقتك`,4);
+  await S.db.doc("plans/"+PL.pid).set({pid:PL.pid,name:PL.name,sel:s.sel,goals:s.goals,notes:s.notes,dx:s.dx,other:s.other,custom:s.custom||[],hep:s.hep,pendN,updatedAt:at,updatedBy:S.mySid||S.role,updatedName:me,...(PL.d.createdAt?{}:{createdAt:at,createdName:me}),changes:firebase.firestore.FieldValue.arrayUnion(ch)},{merge:true});
   if(S.role!=="owner")alertOwner(`${me} عدّل البرنامج`,`${PL.name}: ${diff.length} تعديل`,3);
   toast("البرنامج اتحفظ ✓");if(S.role==="doctor"){closeSheet();S.tab=defaultTab();render();window.scrollTo(0,0)}else await sheetPlan(PL.pid,PL.name)}
 async function planComment(){const text=val("pl_c").trim();if(!text)return setErr("اكتب الكومنت الأول");const me=meName();
@@ -840,16 +918,16 @@ async function pfPdf(){await loadScript("vendor/jspdf.umd.min.js");const {jsPDF}
   const txt=(t,x,y,o={})=>{d.setFont("helvetica",o.b?"bold":"normal");d.setFontSize(o.s||7.5);d.text(String(t),x,y,o.al?{align:o.al}:undefined)};
   const head=(title)=>{deco();d.setFont("ar","bold");d.setFontSize(12);d.text(`الاسم: ${PL.name}`,R,9,{align:"right"});txt(`•  ${title}`,L+2,9,{b:1,s:10});
     if(s.dx){txt(`Diagnosis: ${s.dx}`,L+95,9,{s:8.5})}return 12};
-  const itemTxt=(k,n)=>{const v=sel[k];if(!v?.on)return n;return n+(v.side?` [${v.side==="Both"?"Rt+Lt":v.side}]`:"")+(v.note?` [${v.note}]`:"")};
+  const itemTxt=(k,n)=>{const v=sel[k];if(!v?.on||pfPend(k))return n;return n+(v.side?` [${v.side==="Both"?"Rt+Lt":v.side}]`:"")+(v.note?` [${v.note}]`:"")};
   const region=(r)=>{const R_=PF[r];let y=head(R_.title);const lw=40,cw=(W-lw)/4,lh=3.6;
     for(const [c,t] of PF_CATS){const L_=pfList(r,c).map(x=>x.n);const per=Math.ceil(L_.length/4),cols=[0,1,2,3].map(i=>L_.slice(i*per,(i+1)*per));
       const rows=Math.max(1,...cols.map(cl=>cl.reduce((a,n)=>a+d.splitTextToSize(itemTxt(`${r}.${c}.${n}`,n),cw-6).length,0)));const h=rows*lh+2;
       d.setFillColor(226,230,236);d.rect(L,y,lw,h,"F");d.setDrawColor(60);d.rect(L,y,W,h);txt(t,L+2,y+h/2+1.2,{b:1,s:9});
-      cols.forEach((cl,i)=>{const x=L+lw+i*cw;d.line(x,y,x,y+h);let yy=y+lh;for(const n of cl){const k=`${r}.${c}.${n}`,on=!!sel[k]?.on;box(x+1.5,yy,on);const ls=d.splitTextToSize(itemTxt(k,n),cw-6);ls.forEach((l,j)=>txt(l,x+5,yy+j*lh,{b:on}));yy+=ls.length*lh}});y+=h}
+      cols.forEach((cl,i)=>{const x=L+lw+i*cw;d.line(x,y,x,y+h);let yy=y+lh;for(const n of cl){const k=`${r}.${c}.${n}`,on=pfOn(k);box(x+1.5,yy,on);const ls=d.splitTextToSize(itemTxt(k,n),cw-6);ls.forEach((l,j)=>txt(l,x+5,yy+j*lh,{b:on}));yy+=ls.length*lh}});y+=h}
     /* exercise table */
     const EXG=pfExGroups(r),nEx=EXG.reduce((a,[,x])=>a+x.length,0),gw=7,ew=40,pw=(W-gw-ew)/4,rh=Math.min(5.6,(PH-8-y-5-(r==="low"?(s.other?20:15):0))/nEx);d.setFillColor(226,230,236);d.rect(L,y,W,5,"F");d.rect(L,y,W,5);txt("Exercise",L+2,y+3.6,{b:1,s:9});
     for(let i=0;i<4;i++){const x=L+gw+ew+i*pw;d.line(x,y,x,y+5);txt(`Progress ${i+1}`,x+pw/2,y+3.6,{b:1,s:9,al:"center"})}y+=5;
-    for(const [g,Ls] of EXG){const y0=y;for(const n of Ls){const k=`${r}.ex.${g}.${n}`,v=sel[k],on=!!v?.on;d.rect(L+gw,y,W-gw,rh);box(L+gw+1.5,y+rh/2+1.2,on);txt(n,L+gw+5,y+rh/2+1.2,{b:on});
+    for(const [g,Ls] of EXG){const y0=y;for(const n of Ls){const k=`${r}.ex.${g}.${n}`,v=sel[k],on=pfOn(k);d.rect(L+gw,y,W-gw,rh);box(L+gw+1.5,y+rh/2+1.2,on);txt(on&&pfDose(v)?`${n}  [${pfDose(v)}]`:n,L+gw+5,y+rh/2+1.2,{b:on,s:on&&pfDose(v)?6.5:7.5});
         for(let i=0;i<4;i++){const x=L+gw+ew+i*pw;d.line(x,y,x,y+rh);const t=(v?.p||[])[i]||"";if(t)txt(d.splitTextToSize(t,pw-2)[0],x+1.2,y+rh/2+1.2,{s:7})}y+=rh}
       d.setFillColor(226,230,236);d.rect(L,y0,gw,y-y0,"FD");
       if(g){d.setFont("helvetica","bold");d.setFontSize(7);d.setFillColor(226,230,236);d.rect(L,y0,gw,y-y0,"FD");d.text(g,L+gw/2+1.2,(y0+y)/2+d.getTextWidth(g)/2,{angle:90})}}
@@ -2449,7 +2527,7 @@ function vDash(){
   const cnt=k=>team.filter(x=>x.st===k).length,late=team.filter(x=>x.st==="notyet"&&/متأخر/.test(x.pill)).length;
   const DM=dayMoney(x=>x===d),cash=DM.cash,insta=DM.insta; // sessions paid at the desk + payments, same as the day's close
   const earlyIn=Object.values(S.att).filter(r=>r.date>=addDays(d,-14)&&earlyInPending(r)),early=Object.values(S.att).filter(earlyPending),calls=callsOpen().filter(c=>c.due<=d),unrec=Object.values(S.appts).filter(needsRecord).length;
-  const pend=early.length+earlyIn.length+calls.length+(unrec?1:0);
+  const pplans=Object.values(S.pendPlans||{}).filter(x=>x.pendN>0),pend=early.length+earlyIn.length+calls.length+(unrec?1:0)+pplans.length;
   const tile=(ic,cls,n,l,act,extra="")=>`<button class="dtile" data-act="${act}" ${extra}><span class="dic ${cls}">${ico(ic)}</span><span><b>${n}</b><small>${l}</small></span></button>`;
   const av=s=>`<span class="dav">${esc((s.name||"").replace(/^د\.?\s*/,"").trim().slice(0,1))}</span>`;
   const pr=(ic,cls,t,m,pill,act="",id="")=>`<${act?`button data-act="${act}" data-id="${esc(id)}" data-k="${esc(id)}"`:"div"} class="drow"><span class="dav ${cls}">${ico(ic)}</span><span class="grow"><b>${t}</b><small>${m}</small></span>${pill||""}</${act?"button":"div"}>`;
@@ -2473,6 +2551,7 @@ function vDash(){
   <div class="panel" id="dPend" ${pend?'style="border-color:var(--warn)"':""}><h2>مستني تأكيدك</h2><div class="dlist">
     ${early.map(r=>{const id=r.date+"_"+r.staffId;return `<div class="drow"><span class="dav a">${ico("out")}</span><span class="grow"><b>${esc(staffName(r.staffId))} مشي ${r.date===d?"":esc(dayShort(r.date))+" "}${esc(tShow(r.out))}</b><small>قال «المركز مشّاني» · كان لسه عنده ${casesLeft(r)} حالة</small><span class="bar" style="margin-top:6px"><button class="btn sm teal" data-act="earlyOk" data-id="${esc(id)}" data-v="1">أيوه أنا مشّيته</button><button class="btn sm" data-act="earlyOk" data-id="${esc(id)}" data-v="0">لأ، لحد ما مشي</button></span></span></div>`}).join("")}
     ${earlyIn.map(r=>{const id=r.date+"_"+r.staffId;return `<div class="drow"><span class="dav a">${ico("in")}</span><span class="grow"><b>${esc(staffName(r.staffId))} جه ${r.date===d?"":esc(dayShort(r.date))+" "}${esc(tShow(r.in))} بدري</b><small>الميعاد ${esc(tShow(fmtMin(shiftStart(r.staffId,r.date))))} ومفيش حالة قبلها</small><span class="bar" style="margin-top:6px"><button class="btn sm teal" data-act="earlyInOk" data-id="${esc(id)}" data-v="1">أنا قلتله ييجي بدري</button><button class="btn sm" data-act="earlyInOk" data-id="${esc(id)}" data-v="0">لأ، من ميعاده</button></span></span></div>`}).join("")}
+    ${pplans.map(x=>{const L=(x.custom||[]).filter(c=>c.pending);return `<button class="drow" data-act="plan" data-id="${esc(x.pid||x.id)}" data-name="${esc(x.name||"")}"><span class="dav a">${ico("program")}</span><span class="grow"><b>إضافة في برنامج ${esc(x.name||"")}</b><small>${esc([...new Set(L.map(c=>c.byName||""))].join("، "))}: ${esc(L.map(c=>c.n).join("، "))}</small></span><span class="pill a">وافق ›</span></button>`}).join("")}
     ${calls.length?pr("calls","a",`${calls.length} مكالمة متابعة النهارده`,esc(calls.slice(0,3).map(callWho).join("، ")),`<span class="pill a">›</span>`,"sGo","calls"):""}
     ${unrec?pr("review","a",`${unrec} جلسة خلصت ومستنية التأكيد`,"عند ريهام في جلسات اليوم",`<span class="pill a">›</span>`,"sGo","sessions"):""}
     ${!pend?`<p class="sub" style="margin:0">مفيش حاجة مستنياك.</p>`:""}</div></div>`;
@@ -4590,7 +4669,7 @@ document.addEventListener("change",e=>{
   if(id==="auWho"||id==="auKind"||id==="seeDoc"||id==="noteDoc"){S.ui[id]=e.target.value;e.target.blur();render()}
   if(e.target.dataset.act==="srcScope"){S.ui.srcAll=e.target.value==="all";e.target.blur();render()}
 });
-const OWNER_ACTS=new Set(["todayMoney","earlyInOk","acctSync","restorePay","restorePaySave","earlyOk","toggleLate","lateEntries","extMarkPaid","editShift","saveShift","shiftCopy","sessCount","expAna","dailyRev","dailyRevPdf","dailyRevWa","dayRep","dayRepWa","dayWa","dayCopy","openDay","waCompare","askReview","reviewLinkSave","rentEdit","rentSave","rentOk","setGeo","toggleGeo","saveCfg","backup","setupAlerts","toggleAlerts","testAlert","setBackfill","stopBackfill","delStaff","lockMonth","unlockMonth","mStat","tagPack","reviewCounts","rvFix","rvPack","lymphFix","mennaFix","mennaMove","mennaAdd","mennaClose","hadeerSave","extMerge","preComm","pcRead","pcSave","attTo10","dropDeduct","newInst","saveInst","payInst","unpayInst","delInst","extUnpayPeriod","octReset","addBonus","saveBonus","delBonus","monthReport","setAdjust","clearAdjust","addFixed","delFixed","pubPay","bkLater","restoreMerge","restoreExact","drawerOpen","okDup","delDupAppt","doImport","hideImport","moveOwner","absence","saveLeave","warnings","saveWarning","delWarning","newExt","editExt","saveExt","extUnpay","addRate","rmRate","extManual","saveExtManual","delExtManual","settleExtManual","extPaste","saveExtPaste"]);
+const OWNER_ACTS=new Set(["pfOk","pfNo","todayMoney","earlyInOk","acctSync","restorePay","restorePaySave","earlyOk","toggleLate","lateEntries","extMarkPaid","editShift","saveShift","shiftCopy","sessCount","expAna","dailyRev","dailyRevPdf","dailyRevWa","dayRep","dayRepWa","dayWa","dayCopy","openDay","waCompare","askReview","reviewLinkSave","rentEdit","rentSave","rentOk","setGeo","toggleGeo","saveCfg","backup","setupAlerts","toggleAlerts","testAlert","setBackfill","stopBackfill","delStaff","lockMonth","unlockMonth","mStat","tagPack","reviewCounts","rvFix","rvPack","lymphFix","mennaFix","mennaMove","mennaAdd","mennaClose","hadeerSave","extMerge","preComm","pcRead","pcSave","attTo10","dropDeduct","newInst","saveInst","payInst","unpayInst","delInst","extUnpayPeriod","octReset","addBonus","saveBonus","delBonus","monthReport","setAdjust","clearAdjust","addFixed","delFixed","pubPay","bkLater","restoreMerge","restoreExact","drawerOpen","okDup","delDupAppt","doImport","hideImport","moveOwner","absence","saveLeave","warnings","saveWarning","delWarning","newExt","editExt","saveExt","extUnpay","addRate","rmRate","extManual","saveExtManual","delExtManual","settleExtManual","extPaste","saveExtPaste"]);
 const ATT_ACTS=new Set(["editAtt","saveAtt","delAtt"]);
 const ADMIN_ACTS=new Set(["acctDisc","pendToPack","savePendToPack","rvOk","rvPreOk","rvPreOkAll","rvPre","rmPkDisc","rvPaper","rvCnt","pastCame","pastToggle","search","sGo","sMore","dGo","finRep","finRepGo","newCall","editCall","saveCall","delCall","callSeg","fixCall","delCallLog","lateExempt","saveLateExempt","rvExam","payerMove","impPaper","impSave","lost","lostRemind","lostBook","lostOff","debts","debtSort","debtRemind","acctLink","acctFix","pendList","pendOpen","quickArrive","quickCancel","doCancel","openSession","saveSession","newWalkin","saveWalkin","newAppt","editAppt","saveAppt","apptConfirm","saveApptConfirm","apptArrive","apptFinish","apptNoShow","apptCancel","sellPack","saveSellPack","cancelPack","doCancelPack","refundPack","saveRefund","discount","saveDiscount","quickAdd","saveQuick","pasteList","savePaste","newPackType","editPackType","savePackType","delPackType","newVisit","editVisit","saveVisit","delVisit","newPay","payFor","payPack","statList","newPayerType","editPayerType","savePayerType","payerPay","savePayerPay","payerBill","payerPreview","payerIssue","payerOldBill","remind","newRate","editRate","saveRate","delRate","editPackUse","savePackUse","newInvoice","newReport","openReport","rpSave","rpDel","extPeriod","extPay","extPayAll","editPay","savePay","delPay","review","reviewDone","approve","reject","newPatient","openPatient","savePatient","delPatient","newExp","editExp","saveExp","delExp","newStaff","editStaff","saveStaff","makeLogin","saveLogin","newType","editType","saveType","delType"]);
 document.addEventListener("click",async e=>{
@@ -4838,7 +4917,12 @@ document.addEventListener("click",async e=>{
     case "patFilePdf":patFilePdf(t);break;
     case "pfCustom":{const [r,c]=id.split("|"),inp=document.getElementById(`pfc_${r||"ag"}_${c}`),n=(inp?.value||"").trim().replace(/[.|]/g," ");if(!n){toast("اكتب اسم الحاجة الأول");break}
       const k=c==="ag"?`ag.${n}`:c==="ex"?`${r}.ex.Other.${n}`:`${r}.${c}.${n}`;if(PFI[k]||PL.s.sel[k]){toast("موجودة في الفورم");break}
-      PL.s.custom=[...(PL.s.custom||[]),{r:r||null,c,n}];PL.s.sel[k]={on:true};drawPlan();break}
+      PL.s.custom=[...(PL.s.custom||[]),{r:r||null,c,n,...(S.role==="owner"?{}:{pending:true,by:S.mySid||S.role,byName:meName(),at:Date.now()})}];PL.s.sel[k]={on:true};
+      if(S.role!=="owner")toast("اتضافت، ومستنية موافقة د. محي بعد ما تحفظ");drawPlan();break}
+    case "pfOk":case "pfNo":guard(t,()=>pfDecide(id,a==="pfOk"));break;
+    case "planFinalPdf":planFinalPdf(t);break;
+    case "pfZoom":{PL.zoom=Math.min(1.6,Math.max(.4,Math.round(((PL.zoom||pfZoomFit())+(+t.dataset.v)*.1)*10)/10));drawPlan();break}
+    case "pfStep":{const v=PL.s.sel[id]=PL.s.sel[id]||{on:true},f=t.dataset.f,step=f==="kg"?0.5:1;v[f]=String(Math.max(0,Math.round(((+v[f]||0)+(+t.dataset.v)*step)*10)/10)||"");drawPlan();break}
     case "hepSex":PL.s.hep.sex=id;drawPlan();break;
     case "hepSend":hepSend();break;
     case "hepPdf":hepPdf(t);break;
