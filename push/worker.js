@@ -73,6 +73,7 @@ export default {
         } catch (e) { errs.push(sid + ":" + e.message) }
       }
     }
+    console.log(JSON.stringify({ to, sent, gone, errs }));
     return json({ sent, gone, errs });
   }
 };
