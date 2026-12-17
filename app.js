@@ -6,11 +6,11 @@ const AD_SOURCES=["إعلان فيسبوك","إعلان إنستجرام","تي�
 const EXP_CATS=["استرداد مبلغ","إيجار","كهرباء ومياه وغاز","أدوات ومستلزمات","صيانة","إعلانات وتسويق","إنترنت وتليفون","نظافة وضيافة","مواصلات","أخرى"];
 const METHODS={cash:"كاش",instapay:"InstaPay",transfer:"تحويل / شيك"};
 const ROLE_NAMES={doctor:"دكتور",secretary:"استقبال",owner:"صاحب المركز"};
-const CFG=window.STRIDE_FIREBASE_CONFIG||{};
+let CFG=window.STRIDE_FIREBASE_CONFIG||{};
 const DOMAIN="users.stride-clinic.app";
 const USER_RE=/^[a-z0-9._\-]{3,30}$/;
 const LOG_KEEP_DAYS=60;
-const APP_VERSION="17 ديسمبر · 191";
+const APP_VERSION="17 ديسمبر · 192";
 /* ---------- state ---------- */
 const S={db:null,auth:null,uid:null,profile:null,role:null,mySid:null,settingUp:false,setupDone:null,
   staff:{},types:[],prices:{},pdir:{},patients:{},log:{},config:null,users:{},usernames:{},myUsername:"",
@@ -75,9 +75,15 @@ function sched(){if(rq)return;rq=true;requestAnimationFrame(()=>{rq=false;if(edi
 document.addEventListener("focusout",()=>setTimeout(()=>{if(needRender&&!editingMain()){needRender=false;render()}},60));
 /* ---------- boot & auth ---------- */
 function showFatal(t,s){document.getElementById("main").innerHTML=`<div class="empty"><b>${esc(t)}</b>${esc(s)}</div>`}
+function loadScript(src){return new Promise((ok,no)=>{const x=document.createElement("script");x.src=src+(src.includes("?")?"&":"?")+"r="+Date.now();x.onload=ok;x.onerror=no;document.head.appendChild(x)})}
+let bootTry=0;
+function bootRetry(){ // a file didn't arrive (weak net when the app opened): fetch it again by itself instead of showing an error
+  bootTry++;if(bootTry>4)return showFatal("النت ضعيف ومش قادر يفتح","اتأكد إن النت شغال، وبعدين اقفل الأبلكيشن وافتحه تاني.");
+  document.getElementById("main").innerHTML=`<div class="empty"><b>بيفتح…</b>النت بطيء شوية، بيحاول تاني.</div>`;
+  setTimeout(async()=>{try{const fb="https://www.gstatic.com/firebasejs/10.12.2/firebase-";if(!window.firebase)await loadScript(fb+"app-compat.js");if(!firebase.auth)await loadScript(fb+"auth-compat.js");if(!firebase.firestore)await loadScript(fb+"firestore-compat.js");if(!window.STRIDE_FIREBASE_CONFIG)await loadScript("config.js")}catch(e){}CFG=window.STRIDE_FIREBASE_CONFIG||{};boot()},1200*bootTry)}
 function boot(){
-  if(!window.firebase)return showFatal("مش قادر يحمّل Firebase","اتأكد إن النت شغال وافتح الصفحة تاني.");
-  if(!CFG.apiKey||/PASTE/.test(CFG.apiKey))return showFatal("لسه ما اتحطش إعداد Firebase","افتح ملف config.js وحط فيه بيانات مشروعك (الخطوة 4 في دليل التركيب).");
+  if(!window.firebase||!firebase.auth||!firebase.firestore)return bootRetry();
+  if(!CFG.apiKey||/PASTE/.test(CFG.apiKey))return bootRetry();
   firebase.initializeApp(CFG);S.auth=firebase.auth();S.db=firebase.firestore();
   S.db.enablePersistence({synchronizeTabs:true}).catch(()=>{});fastWrites();
   S.auth.onAuthStateChanged(onAuth);
