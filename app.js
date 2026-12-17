@@ -10,7 +10,7 @@ const CFG=window.STRIDE_FIREBASE_CONFIG||{};
 const DOMAIN="users.stride-clinic.app";
 const USER_RE=/^[a-z0-9._\-]{3,30}$/;
 const LOG_KEEP_DAYS=60;
-const APP_VERSION="17 ديسمبر · 177";
+const APP_VERSION="17 ديسمبر · 178";
 /* ---------- state ---------- */
 const S={db:null,auth:null,uid:null,profile:null,role:null,mySid:null,settingUp:false,setupDone:null,
   staff:{},types:[],prices:{},pdir:{},patients:{},log:{},config:null,users:{},usernames:{},myUsername:"",
@@ -1891,7 +1891,7 @@ async function frPdf(F){await loadScript("vendor/jspdf.umd.min.js");const {jsPDF
     y+=1;para(`وبناءً على ما سبق، تم عمل ${F.count} جلسة علاج طبيعي`,R,y,W,false,12,6.5)}
   if(F.mode!=="rep"){deco();font(true,14);para(F.t.title,PW/2+ww(F.t.title,true,14)/2,26,W,true,14,7);
     let y=36;
-    font(false,10.5);line(words(`الاسم: ${F.name}${F.no?` · رقم: ${F.no}`:""}`),R,y,false,10.5);y+=4;
+    font(false,10.5);line(words(`الاسم: ${F.name}`),R,y,false,10.5);y+=4;
     const cw=[W*.44,W*.3,W*.26],rh=7.4*K,LIM=PH-56,head=["رقم الجلسة","تاريخ الجلسة","سعر الجلسة"];
     const row=(cells,kind)=>{let x=R;cells.forEach((c,i)=>{const w=kind==="tot"&&i===0?cw[0]+cw[1]:cw[i];if(kind==="tot"&&i===1)return;
         if(kind==="head"){d.setFillColor(206,211,221);d.rect(x-w,y,w,rh,"F")}d.setDrawColor(60);d.setLineWidth(.2);d.rect(x-w,y,w,rh);
@@ -1914,11 +1914,11 @@ async function finRepGo(pid){const p=S.patients[pid];if(!p)return;const mode=rad
     <div class="rf"><b>الاسم:</b> ${esc(p.name)}</div>${line("التشخيص بعد الفحص:",t.diag)}${line("بعد الفحص الإكلينيكي والأشعة تبيّن وجود:",t.find)}${line("الخطة العلاجية:",t.plan)}
     <div class="rf" style="margin-top:10px">وبناءً على ما سبق، تم عمل ${sess.length} جلسة علاج طبيعي</div></div>`,marks,t);
   const bill=frPage(`<div class="rtitle" style="text-decoration:none;font-size:1.15em;margin-top:6mm">${esc(t.title)}</div>
-    <div class="rhead" style="font-size:13px;margin-bottom:4px"><b>الاسم:</b> ${esc(p.name)}${no?` · <b>رقم:</b> ${no}`:""}</div>
+    <div class="rhead" style="font-size:13px;margin-bottom:4px"><b>الاسم:</b> ${esc(p.name)}</div>
     <table class="rt"><thead><tr><th>رقم الجلسة</th><th>تاريخ الجلسة</th><th>سعر الجلسة</th></tr></thead><tbody>
     ${(()=>{let n=0;return R.map(r=>`<tr><td>${r.exam?"الكشف":"الجلسة "+arOrd(++n)}</td><td dir="ltr">${dmy(r.date)}</td><td>${r.price}</td></tr>`).join("")})()}
     <tr class="tot"><td colspan="2">الإجمالي</td><td>${Math.round(total)}</td></tr></tbody></table>`,marks,t);
-  let n=0;PRINTSPEC={file:`تقرير حسابي - ${p.name}${no?" - "+no:""}`,fr:{mode,st,name:p.name,t,font:t.font,k:+t.fs||1,no,count:sess.length,total,rows:R.map(r=>({label:r.exam?"الكشف":"الجلسة "+arOrd(++n),date:r.date,price:r.price}))}};
+  let n=0;PRINTSPEC={file:`تقرير حسابي - ${p.name}`,fr:{mode,st,name:p.name,t,font:t.font,k:+t.fs||1,no,count:sess.length,total,rows:R.map(r=>({label:r.exam?"الكشف":"الجلسة "+arOrd(++n),date:r.date,price:r.price}))}};
   closeSheet();showPrint(mode==="bill"?bill:mode==="rep"?rep:rep+bill)}
 async function pdfOut(btn,how){const sp=PRINTSPEC;if(!sp?.fr)return;const label=btn.textContent;btn.disabled=true;btn.textContent="بيجهّز…";
   const w=how==="open"?window.open("","_blank"):null; // open the tab while the tap still counts, fill it when the file is ready
