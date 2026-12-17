@@ -75,6 +75,15 @@ service cloud.firestore {
     match /pdir/{pid}   { allow read: if isStaff(); allow write: if isAdmin(); }
     // treatment program: every doctor can read it, edit it and comment; only the owner and Reham can delete it
     match /plans/{pid}  { allow read, create, update: if isStaff(); allow delete: if isAdmin(); }
+    // notes from the owner / Reham to one person or everyone; the reader can only mark them seen
+    match /msgs/{id} {
+      allow read: if isAdmin() || (isStaff() && (resource.data.to == mySid() || resource.data.to == 'all'));
+      allow create: if isAdmin() && request.resource.data.from == mySid();
+      allow delete: if isAdmin();
+      allow update: if isAdmin() || (isStaff() && (resource.data.to == mySid() || resource.data.to == 'all')
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['seen'])
+        && request.resource.data.seen.diff(resource.data.seen).affectedKeys().hasOnly([mySid()]));
+    }
 
     // ---- owner + Reham only ----
     match /cfg/{doc}        { allow read, write: if isAdmin(); }

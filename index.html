@@ -75,6 +75,9 @@ html,body{overscroll-behavior-y:contain}
 .qa:active{transform:scale(.97)}.qa .dic{width:40px;height:40px}.qa .ico{width:21px;height:21px}
 .sheet .qa{background:var(--sunk);box-shadow:none}
 .btn .ico{width:18px;height:18px}
+.msgs{display:grid;gap:8px;margin-bottom:12px}.msg{display:flex;gap:10px;align-items:flex-start;background:var(--warn-soft);border:1px solid var(--warn);border-radius:14px;padding:10px 12px}
+.msg .grow{flex:1;min-width:0;display:grid;gap:2px}.msg small,.drow small{color:var(--muted);font-size:12px}.msg-t{white-space:pre-wrap;font-size:14.5px;color:var(--ink)}
+.ibtn.sm{width:32px;height:32px;border-radius:10px;background:var(--sunk);color:var(--accent)}.ibtn.sm .ico{width:17px;height:17px}
 @media print{
   @page{size:A5;margin:0}
   body>*:not(#printRoot){display:none!important}

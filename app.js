@@ -10,7 +10,7 @@ const CFG=window.STRIDE_FIREBASE_CONFIG||{};
 const DOMAIN="users.stride-clinic.app";
 const USER_RE=/^[a-z0-9._\-]{3,30}$/;
 const LOG_KEEP_DAYS=60;
-const APP_VERSION="17 ديسمبر · 182";
+const APP_VERSION="17 ديسمبر · 183";
 /* ---------- state ---------- */
 const S={db:null,auth:null,uid:null,profile:null,role:null,mySid:null,settingUp:false,setupDone:null,
   staff:{},types:[],prices:{},pdir:{},patients:{},log:{},config:null,users:{},usernames:{},myUsername:"",
@@ -144,6 +144,8 @@ function setupRoleSubs(){
       if(S.perms.edits)r.push(c("audit").where("whoRole","==","doctor").onSnapshot(q=>{const o=toObj(q),cut=Date.now()-90*864e5;for(const k in o)if((o[k].t||0)<cut)delete o[k];S.dAudit=o;sched()},bad))}
     else if(S.perms?.edits){S.seeErr=false;r.push(c("audit").where("whoRole","==","doctor").onSnapshot(q=>{const o=toObj(q),cut=Date.now()-90*864e5;for(const k in o)if((o[k].t||0)<cut)delete o[k];S.dAudit=o;sched()},e=>{console.warn(e);S.seeErr=true;sched()}))}
   }
+  if(isAdmin())r.push(sub(c("msgs").where("at",">=",Date.now()-30*864e5),o=>S.msgs=o));
+  else r.push(sub(c("msgs").where("to","in",[S.mySid,"all"]),o=>S.msgs=o));
   if(S.role!=="owner")r.push(sub(c("pay").where("sid","==",S.mySid),o=>S.mypay=o)); // my own salary, published once the month is over
   else r.push(sub(c("pay").where("month","==",prevMonth(today().slice(0,7))),o=>S.payPub=o));
   if(S.role==="owner"){r.push(sub(c("priv"),o=>{S.privMeta=o.meta||{};S.rent=o.rent||null;S.reviewUrl=o.review?.url||"";const cl={};for(const [k,v] of Object.entries(o))if(k.startsWith("close_"))cl[k.slice(6)]=v;S.closes=cl}));r.push(sub(c("audit").where("t",">=",Date.now()-90*864e5),o=>S.audit=o));r.push(subDoc("priv/config",d=>S.config=d||{}));r.push(subDoc("priv/leaves",d=>S.leaves=d?.list||[]));r.push(subDoc("priv/warnings",d=>S.warnings=d?.list||[]));r.push(subDoc("priv/precomm",d=>S.precomm=d?.list||[]));r.push(subDoc("priv/installments",d=>S.inst=d?.list||[]));r.push(subDoc("priv/bonuses",d=>S.bonuses=d?.list||[]));r.push(subDoc("priv/adjust",d=>S.adjust=d||{}))}
@@ -204,7 +206,7 @@ function render(){
   tabs.innerHTML=tl.map(([k,l,b])=>`<button class="tab" role="tab" data-act="tab" data-k="${k}" aria-selected="${S.tab===k}">${ico(k)}<span>${l}</span>${b?`<span class="badge">${b}</span>`:""}</button>`).join("");
   tabs.hidden=false;
   const fn={dash:vDash,ddash:vDDash,dpats:vDPats,dnotes:vDNotes,sessions:vSessions,appts:vAppts,myappts:vMyAppts,allappts:vAllAppts,docaudit:()=>vAudit(S.dAudit,true),visits:vVisits,review:vReview,patients:vPatients,calls:vCalls,att:vAtt,reports:vReports,ext:vExt,audit:vAudit,settings:vSettings,mine:vMine,myatt:vMyAtt,mypay:vMyPay}[S.tab];
-  main.innerHTML=(fn?rulesNag()+backupNag()+drawerNag()+rentNag():"")+(fn?fn():"");
+  main.innerHTML=(fn?msgBanner()+rulesNag()+backupNag()+drawerNag()+rentNag():"")+(fn?fn():"");
   if(S.tab==="patients")renderPatientList();enhanceTimes(main);
 }
 /* time pickers: hour 1–12, minutes, ص / م (the phone's own picker can show 24 h). The real <input type="time"> stays hidden underneath
@@ -2533,16 +2535,16 @@ function vDash(){
   const pr=(ic,cls,t,m,pill,act="",id="")=>`<${act?`button data-act="${act}" data-id="${esc(id)}" data-k="${esc(id)}"`:"div"} class="drow"><span class="dav ${cls}">${ico(ic)}</span><span class="grow"><b>${t}</b><small>${m}</small></span>${pill||""}</${act?"button":"div"}>`;
   return `<div class="dhead"><h2>أهلاً د. محي</h2><span class="sub">${esc(dayLabel(d))} · ${tShow(nowHM())}</span></div>
   <div class="dgrid">
-    ${tile("in","g",cnt("in"),"جوه دلوقتي","dGo",'data-k="dTeam"')}
-    ${tile("late",late?"r":"y",cnt("notyet"),late?`لسه مجوش (${late} متأخر)`:"لسه مجوش","dGo",'data-k="dTeam"')}
-    ${tile("out","y",cnt("out"),"مشيوا","dGo",'data-k="dTeam"')}
-    ${tile("wait","a",arrived.length,"عيان مستني","dGo",'data-k="dPat"')}
-    ${tile("sessions","b",started.length,"جلسة شغالة","dGo",'data-k="dPat"')}
-    ${tile("appts","p",live.length,"حجوزات النهارده","tab",'data-k="sessions"')}
+    ${tile("in","g",cnt("in"),"جوه دلوقتي","sGo",'data-k="att"')}
+    ${tile("late",late?"r":"y",cnt("notyet"),late?`لسه مجوش (${late} متأخر)`:"لسه مجوش","sGo",'data-k="att"')}
+    ${tile("out","y",cnt("out"),"مشيوا","sGo",'data-k="att"')}
+    ${tile("wait","a",arrived.length,"عيان مستني","sGo",'data-k="sessions"')}
+    ${tile("sessions","b",started.length,"جلسة شغالة","sGo",'data-k="sessions"')}
+    ${tile("appts","p",live.length,"حجوزات النهارده","sGo",'data-k="sessions"')}
     ${tile("cash","g",money(cash+insta),`دخل النهارده${insta?` · InstaPay ${money(insta)}`:""}`,"todayMoney","")}
     ${tile("bell",pend?"a":"y",pend,"مستني تأكيدك","dGo",'data-k="dPend"')}
   </div>
-  <div class="panel" id="dTeam"><h2>الفريق دلوقتي</h2><div class="dlist">${team.map(x=>`<button class="drow" data-act="sGo" data-k="att">${av(x.s)}<span class="grow"><b>${esc(x.s.name)}</b><small>${esc(x.txt)}</small></span>${x.pill}</button>`).join("")||`<p class="sub">مفيش فريق متسجل</p>`}</div></div>
+  <div class="panel" id="dTeam"><h2>الفريق دلوقتي</h2><div class="dlist">${team.map(x=>`<div class="drow">${av(x.s)}<span class="grow"><b>${esc(x.s.name)}</b><small>${esc(x.txt)}</small></span>${x.pill}<button class="ibtn sm" data-act="msgNew" data-to="${x.s.id}" aria-label="ابعت ملحوظة لـ ${esc(x.s.name)}" title="ملحوظة">${ico("bell")}</button></div>`).join("")||`<p class="sub">مفيش فريق متسجل</p>`}</div></div>
   <div class="panel" id="dPat"><h2>العيانين دلوقتي</h2><div class="dlist">
     ${started.map(a=>pr("sessions","b",esc(a.patientName),`مع ${esc(apptDocs(a).map(staffName).join(" + "))} · بدأ ${a.startAt?tShow(fmtTs(a.startAt)):"—"}`,`<span class="pill b">${hm(apptElapsed(a)||0)}</span>`,"editAppt",a.id)).join("")}
     ${arrived.map(a=>{const w=minsSince(a.arrivedAt);return pr("wait","a",esc(a.patientName),`ميعاده ${tShow(a.time)} مع ${esc(apptDocs(a).map(staffName).join(" + ")||"—")}`,`<span class="pill a">مستني${w!=null?" "+hm(w):""}</span>`,"editAppt",a.id)}).join("")}
@@ -2554,11 +2556,15 @@ function vDash(){
     ${pplans.map(x=>{const L=(x.custom||[]).filter(c=>c.pending);return `<button class="drow" data-act="plan" data-id="${esc(x.pid||x.id)}" data-name="${esc(x.name||"")}"><span class="dav a">${ico("program")}</span><span class="grow"><b>إضافة في برنامج ${esc(x.name||"")}</b><small>${esc([...new Set(L.map(c=>c.byName||""))].join("، "))}: ${esc(L.map(c=>c.n).join("، "))}</small></span><span class="pill a">وافق ›</span></button>`}).join("")}
     ${calls.length?pr("calls","a",`${calls.length} مكالمة متابعة النهارده`,esc(calls.slice(0,3).map(callWho).join("، ")),`<span class="pill a">›</span>`,"sGo","calls"):""}
     ${unrec?pr("review","a",`${unrec} جلسة خلصت ومستنية التأكيد`,"عند ريهام في جلسات اليوم",`<span class="pill a">›</span>`,"sGo","sessions"):""}
-    ${!pend?`<p class="sub" style="margin:0">مفيش حاجة مستنياك.</p>`:""}</div></div>`;
+    ${!pend?`<p class="sub" style="margin:0">مفيش حاجة مستنياك.</p>`:""}</div></div>${msgSentPanel()}`;
 }
 /* ---------- doctor's home: today, what needs a comment, this month, and his patients ---------- */
 const PERMS=[["appts","كل الحجوزات","جدول كل الدكاترة، من غير أسعار"],["files","كل ملفات العيانين","الملف والبرنامج والجلسات لأي عيان، من غير فلوس"],["notes","تقييمات وكومنتات الدكاترة","كل اللي الدكاترة كتبوه على كل العيانين"],["edits","تعديلات الدكاترة","مين عدّل إيه"]];
 function can(k){return S.role!=="doctor"?isAdmin():!!S.perms?.[k]}
+function sheetDDList(k){const me=S.mySid,d=today();
+  if(k==="notes"){const L=Object.values(S.appts).filter(a=>apptDocs(a).includes(me)&&shownAppt(a)&&!(a.docNote||"").trim()&&a.date>=addDays(d,-7)&&a.date<=d&&(a.confirmed||a.status==="done")).sort((a,b)=>b.date.localeCompare(a.date));
+    return openSheet("محتاجة كومنت",`<div class="dlist">${L.map(a=>`<button class="drow" data-act="apptEnd" data-id="${a.id}"><span class="dav a">${ico("notes")}</span><span class="grow"><b>${esc(a.patientName||"")}</b><small>${esc(dayShort(a.date))} · ${esc(tShow(a.time))}</small></span><span class="pill a">اكتب ›</span></button>`).join("")||`<p class="sub">كله متكتب ✓</p>`}</div>`)}
+  if(k==="msgs"){const L=msgMine().sort((a,b)=>b.at-a.at);return openSheet("الملحوظات",`<div class="dlist">${L.map(m=>{const seen=(m.seen||{})[me];return `<div class="drow"><span class="dav ${seen?"y":"a"}">${ico("bell")}</span><span class="grow"><b>من ${esc(m.fromName||"")}${m.pname?` · عن ${esc(m.pname)}`:""}</b><span class="msg-t">${esc(m.text)}</span><small>${esc(fmtAt(m.at))}</small></span>${seen?`<span class="pill g">شفتها</span>`:`<button class="btn sm teal" data-act="msgSeen" data-id="${m.id}">شفتها ✓</button>`}</div>`}).join("")||`<p class="sub">مفيش ملحوظات.</p>`}</div>`)}}
 function vDDash(){
   const d=today(),now=mins(nowHM()),me=S.mySid,mine=Object.values(S.appts).filter(a=>apptDocs(a).includes(me)&&shownAppt(a));
   const td=mine.filter(a=>a.date===d&&!["cancelled","noshow"].includes(a.status)).sort((a,b)=>(a.time||"").localeCompare(b.time||""));
@@ -2573,9 +2579,10 @@ function vDDash(){
   return `<div class="dhead"><h2>أهلاً ${esc(staffName(me))}</h2><span class="sub">${esc(dayLabel(d))} · ${tShow(nowHM())}</span></div>
   <div class="dgrid">
     ${tile("myappts","b",td.length,"حالاتي النهارده","tab","myappts")}
-    ${tile("notes",noNote.length?"a":"y",noNote.length,"خلصت ومحتاجة كومنت","dGo","ddNotes")}
+    ${noNote.length===1?`<button class="dtile" data-act="apptEnd" data-id="${noNote[0].id}"><span class="dic a">${ico("notes")}</span><span><b>1</b><small>خلصت ومحتاجة كومنت</small></span></button>`:tile("notes",noNote.length?"a":"y",noNote.length,"خلصت ومحتاجة كومنت","ddList","notes")}
     ${tile("sessions","g",month,"جلساتي الشهر ده","tab","myappts")}
     ${tile("clock","p",att,"حضوري النهارده","tab",S.staff[me]?.me?"myappts":"myatt")}
+    ${msgMine().length?tile("bell",msgUnseen().length?"a":"y",msgUnseen().length,"ملحوظات جديدة ليك","ddList","msgs"):""}
   </div>
   <div class="panel"><h2>الجاي النهارده</h2><div class="dlist">${next.map(a=>`<div class="drow"><span class="dav b">${ico(a.status==="started"?"sessions":a.status==="arrived"?"wait":"clock")}</span><span class="grow"><b>${esc(a.patientName||"")}</b><small>${esc(tShow(a.time))} · ${esc(a.kind==="exam"?"كشف":(a.typeName||"جلسة"))}${a.note?" · "+esc(a.note):""}</small></span>${pill(a)}</div>`).join("")||`<p class="sub" style="margin:0">مفيش حالات جاية النهارده.</p>`}
     ${next.length?`<button class="btn sm" data-act="tab" data-k="myappts" style="justify-self:start;margin-top:6px">افتح جلساتي ›</button>`:""}</div></div>
@@ -2593,6 +2600,23 @@ function vDNotes(){if(S.seeErr)return seeErrNote();const fd=S.ui.noteDoc||"";
   const docs=[...new Set(Object.values(S.allAppts||{}).filter(a=>(a.docNote||"").trim()).flatMap(apptDocs))];
   return `<div class="panel"><div class="sec-title"><h2>كومنتات الدكاترة</h2><select id="noteDoc" style="width:auto"><option value="">كل الدكاترة</option>${docs.map(k=>`<option value="${k}" ${fd===k?"selected":""}>${esc(staffName(k))}</option>`).join("")}</select></div>
   <div class="dlist">${L.map(a=>`<button class="drow" data-act="patFile" data-id="${a.patientId||""}" data-name="${esc(a.patientName||"")}"><span class="dav">${esc((staffName(apptDocs(a)[0])||"").replace(/^د\.?\s*/,"").slice(0,1))}</span><span class="grow"><b>${esc(a.patientName||"")} · ${esc(apptDocs(a).map(staffName).join(" + "))}</b><small>${esc(dayShort(a.date))} · ${esc(a.docNote.trim())}</small></span></button>`).join("")||`<p class="sub" style="margin:0">مفيش كومنتات في الفترة دي.</p>`}</div></div>`}
+/* ---------- ملحوظات: the owner (or Reham) writes a note to one person or everyone, optionally about a patient; it shows at the top of their app until they tap «شفتها», and the sender sees who read it ---------- */
+function msgMine(){const me=S.mySid;return Object.values(S.msgs||{}).filter(m=>(m.to===me||m.to==="all")&&m.from!==me&&m.at>Date.now()-30*864e5)}
+function msgUnseen(){const me=S.mySid;return msgMine().filter(m=>!(m.seen||{})[me]).sort((a,b)=>b.at-a.at)}
+function msgBanner(){const L=msgUnseen();if(!L.length)return "";
+  return `<div class="msgs">${L.slice(0,3).map(m=>`<div class="msg"><span class="dav a">${ico("bell")}</span><span class="grow"><b>ملحوظة من ${esc(m.fromName||"")}</b>${m.pname?`<small>عن ${esc(m.pname)}</small>`:""}<span class="msg-t">${esc(m.text)}</span><small>${esc(fmtAt(m.at))}</small></span><button class="btn sm teal" data-act="msgSeen" data-id="${m.id}">شفتها ✓</button></div>`).join("")}${L.length>3?`<p class="sub" style="margin:0">و${L.length-3} كمان</p>`:""}</div>`}
+function sheetMsg(to,pid){const team=activeStaff().filter(s=>s.id!==S.mySid&&!s.me),p=pid?S.patients[pid]||S.pdir?.[pid]:null;
+  openSheet("ملحوظة جديدة",`<label class="f">لمين<select id="m_to"><option value="all">الكل</option>${team.map(s=>`<option value="${s.id}" ${s.id===to?"selected":""}>${esc(s.name)}</option>`).join("")}</select></label>
+  ${p?`<div class="note">عن العيان: <b>${esc(p.name)}</b></div>`:""}
+  <label class="f">الملحوظة<textarea id="m_text" rows="4" placeholder="مثلاً: العيان ده محتاج متابعة على الركبة الجاية"></textarea></label>
+  <div class="err" id="formErr"></div><button class="btn primary" data-act="msgSend" data-id="${pid||""}">ابعت</button>`)}
+async function msgSend(pid){const to=val("m_to"),text=val("m_text").trim();if(!text)return setErr("اكتب الملحوظة");const p=pid?S.patients[pid]||S.pdir?.[pid]:null;
+  await S.db.collection("msgs").add({from:S.mySid,fromName:meName(),to,text,pid:pid||null,pname:p?.name||null,at:Date.now(),seen:{}});
+  closeSheet();toast(to==="all"?"اتبعتت للكل":`اتبعتت لـ ${staffName(to)}`)}
+async function msgSeen(id){const m=S.msgs?.[id];if(!m)return;await S.db.doc("msgs/"+id).update({["seen."+S.mySid]:Date.now()})}
+function msgSentPanel(){if(!isAdmin())return "";const me=S.mySid,L=Object.values(S.msgs||{}).filter(m=>m.from===me&&m.at>Date.now()-14*864e5).sort((a,b)=>b.at-a.at).slice(0,8);
+  return `<div class="panel" id="dMsgs"><div class="sec-title"><h2>الملحوظات</h2><button class="btn sm teal" data-act="msgNew">+ ملحوظة</button></div><div class="dlist">${L.map(m=>{const who=m.to==="all"?activeStaff().filter(s=>s.id!==me&&!s.me).map(s=>s.id):[m.to],seen=who.filter(x=>(m.seen||{})[x]);
+    return `<div class="drow"><span class="dav ${seen.length===who.length?"g":"a"}">${ico(seen.length===who.length?"in":"bell")}</span><span class="grow"><b>${m.to==="all"?"للكل":"لـ "+esc(staffName(m.to))}${m.pname?` · عن ${esc(m.pname)}`:""}</b><small>${esc(m.text.slice(0,90))}</small><small>${seen.length===who.length?"اتشافت ✓":seen.length?`شافها ${seen.map(staffName).join("، ")}`:"لسه محدش شافها"}</small></span><button class="btn sm" data-act="msgDel" data-id="${m.id}" data-confirm="تمسح الملحوظة دي؟">امسح</button></div>`}).join("")||`<p class="sub" style="margin:0">ابعت ملحوظة لأي حد في الفريق، وهتظهرله فوق لحد ما يقول «شفتها».</p>`}</div></div>`}
 /* ---------- المتابعة: calls to make (owner + Reham). Stored as cfg/call_* so no new security rules are needed ---------- */
 const CALL_WHY=["نحجز ميعاد","نسأل عليه","نفكّره بالتجديد","نرد على سؤال","أخرى"];
 let CALLBOOK=null; // the call a booking is being made from; closed when that booking is saved
@@ -4239,7 +4263,7 @@ function sheetPatient(id){
   const F=(k,l,t="input",extra="")=>t==="ta"?`<label class="f">${l}<textarea id="pt_${k}">${esc(p[k]||"")}</textarea></label>`:`<label class="f">${l}<input id="pt_${k}" value="${esc(p[k]||"")}" ${extra}></label>`;
   openSheet(id?p.name:"ملف مريض جديد",`
   ${id?`<div class="bar">${balChip(b)}<span class="sub grow">${b||doneCount(p)?`كل جلساته من الأول <b>${doneCount(p)}</b>${(p.packs||[]).some(k=>k.preUsed)?` (منهم ${(p.packs||[]).reduce((t,k)=>t+(k.preUsed||0),0)} قبل السيستم)`:""}${p.exams?` + ${p.exams>1?p.exams+" كشف":"الكشف"} (مش بيتحسب جلسة)`:""}${(()=>{const t=patCountTxt(p);return t.startsWith("باكدج")?` · ${t}`:""})()} · إجمالي ${money(b?.charged||0)} · دفع ${money(b?.paid||0)}`:""}</span></div>
-  <div class="qact">${[["payFor","cash","دفعة","g"],["sellPack","pkg","باكدج","b"],["newRate","single","بالجلسة","b"],["discount","disc","خصم","a"],["finRep","finrep","تقرير حسابي","p"],["newReport","report","تقرير طبي","p"],["newCall","phone2","متابعة","g"]].map(([a,i,l,c])=>`<button class="qa" data-act="${a}" data-id="${id}"><span class="dic ${c}">${ico(i)}</span><span>${l}</span></button>`).join("")}</div>
+  <div class="qact">${[["payFor","cash","دفعة","g"],["sellPack","pkg","باكدج","b"],["newRate","single","بالجلسة","b"],["discount","disc","خصم","a"],["finRep","finrep","تقرير حسابي","p"],["newReport","report","تقرير طبي","p"],["newCall","phone2","متابعة","g"],["msgNew","bell","ملحوظة","a"]].map(([a,i,l,c])=>`<button class="qa" data-act="${a}" data-id="${id}"><span class="dic ${c}">${ico(i)}</span><span>${l}</span></button>`).join("")}</div>
   ${p.opening?`<div class="note">رصيد قديم من قبل السيستم: ${p.opening>0?`عليه ${money(p.opening)}`:`ليه ${money(-p.opening)}`}</div>`:""}
   <button class="btn" data-act="patFile" data-id="${id}" data-name="${esc(p.name||"")}" style="width:100%;display:flex;justify-content:space-between"><span style="display:flex;gap:10px;align-items:center">${ico("folder")}ملف العيان: البرنامج والأيام اللي جه فيها والتحسن</span><b>›</b></button>
   <button class="btn" data-act="plan" data-id="${id}" style="width:100%;display:flex;justify-content:space-between"><span style="display:flex;gap:10px;align-items:center">${ico("program")}البرنامج العلاجي</span><b>›</b></button>
@@ -4671,7 +4695,7 @@ document.addEventListener("change",e=>{
 });
 const OWNER_ACTS=new Set(["pfOk","pfNo","todayMoney","earlyInOk","acctSync","restorePay","restorePaySave","earlyOk","toggleLate","lateEntries","extMarkPaid","editShift","saveShift","shiftCopy","sessCount","expAna","dailyRev","dailyRevPdf","dailyRevWa","dayRep","dayRepWa","dayWa","dayCopy","openDay","waCompare","askReview","reviewLinkSave","rentEdit","rentSave","rentOk","setGeo","toggleGeo","saveCfg","backup","setupAlerts","toggleAlerts","testAlert","setBackfill","stopBackfill","delStaff","lockMonth","unlockMonth","mStat","tagPack","reviewCounts","rvFix","rvPack","lymphFix","mennaFix","mennaMove","mennaAdd","mennaClose","hadeerSave","extMerge","preComm","pcRead","pcSave","attTo10","dropDeduct","newInst","saveInst","payInst","unpayInst","delInst","extUnpayPeriod","octReset","addBonus","saveBonus","delBonus","monthReport","setAdjust","clearAdjust","addFixed","delFixed","pubPay","bkLater","restoreMerge","restoreExact","drawerOpen","okDup","delDupAppt","doImport","hideImport","moveOwner","absence","saveLeave","warnings","saveWarning","delWarning","newExt","editExt","saveExt","extUnpay","addRate","rmRate","extManual","saveExtManual","delExtManual","settleExtManual","extPaste","saveExtPaste"]);
 const ATT_ACTS=new Set(["editAtt","saveAtt","delAtt"]);
-const ADMIN_ACTS=new Set(["acctDisc","pendToPack","savePendToPack","rvOk","rvPreOk","rvPreOkAll","rvPre","rmPkDisc","rvPaper","rvCnt","pastCame","pastToggle","search","sGo","sMore","dGo","finRep","finRepGo","newCall","editCall","saveCall","delCall","callSeg","fixCall","delCallLog","lateExempt","saveLateExempt","rvExam","payerMove","impPaper","impSave","lost","lostRemind","lostBook","lostOff","debts","debtSort","debtRemind","acctLink","acctFix","pendList","pendOpen","quickArrive","quickCancel","doCancel","openSession","saveSession","newWalkin","saveWalkin","newAppt","editAppt","saveAppt","apptConfirm","saveApptConfirm","apptArrive","apptFinish","apptNoShow","apptCancel","sellPack","saveSellPack","cancelPack","doCancelPack","refundPack","saveRefund","discount","saveDiscount","quickAdd","saveQuick","pasteList","savePaste","newPackType","editPackType","savePackType","delPackType","newVisit","editVisit","saveVisit","delVisit","newPay","payFor","payPack","statList","newPayerType","editPayerType","savePayerType","payerPay","savePayerPay","payerBill","payerPreview","payerIssue","payerOldBill","remind","newRate","editRate","saveRate","delRate","editPackUse","savePackUse","newInvoice","newReport","openReport","rpSave","rpDel","extPeriod","extPay","extPayAll","editPay","savePay","delPay","review","reviewDone","approve","reject","newPatient","openPatient","savePatient","delPatient","newExp","editExp","saveExp","delExp","newStaff","editStaff","saveStaff","makeLogin","saveLogin","newType","editType","saveType","delType"]);
+const ADMIN_ACTS=new Set(["acctDisc","pendToPack","savePendToPack","rvOk","rvPreOk","rvPreOkAll","rvPre","rmPkDisc","rvPaper","rvCnt","pastCame","pastToggle","search","sGo","sMore","dGo","msgNew","msgSend","msgDel","finRep","finRepGo","newCall","editCall","saveCall","delCall","callSeg","fixCall","delCallLog","lateExempt","saveLateExempt","rvExam","payerMove","impPaper","impSave","lost","lostRemind","lostBook","lostOff","debts","debtSort","debtRemind","acctLink","acctFix","pendList","pendOpen","quickArrive","quickCancel","doCancel","openSession","saveSession","newWalkin","saveWalkin","newAppt","editAppt","saveAppt","apptConfirm","saveApptConfirm","apptArrive","apptFinish","apptNoShow","apptCancel","sellPack","saveSellPack","cancelPack","doCancelPack","refundPack","saveRefund","discount","saveDiscount","quickAdd","saveQuick","pasteList","savePaste","newPackType","editPackType","savePackType","delPackType","newVisit","editVisit","saveVisit","delVisit","newPay","payFor","payPack","statList","newPayerType","editPayerType","savePayerType","payerPay","savePayerPay","payerBill","payerPreview","payerIssue","payerOldBill","remind","newRate","editRate","saveRate","delRate","editPackUse","savePackUse","newInvoice","newReport","openReport","rpSave","rpDel","extPeriod","extPay","extPayAll","editPay","savePay","delPay","review","reviewDone","approve","reject","newPatient","openPatient","savePatient","delPatient","newExp","editExp","saveExp","delExp","newStaff","editStaff","saveStaff","makeLogin","saveLogin","newType","editType","saveType","delType"]);
 document.addEventListener("click",async e=>{
   const t=e.target.closest("[data-act]");if(!t)return;const a=t.dataset.act,id=t.dataset.id;
   if(a==="bgClose"){if(e.target===t)closeSheet();return}
@@ -4693,6 +4717,11 @@ document.addEventListener("click",async e=>{
     case "quickArrive":guard(t,()=>quickArrive(id));break;
     case "quickCancel":sheetQuickCancel(id);break;
     case "search":sheetSearch();break;
+    case "msgNew":sheetMsg(t.dataset.to||"",id||null);break;
+    case "msgSend":guard(t,()=>msgSend(id||null));break;
+    case "msgSeen":guard(t,()=>msgSeen(id));break;
+    case "msgDel":guard(t,async()=>{await S.db.doc("msgs/"+id).delete();toast("اتمسحت")});break;
+    case "ddList":sheetDDList(t.dataset.k);break;
     case "finRep":sheetFinRep(id);break;
     case "finRepGo":guard(t,()=>finRepGo(id));break;
     case "todayMoney":sheetTodayMoney();break;
