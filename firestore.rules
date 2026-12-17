@@ -94,7 +94,7 @@ service cloud.firestore {
     match /chats/{id} {
       allow read: if isOwner() || (isStaff() && mySid() in resource.data.members);
       allow create: if isStaff() && mySid() in request.resource.data.members && request.resource.data.members.size() == 2
-        && (me().role != 'secretary' || 'owner' in request.resource.data.members);
+        && (me().role != 'secretary' || 'owner' in request.resource.data.members || request.resource.data.pid is string);
       allow update: if isStaff() && mySid() in resource.data.members && request.resource.data.members == resource.data.members;
       match /m/{mid} {
         allow read: if isOwner() || (isStaff() && mySid() in get(/databases/$(database)/documents/chats/$(id)).data.members);

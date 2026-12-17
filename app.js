@@ -10,7 +10,7 @@ const CFG=window.STRIDE_FIREBASE_CONFIG||{};
 const DOMAIN="users.stride-clinic.app";
 const USER_RE=/^[a-z0-9._\-]{3,30}$/;
 const LOG_KEEP_DAYS=60;
-const APP_VERSION="17 ديسمبر · 188";
+const APP_VERSION="17 ديسمبر · 189";
 /* ---------- state ---------- */
 const S={db:null,auth:null,uid:null,profile:null,role:null,mySid:null,settingUp:false,setupDone:null,
   staff:{},types:[],prices:{},pdir:{},patients:{},log:{},config:null,users:{},usernames:{},myUsername:"",
@@ -2629,7 +2629,7 @@ let CHAT=null,chatUnsub=null;
 function chatId(a,b,pid){return [a,b].sort().join("_")+"_"+(pid||"gen")}
 function chatPeers(){const me=S.mySid,docs=Object.values(S.staff).filter(s=>s.active!==false&&s.role==="doctor"&&s.id!==me);
   if(S.role==="owner")return [...Object.values(S.staff).filter(s=>s.active!==false&&!s.me&&s.id!==me)];
-  if(S.role==="secretary")return [{id:"owner",name:staffName("owner")}];
+  if(S.role==="secretary")return [{id:"owner",name:staffName("owner")},...docs.filter(s=>!s.me)];
   return [{id:"owner",name:staffName("owner")},...docs.filter(s=>!s.me)]}
 function chatUnread(c){const me=S.mySid;return (c.members||[]).includes(me)&&c.lastBy&&c.lastBy!==me&&(c.lastAt||0)>((c.read||{})[me]||0)}
 function chatsUnreadN(){return Object.values(S.chats||{}).filter(chatUnread).reduce((n,c)=>n+((c.unread||{})[S.mySid]||1),0)}
@@ -2637,7 +2637,7 @@ function chatTitle(c){const me=S.mySid,mine=(c.members||[]).includes(me),o=(c.me
 function vChats(){const me=S.mySid,L=Object.values(S.chats||{}).sort((a,b)=>(b.lastAt||0)-(a.lastAt||0)),mine=L.filter(c=>(c.members||[]).includes(me)),others=L.filter(c=>!(c.members||[]).includes(me));
   const row=c=>`<button class="drow" data-act="chatOpen" data-id="${esc(c.id)}"><span class="dav ${chatUnread(c)?"a":""}">${ico("chat")}</span><span class="grow"><b>${esc(chatTitle(c))}${c.pid?` · <span style="color:var(--accent)">${esc(c.pname||"")}</span>`:" · عام"}</b><small class="${chatUnread(c)?"unr":""}">${c.lastBy?esc((c.lastBy===me?"انت: ":"")+(c.lastText||"").slice(0,70)):"لسه مفيش رسايل"}${c.lastBy===me&&(c.members||[]).includes(me)?((c.read||{})[(c.members||[]).find(x=>x!==me)]>=c.lastAt?` <span class="okc">✓✓ اتشافت</span>`:` <span class="snt">✓</span>`):""}</small></span>${chatUnread(c)?`<span class="cnt">${(c.unread||{})[me]||1}</span>`:`<small>${c.lastAt?esc(fmtAt(c.lastAt)):""}</small>`}</button>`;
   return `<div class="panel"><div class="sec-title"><h2>المحادثات</h2><span class="bar" style="margin:0"><button class="btn sm" data-act="pushTest" style="gap:4px">${ico("bell")}الإشعارات</button><button class="btn primary sm" data-act="chatNew">+ محادثة</button></span></div>
-  <div class="dlist">${mine.map(row).join("")||`<p class="sub" style="margin:0">ابدأ محادثة مع ${S.role==="secretary"?"د. محي":"أي دكتور"}، عامة أو عن عيان معيّن.</p>`}</div></div>
+  <div class="dlist">${mine.map(row).join("")||`<p class="sub" style="margin:0">${S.role==="secretary"?"ابدأ محادثة مع د. محي، أو مع دكتور عن عيان معيّن.":"ابدأ محادثة مع أي دكتور، عامة أو عن عيان معيّن."}</p>`}</div></div>
   ${S.role==="owner"&&others.length?`<div class="panel"><h2>بين الدكاترة</h2><p class="sub" style="margin:0">بتشوفها انت بس، ومحدش غيرهم.</p><div class="dlist">${others.map(row).join("")}</div></div>`:""}`}
 function sheetChatNew(pid,pname){const P=chatPeers();
   openSheet("محادثة جديدة",`<label class="f">مع مين<select id="ch_to">${P.map(s=>`<option value="${s.id}">${esc(s.name)}</option>`).join("")}</select></label>
@@ -2650,6 +2650,7 @@ function sheetChatNew(pid,pname){const P=chatPeers();
     root.querySelectorAll('input[name="ch_k"]').forEach(x=>x.addEventListener("change",()=>{box.hidden=radio("ch_k")!=="pat";if(!box.hidden)draw()}));q.addEventListener("input",draw)})}
 async function chatStart(){const to=val("ch_to");if(!to)return setErr("اختار هتكلم مين");let pid=null,pname=null;
   const h=document.getElementById("ch_pid");if(h){pid=h.value;pname=h.dataset.name}else if(radio("ch_k")==="pat"){const r=document.querySelector('input[name="ch_p"]:checked');if(!r)return setErr("اختار العيان");pid=r.value;pname=r.dataset.name}
+  if(S.role==="secretary"&&to!=="owner"&&!pid)return setErr("مع الدكاترة المحادثة بتبقى عن عيان: اختار «عن عيان»");
   const id=chatId(S.mySid,to,pid),ref=S.db.doc("chats/"+id);
   if(!S.chats?.[id])await ref.set({members:[S.mySid,to].sort(),pid:pid||null,pname:pname||null,createdAt:Date.now(),by:S.mySid},{merge:true});
   chatOpen(id,{id,members:[S.mySid,to].sort(),pid:pid||null,pname:pname||null})}
@@ -2692,7 +2693,7 @@ function sheetChatFwd(mid){const m=chatMsg(mid);if(!m)return;const me=S.mySid,fr
   const have=Object.values(S.chats||{}).filter(c=>(c.members||[]).includes(me)&&c.id!==from).sort((a,b)=>(b.lastAt||0)-(a.lastAt||0));
   const gen=new Set(have.filter(c=>!c.pid).map(c=>(c.members||[]).find(x=>x!==me)));
   const extra=chatPeers().filter(p=>!gen.has(p.id)).map(p=>({id:chatId(me,p.id,null),members:[me,p.id].sort(),pid:null}));
-  const ok=c=>S.role!=="secretary"||(c.members||[]).includes("owner");
+  const ok=c=>S.role!=="secretary"||(c.members||[]).includes("owner")||!!c.pid;
   const L=[...have,...extra].filter(ok);
   FWD={m,from,fwdName,L};
   openSheet("حوّل الرسالة لـ",`<div class="note">${esc(chatTxt(m).slice(0,120))}</div><div class="dlist">${L.map((c,i)=>`<button class="drow" data-act="chatFwdGo" data-id="${i}"><span class="dav">${ico("chat")}</span><span class="grow"><b>${esc(staffName((c.members||[]).find(x=>x!==me)))}${c.pid?` · <span style="color:var(--accent)">${esc(c.pname||"")}</span>`:" · عامة"}</b></span></button>`).join("")||`<p class="sub">مفيش حد تحوّله.</p>`}</div>
@@ -2722,9 +2723,10 @@ function pushNag(){if(!pushOk()||!S.mySid||localStorage.getItem("pushLater")>Dat
   const p=Notification.permission;if(p==="granted"&&localStorage.getItem("pushKey"))return "";
   if(isIOS()&&!isStandalone())return "";
   return `<div class="msgs"><div class="msg"><span class="dav b">${ico("bell")}</span><span class="grow"><b>فعّل الإشعارات</b><span class="msg-t">${p==="denied"?"الإشعارات مقفولة. افتح إعدادات التليفون ← Stride ← الإشعارات وشغّلها.":"عشان توصلك الرسايل والملحوظات والتليفون مقفول."}</span></span>${p==="denied"?"":`<button class="btn sm primary" data-act="pushOn">فعّل</button>`}<button class="btn sm" data-act="pushLater">بعدين</button></div></div>`}
-let PUSH_OPEN=(location.hash||"").startsWith("#chat=")?location.hash.slice(6):null;
-function pushOpen(url){if(!url)return;if(url.startsWith("#chat=")){PUSH_OPEN=url.slice(6);pushOpenTry()}else if(url.startsWith("#tab=")){S.tab=url.slice(5);render()}}
-function pushOpenTry(){if(!PUSH_OPEN||!S.mySid)return;const id=PUSH_OPEN;if(!S.chats?.[id]&&!id.split("_").slice(0,2).includes(S.mySid)&&S.role!=="owner")return;PUSH_OPEN=null;try{history.replaceState(null,"",location.pathname)}catch(e){}S.tab="chats";render();chatOpen(id)}
+let PUSH_OPEN=(location.hash||"").startsWith("#chat=")?location.hash.slice(6):null,PUSH_TAB=(location.hash||"").startsWith("#tab=")?location.hash.slice(5):null;
+function pushTabGo(){if(!PUSH_TAB||!S.mySid)return;const k=PUSH_TAB,ok=tabsFor().some(x=>x[0]===k);PUSH_TAB=null;try{history.replaceState(null,"",location.pathname)}catch(e){}if(ok){S.tab=k;render()}}
+function pushOpen(url){if(!url)return;if(url.startsWith("#chat=")){PUSH_OPEN=url.slice(6);pushOpenTry()}else if(url.startsWith("#tab=")){PUSH_TAB=url.slice(5);pushTabGo()}}
+function pushOpenTry(){pushTabGo();if(!PUSH_OPEN||!S.mySid)return;const id=PUSH_OPEN;if(!S.chats?.[id]&&!id.split("_").slice(0,2).includes(S.mySid)&&S.role!=="owner")return;PUSH_OPEN=null;try{history.replaceState(null,"",location.pathname)}catch(e){}S.tab="chats";render();chatOpen(id)}
 if("serviceWorker" in navigator)navigator.serviceWorker.addEventListener("message",e=>{if(e.data?.open!==undefined)pushOpen(e.data.open)});
 async function sheetPushTest(){let reg=null,sub=null,info=[];
   try{reg=await navigator.serviceWorker?.getRegistration?.();await reg?.update?.().catch(()=>{});sub=await reg?.pushManager?.getSubscription?.()}catch(e){info.push("خطأ: "+(e.message||e))}
@@ -2742,6 +2744,21 @@ async function sheetPushTest(){let reg=null,sub=null,info=[];
   <div class="bar"><button class="btn" data-act="pushLocal">إشعار من التليفون نفسه</button><button class="btn primary" data-act="pushSelf">إشعار من السيرفر</button></div>
   <p class="sub" style="margin:0">«من السيرفر»: دوس عليه واقفل الشاشة على طول، المفروض ييجي في ثواني.</p>
   <button class="btn" data-act="pushOn">سجّل الجهاز ده من جديد</button>`)}
+/* ---------- الاستقبال ↔ الدكتور: وصل، مستني، جاي ---------- */
+function recSid(){return (Object.values(S.staff).find(s=>s.role==="secretary"&&s.active!==false&&!s.me)||{}).id||null}
+async function deskSay(a,to,text){const me=S.mySid;
+  for(const o of to){if(!o||o===me)continue;
+    if(a.patientId){const c={members:[me,o].sort(),pid:a.patientId,pname:a.patientName||""};try{await chatPost(chatId(me,o,a.patientId),{text},c);continue}catch(e){console.warn(e)}}
+    pushTo([o],`${meName()} · ${a.patientName||""}`,text,"#tab="+(S.role==="doctor"?"sessions":"myappts"),"desk-"+a.id)}}
+async function nudgeDoc(id){const a=S.appts[id];if(!a)return;const w=waitMin(a);
+  await deskSay(a,apptDocs(a),`${a.patientName} مستني${w!=null?" من "+hm(w):""} · ميعاده ${hour12(a.time)}`);toast("اتبعت للدكتور")}
+async function docReply(id,txt){const a=S.appts[id]||S.allAppts?.[id];if(!a)return;const r=recSid();if(!r)return toast("مفيش استقبال متسجّل");
+  await deskSay(a,[r],`${txt} · ${a.patientName}`);toast("اتبعت للاستقبال")}
+function schedSend(d){const L=Object.values(S.appts).filter(a=>a.date===d&&!a.walkin&&!["cancelled","noshow"].includes(a.status)).sort((a,b)=>(a.time||"").localeCompare(b.time||""));
+  const by={};L.forEach(a=>apptDocs(a).forEach(s=>(by[s]=by[s]||[]).push(a)));const ids=Object.keys(by).filter(s=>S.staff[s]);
+  if(!ids.length)return toast("مفيش حجوز في اليوم ده");
+  ids.forEach(s=>{const arr=by[s],txt=arr.map(a=>`${hour12(a.time)} ${a.patientName}`).join("، ");pushTo([s],`جدولك ${d===today()?"النهارده":dayLabel(d)} · ${arr.length} حالة`,txt.length>230?txt.slice(0,225)+"…":txt,"#tab=myappts","sched-"+d)});
+  toast(`اتبعت لـ ${ids.map(staffName).join("، ")}`)}
 /* ---------- المتابعة: calls to make (owner + Reham). Stored as cfg/call_* so no new security rules are needed ---------- */
 const CALL_WHY=["نحجز ميعاد","نسأل عليه","نفكّره بالتجديد","نرد على سؤال","أخرى"];
 let CALLBOOK=null; // the call a booking is being made from; closed when that booking is saved
@@ -3148,7 +3165,7 @@ function cancelledList(list,view){ // cancelled / no-show at the end, so the day
     <span class="end bar">${view==="admin"&&a.lateCancel?`<button class="btn sm" data-act="lateExempt" data-id="${a.id}">${a.lateExempt?"الاستثناء":"استثناء"}</button>`:""}${view==="admin"?`<button class="btn sm" data-act="editAppt" data-id="${a.id}">تعديل</button>`:""}</span><span class="m">${esc([kindOf(a),apptDocs(a).length>1||view==="admin"?apptDocs(a).map(staffName).join(" + "):""].filter(Boolean).join(" · "))}</span><span></span></div>`).join("")}</div>`}
 function apptRow(a,view,showDoc){
   const noNote=!(a.docNote||"").trim()&&!["cancelled","noshow"].includes(a.status)&&a.date<=today();
-  const doctorBtns=(a.patientId?`<button class="btn sm" data-act="plan" data-id="${a.patientId}" data-name="${esc(a.patientName||"")}">البرنامج</button><button class="btn sm" data-act="patFile" data-id="${a.patientId}" data-name="${esc(a.patientName||"")}">الملف</button>${trendChip(a)}`:"")+(!a.confirmed&&a.status==="started"?`<button class="btn sm teal" data-act="apptEnd" data-id="${a.id}">خلصت</button>`:!a.confirmed&&["booked","arrived"].includes(a.status)&&a.date===today()?`<button class="btn sm primary" data-act="apptStart" data-id="${a.id}">بدأت</button>`:noNote&&(a.confirmed||a.status==="done"||a.date<today())?`<button class="btn sm teal" data-act="apptEnd" data-id="${a.id}">اكتب الكومنت والقياس</button>`:"");
+  const doctorBtns=(a.patientId?`<button class="btn sm" data-act="plan" data-id="${a.patientId}" data-name="${esc(a.patientName||"")}">البرنامج</button><button class="btn sm" data-act="patFile" data-id="${a.patientId}" data-name="${esc(a.patientName||"")}">الملف</button>${trendChip(a)}`:"")+(!a.confirmed&&a.status==="started"?`<button class="btn sm teal" data-act="apptEnd" data-id="${a.id}">خلصت</button>`:!a.confirmed&&["booked","arrived"].includes(a.status)&&a.date===today()?`${a.status==="arrived"&&S.role==="doctor"?["جاي حالاً","دقيقتين","5 دقايق"].map(x=>`<button class="btn sm" data-act="docReply" data-id="${a.id}" data-t="${x}">${x}</button>`).join(""):""}<button class="btn sm primary" data-act="apptStart" data-id="${a.id}">بدأت</button>`:noNote&&(a.confirmed||a.status==="done"||a.date<today())?`<button class="btn sm teal" data-act="apptEnd" data-id="${a.id}">اكتب الكومنت والقياس</button>`:"");
   const adminBtns=remindBtn(a)+`<button class="btn sm" data-act="editAppt" data-id="${a.id}">تعديل</button>`+(a.patientId&&S.patients[a.patientId]?`<button class="btn sm" data-act="openPatient" data-id="${a.patientId}">الملف</button>`:"");
   const docs=apptDocs(a).map(staffName).join(" + ");
   const credit=a.confirmed&&a.credit?creditLabel(a.credit):a.status==="done"?`لحد التأكيد: ${creditLabel(provisionalCredit(a))}`:"";
@@ -3187,7 +3204,7 @@ function vAppts(){
   const list=Object.values(S.appts).filter(a=>a.date===d&&!a.walkin&&shownAppt(a)).sort((a,b)=>(a.time||"").localeCompare(b.time||""));setTimeout(()=>syncLabels(list),0);
   const active=list.filter(a=>!["cancelled","noshow"].includes(a.status));
   const byDoc={};active.forEach(a=>{const k=apptDocs(a)[0]||"—";(byDoc[k]=byDoc[k]||[]).push(a)});
-  return `<div class="bar">${dayNav("day","dayPick",d)}<span class="sub grow">${esc(dayLabel(d))}${d===today()?" · النهارده":""}</span><button class="btn primary" data-act="newAppt">+ حجز</button></div>
+  return `<div class="bar">${dayNav("day","dayPick",d)}<span class="sub grow">${esc(dayLabel(d))}${d===today()?" · النهارده":""}</span><button class="btn" data-act="schedSend" data-id="${d}" data-confirm="تبعت لكل دكتور إشعار بجدوله لليوم ده؟">${ico("bell")}ابعت للدكاترة جداولهم</button><button class="btn primary" data-act="newAppt">+ حجز</button></div>
   ${(()=>{const due=active.filter(a=>a.status==="booked"&&a.date>=today());if(!due.length)return "";const done=due.filter(a=>a.remindedAt).length;
     return `<div class="note">تذكيرات اليوم ده: اتبعت <b>${done}</b> من <b>${due.length}</b>${done<due.length?". دوس «تذكير واتساب» جنب كل حجز، والرسالة بتبقى جاهزة.":"."}</div>`})()}
   ${lockNote(d)}${dupPanel()}
@@ -3724,6 +3741,7 @@ function sessionRow(a){
   const dup=false; // pending duplicates are hidden and handled in the owner's panel
   if(isLocked(a.date)&&S.role!=="owner")return `<div class="row stack" style="cursor:default"><span class="t">${esc(tShow(a.time))} · ${esc(a.patientName)} ${apptChip(a)} ${payChip(a)}</span><span class="end"></span><span class="m">${esc([kindOf(a),docs].filter(Boolean).join(" · "))}</span><span class="end m">${esc(apptTimes(a))}</span></div>`;
   const quick=(dup?`<button class="btn sm danger" data-act="delDupAppt" data-id="${a.id}" data-confirm>امسح المكرر</button>`:"")+(a.status==="booked"&&!dup?`<button class="btn sm" data-act="quickArrive" data-id="${a.id}">وصل</button>`:"")
+    +(a.status==="arrived"&&a.date===today()?`<button class="btn sm" data-act="nudgeDoc" data-id="${a.id}">${ico("bell")}ذكّر الدكتور</button>`:"")
     +(["booked","arrived"].includes(a.status)&&a.date===today()?`<button class="btn sm teal" data-act="deskStart" data-id="${a.id}">دخل</button>`:"")
     +(a.status==="started"&&a.date===today()?`<button class="btn sm" data-act="deskEnd" data-id="${a.id}">خرج</button>`:"")
     +(["booked","arrived"].includes(a.status)?`<button class="btn sm danger" data-act="quickCancel" data-id="${a.id}">لغى</button>`:"")
@@ -4593,7 +4611,7 @@ function ptAlert(kind,a,extra){ // sent from the phone that recorded it, straigh
 }
 function ptChanged(a,status,times={}){ // compare old → new status and send what happened
   if(!a||a.status===status)return;const nm=nowMin();
-  if(status==="arrived")ptAlert("arrive",a,{late:(mins(times.arrived)??nm)-(mins(a.time)??nm)});
+  if(status==="arrived"){ptAlert("arrive",a,{late:(mins(times.arrived)??nm)-(mins(a.time)??nm)});if(a.date===today())pushTo(apptDocs(a),`وصل: ${a.patientName}`,`ميعاده ${hour12(a.time)}${a.kind==="exam"?" · كشف":""}`,"#tab=myappts","arr-"+a.id)}
   else if(status==="started"){const ar=mins(a.arrived),st=mins(times.start)??nm;ptAlert("start",a,{waited:ar!=null?Math.max(0,st-ar):null})}
   else if(status==="done"){const sa=mins(a.start),en=mins(times.end)??nm;ptAlert("done",a,{dur:sa!=null?Math.max(0,en-sa):null})}
 }
@@ -4849,6 +4867,9 @@ document.addEventListener("click",async e=>{
     case "chatSend":chatSend();break;
     case "pushOn":pushEnable().catch(e=>{console.warn(e);toast("ما اتفعّلتش: "+(e?.message||e))});break;
     case "pushTest":sheetPushTest();break;
+    case "nudgeDoc":guard(t,()=>nudgeDoc(id));break;
+    case "docReply":guard(t,()=>docReply(id,t.dataset.t));break;
+    case "schedSend":if(isAdmin())schedSend(id);break;
     case "pushLocal":navigator.serviceWorker.ready.then(r=>r.showNotification("Stride Clinic",{body:"ده إشعار تجربة من التليفون نفسه",icon:"icons/icon-192.png"})).then(()=>toast("اتبعت"),e=>toast("ما ظهرش: "+(e?.message||e)));break;
     case "pushSelf":pushTo([S.mySid],"Stride Clinic","ده إشعار تجربة من السيرفر ✓","#tab=chats","test",true).then(()=>toast("اتبعت، اقفل الشاشة"));break;
     case "pushLater":localStorage.setItem("pushLater",Date.now()+3*864e5);render();break;
