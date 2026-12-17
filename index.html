@@ -61,6 +61,13 @@ html,body{overscroll-behavior-y:contain}
 .a5 .rt tr{break-inside:avoid}
 .a5 .rsign{direction:ltr;margin:7mm 0 4mm;break-inside:avoid}.a5 .rsign img{display:block;width:37mm;margin-left:auto;margin-right:13mm}
 .a5 .rfoot{position:absolute;bottom:6mm;left:0;right:0;text-align:center;font-size:12.5px;line-height:1.5;z-index:1}
+.a5.fr{font-family:"IBM Plex Sans Arabic",Arial,sans-serif}
+.a5.fr::before,.a5.fr::after{content:"";position:absolute;pointer-events:none;z-index:2;border:1.6px solid #2A4288}
+.a5.fr::before{inset:6mm}.a5.fr::after{inset:7.8mm;border-width:.7px}
+.a5.fr .wm{width:88%;opacity:.28}
+.a5.fr .rh{font-family:"IBM Plex Sans Arabic",Arial,sans-serif;font-size:24px;margin-top:8mm}
+.a5.fr .rfoot{bottom:12mm;font-size:12px;color:#333}
+.a5.fr .pg>*>tr>td{padding:0 15mm}
 @media print{
   @page{size:A5;margin:0}
   body>*:not(#printRoot){display:none!important}

@@ -10,7 +10,7 @@ const CFG=window.STRIDE_FIREBASE_CONFIG||{};
 const DOMAIN="users.stride-clinic.app";
 const USER_RE=/^[a-z0-9._\-]{3,30}$/;
 const LOG_KEEP_DAYS=60;
-const APP_VERSION="17 ديسمبر · 175";
+const APP_VERSION="17 ديسمبر · 176";
 /* ---------- state ---------- */
 const S={db:null,auth:null,uid:null,profile:null,role:null,mySid:null,settingUp:false,setupDone:null,
   staff:{},types:[],prices:{},pdir:{},patients:{},log:{},config:null,users:{},usernames:{},myUsername:"",
@@ -1855,9 +1855,47 @@ async function sheetFinRep(pid){const p=S.patients[pid];if(!p)return;openSheet(`
     root.addEventListener("input",upd);root.addEventListener("change",upd);upd()})}
 function frRows(){if(!FR)return [];const from=val("fr_from"),to=val("fr_to"),one=radio("fr_pm")==="one"?Math.round(num(val("fr_one"))):null;
   return FR.rows.map((r,i)=>({...r,on:document.querySelector(`.fr_on[data-i="${i}"]`)?.checked,price:one!=null&&!r.exam?one:Math.round(num(document.querySelector(`.fr_pr[data-i="${i}"]`)?.value))})).filter(r=>r.on&&(!from||r.date>=from)&&(!to||r.date<=to))}
-function frPage(body,stampTop){return `<div class="a5" dir="rtl"><img class="wm" src="icons/watermark.png" alt="">
+function frPage(body,stampTop){return `<div class="a5 fr" dir="rtl"><img class="wm" src="icons/watermark.png" alt="">
   <table class="pg"><thead><tr><td><div class="pgtop"></div></td></tr></thead><tfoot><tr><td><div class="pgbot"></div></td></tr></tfoot><tbody><tr><td>${body}</td></tr></tbody></table>
   <div class="rfoot" dir="rtl"><div>${CLINIC.name}</div><div>${CLINIC.addr}</div><div dir="ltr">${CLINIC.phones}</div></div></div>`}
+/* the same report as a real PDF file (A5), drawn with jsPDF: works from the installed app on the phone, where printing the page does nothing */
+async function svgPng(svg,w=880){const im=new Image();im.src="data:image/svg+xml;charset=utf-8,"+encodeURIComponent(svg);await im.decode();const vb=(svg.match(/viewBox="0 0 ([\d.]+) ([\d.]+)"/)||[0,220,74]),h=Math.round(w*vb[2]/vb[1]);
+  const c=document.createElement("canvas");c.width=w;c.height=h;c.getContext("2d").drawImage(im,0,0,w,h);return{d:c.toDataURL("image/png"),w,h}}
+async function frPdf(F){await loadScript("vendor/jspdf.umd.min.js");const {jsPDF}=window.jspdf;const d=new jsPDF({unit:"mm",format:"a5"});
+  const [fr,fb]=await Promise.all([b64("fonts/IBMPlexSansArabic-Regular.ttf"),b64("fonts/IBMPlexSansArabic-Bold.ttf")]);d.addFileToVFS("px.ttf",fr);d.addFont("px.ttf","px","normal");d.addFileToVFS("pxb.ttf",fb);d.addFont("pxb.ttf","px","bold");
+  let wm=null,sg=null,stp=null;try{[wm,sg]=await Promise.all([imgData("icons/watermark.png"),imgData("icons/signature.png")])}catch(e){}if(F.st){try{stp=await svgPng(STAMP)}catch(e){}}
+  const PW=148,PH=210,L=17,R=PW-17,W=R-L,AR=/[\u0600-\u06FF]/,RAW={isInputVisual:true,isOutputVisual:true,isInputRtl:false,isOutputRtl:false};let first=true;
+  const font=(b,s)=>{d.setFont("px",b?"bold":"normal");d.setFontSize(s)};
+  const deco=()=>{if(!first)d.addPage();first=false;
+    if(wm){const w=128,h=w*wm.h/wm.w;try{d.setGState(new d.GState({opacity:.28}))}catch(e){}d.addImage(wm.d,"PNG",(PW-w)/2,(PH-h)/2-4,w,h,undefined,"FAST");try{d.setGState(new d.GState({opacity:1}))}catch(e){}}
+    d.setDrawColor(42,66,136);d.setLineWidth(.45);d.rect(6,6,PW-12,PH-12);d.setLineWidth(.2);d.rect(7.8,7.8,PW-15.6,PH-15.6);
+    font(false,9.5);d.setTextColor(40);[CLINIC.name,CLINIC.addr,CLINIC.phones].forEach((t,i)=>d.text(t,PW/2,PH-24+i*5,AR.test(t)?{align:"center"}:{...RAW,align:"center"}));d.setTextColor(0)};
+  const words=t=>String(t||"").split(/\s+/).filter(Boolean);
+  const ww=(w,b,s)=>{font(b,s);return d.getTextWidth(w)},sp=s=>{font(false,s);return d.getTextWidth(" ")};
+  const wrap=(t,width,b,s)=>{const out=[];let cur=[],cw=0;for(const w of words(t)){const x=ww(w,b,s);if(cur.length&&cw+sp(s)+x>width){out.push(cur);cur=[];cw=0}cw+=(cur.length?sp(s):0)+x;cur.push(w)}if(cur.length)out.push(cur);return out};
+  const line=(ws,x,y,b,s)=>{for(const w of ws){const x0=ww(w,b,s);font(b,s);
+      if(AR.test(w)){const m=w.match(/^(.*?)([.,:;،؛!?»)]*)$/),core=m[1],pu=m[2];const cw0=ww(core,b,s);font(b,s);d.text(core,x,y,{align:"right"});if(pu)d.text(pu.replace(/[»)]/g,c=>c===")"?"(":"«"),x-cw0-ww(pu,b,s),y,RAW);x-=cw0+(pu?ww(pu,b,s):0)+sp(s);continue} // punctuation after an Arabic word goes on its left
+      d.text(w,x-x0,y,RAW);x-=x0+sp(s)}};
+  const para=(t,x,y,width,b,s,lh)=>{const ls=wrap(t,width,b,s);ls.forEach((l,i)=>line(l,x,y+i*lh,b,s));return ls.length*lh};
+  const signAt=(x,y,w)=>{if(sg)d.addImage(sg.d,"PNG",x,y,w,w*sg.h/sg.w)};
+  const stampAt=(x,y,w)=>{if(stp)d.addImage(stp.d,"PNG",x,y,w,w*stp.h/stp.w)};
+  if(F.mode!=="bill"){deco();font(true,18);d.text("Stride Clinic",PW/2,28,{...RAW,align:"center"});let y=46;
+    const lab=(l,v)=>{font(true,12);const lw=ww(l,true,12);line(words(l),R,y,true,12);if(v)para(v,R-lw-2,y,W-lw-2,false,12,6.5);y+=9};
+    lab("الاسم:",F.name);
+    const sec=(h,v)=>{line(words(h),R,y,true,12);y+=7;if(v){y+=para(v,R-6,y,W-6,false,12,6.5)}y+=3};
+    sec("التشخيص بعد الفحص:",F.t.diag);sec("بعد الفحص الإكلينيكي والأشعة تبيّن وجود:",F.t.find);sec("الخطة العلاجية:",F.t.plan);
+    y+=1;para(`وبناءً على ما سبق، تم عمل ${F.count} جلسة علاج طبيعي`,R,y,W,false,12,6.5);y+=16;
+    signAt(R-52,y,40);if(stp)stampAt(R-50,y+13,36)}
+  if(F.mode!=="rep"){deco();font(true,14);para(F.t.title,PW/2+ww(F.t.title,true,14)/2,24,W,true,14,7);
+    let y=30;if(stp){stampAt(PW/2-31,y,30);signAt(PW/2+2,y+2,30)}else signAt(PW/2-15,y+2,30);y+=17;
+    font(false,10.5);line(words(`الاسم: ${F.name}${F.no?` · رقم: ${F.no}`:""}`),R,y,false,10.5);y+=4;
+    const cw=[W*.44,W*.3,W*.26],rh=7.4,head=["رقم الجلسة","تاريخ الجلسة","سعر الجلسة"];
+    const row=(cells,kind)=>{let x=R;cells.forEach((c,i)=>{const w=kind==="tot"&&i===0?cw[0]+cw[1]:cw[i];if(kind==="tot"&&i===1)return;
+        if(kind==="head"){d.setFillColor(206,211,221);d.rect(x-w,y,w,rh,"F")}d.setDrawColor(60);d.setLineWidth(.2);d.rect(x-w,y,w,rh);
+        const s=String(c);font(kind!=="body",10);if(i===0&&kind!=="tot"&&kind!=="head")line(words(s),x-2,y+5,false,10);else if(AR.test(s))d.text(s,x-w/2,y+5,{align:"center"});else d.text(s,x-w/2,y+5,{...RAW,align:"center"});x-=w});y+=rh};
+    row(head,"head");for(const r of F.rows){if(y+rh>PH-30){deco();y=20;row(head,"head")}row([r.label,dmy(r.date),String(r.price)],"body")}
+    if(y+rh>PH-30){deco();y=20}row(["الإجمالي","",String(Math.round(F.total))],"tot")}
+  return d}
 async function finRepGo(pid){const p=S.patients[pid];if(!p)return;const mode=radio("fr_mode"),st=radio("fr_stamp")==="1",R=frRows(),sess=R.filter(r=>!r.exam);
   if(mode!=="rep"&&!R.length)return setErr("علّم على جلسة واحدة على الأقل");
   const t={diag:val("fr_diag").trim(),find:val("fr_find").trim(),plan:val("fr_plan").trim(),title:val("fr_title").trim()||"بيان أسعار جلسات علاج طبيعي"};
@@ -1878,13 +1916,14 @@ async function finRepGo(pid){const p=S.patients[pid];if(!p)return;const mode=rad
     <table class="rt"><thead><tr><th>رقم الجلسة</th><th>تاريخ الجلسة</th><th>سعر الجلسة</th></tr></thead><tbody>
     ${(()=>{let n=0;return R.map(r=>`<tr><td>${r.exam?"الكشف":"الجلسة "+arOrd(++n)}</td><td dir="ltr">${dmy(r.date)}</td><td>${r.price}</td></tr>`).join("")})()}
     <tr class="tot"><td colspan="2">الإجمالي</td><td>${Math.round(total)}</td></tr></tbody></table>`);
-  PRINTSPEC=null;closeSheet();showPrint(mode==="bill"?bill:mode==="rep"?rep:rep+bill)}
+  let n=0;PRINTSPEC={file:`تقرير حسابي - ${p.name}${no?" - "+no:""}`,fr:{mode,st,name:p.name,t,no,count:sess.length,total,rows:R.map(r=>({label:r.exam?"الكشف":"الجلسة "+arOrd(++n),date:r.date,price:r.price}))}};
+  closeSheet();showPrint(mode==="bill"?bill:mode==="rep"?rep:rep+bill)}
 function showPrint(html){let root=document.getElementById("printRoot");if(!root){root=document.createElement("div");root.id="printRoot";document.body.appendChild(root)}
   root.innerHTML=`<div class="ptool">${PRINTSPEC?`<button class="btn primary" data-act="rpPdf">نزّل PDF</button><button class="btn" data-act="rpPrint">اطبع</button>`:`<button class="btn primary" data-act="rpPrint">اطبع / احفظ PDF</button>`}<button class="btn" data-act="rpClose">رجوع</button></div>${html}`;root.hidden=false;PRINTSPEC=PRINTSPEC}
 /* a real PDF file from the page on screen: works on the phone too, where printing from the installed app does nothing */
 function loadScript(src){return new Promise((res,rej)=>{const old=document.querySelector(`script[src="${src}"]`);if(old&&old.dataset.ok)return res();const sc=old||document.createElement("script");sc.src=src;sc.onload=()=>{sc.dataset.ok="1";res()};sc.onerror=()=>rej(new Error("load"));if(!old)document.head.appendChild(sc)})}
 async function savePdf(btn){const sp=PRINTSPEC;if(!sp){window.print();return}const label=btn?.textContent;if(btn){btn.disabled=true;btn.textContent="بيجهّز…"}
-  try{const d=await specPdf(sp);const name=`${sp.file}.pdf`,blob=d.output("blob"),file=new File([blob],name,{type:"application/pdf"});
+  try{const d=sp.fr?await frPdf(sp.fr):await specPdf(sp);const name=`${sp.file}.pdf`,blob=d.output("blob"),file=new File([blob],name,{type:"application/pdf"});
     if(navigator.canShare&&navigator.canShare({files:[file]})){try{await navigator.share({files:[file],title:sp.file});return}catch(e){if(e&&e.name==="AbortError")return}}
     const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},3000);toast("الـ PDF اتحفظ")}
   catch(e){console.warn("pdf",e);toast("مقدرتش أعمل الـ PDF، جرب تاني.")}
