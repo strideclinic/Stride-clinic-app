@@ -10,7 +10,7 @@ const CFG=window.STRIDE_FIREBASE_CONFIG||{};
 const DOMAIN="users.stride-clinic.app";
 const USER_RE=/^[a-z0-9._\-]{3,30}$/;
 const LOG_KEEP_DAYS=60;
-const APP_VERSION="17 ديسمبر · 178";
+const APP_VERSION="17 ديسمبر · 179";
 /* ---------- state ---------- */
 const S={db:null,auth:null,uid:null,profile:null,role:null,mySid:null,settingUp:false,setupDone:null,
   staff:{},types:[],prices:{},pdir:{},patients:{},log:{},config:null,users:{},usernames:{},myUsername:"",
@@ -1857,7 +1857,7 @@ async function sheetFinRep(pid){const p=S.patients[pid];if(!p)return;openSheet(`
     root.addEventListener("input",upd);root.addEventListener("change",upd);upd()})}
 function frRows(){if(!FR)return [];const from=val("fr_from"),to=val("fr_to"),one=radio("fr_pm")==="one"?Math.round(num(val("fr_one"))):null;
   return FR.rows.map((r,i)=>({...r,on:document.querySelector(`.fr_on[data-i="${i}"]`)?.checked,price:one!=null&&!r.exam?one:Math.round(num(document.querySelector(`.fr_pr[data-i="${i}"]`)?.value))})).filter(r=>r.on&&(!from||r.date>=from)&&(!to||r.date<=to))}
-function frPage(body,marks,t){return `<div class="a5 fr" dir="rtl" style="font-family:${t?.font==="am"?"Amiri,serif":"'IBM Plex Sans Arabic',Arial,sans-serif"};font-size:${t?.fs||1}em"><img class="wm" src="icons/watermark.png" alt="">
+function frPage(body,marks,t){return `<div class="a5 fr" dir="rtl" style="font-family:${t?.font==="am"?"Amiri,serif":"'IBM Plex Sans Arabic',Arial,sans-serif"};font-size:${t?.fs||1}em"><img class="wm" src="icons/watermark-full.png" alt="">
   <table class="pg"><thead><tr><td><div class="pgtop"></div></td></tr></thead><tfoot><tr><td><div class="pgbot"></div></td></tr></tfoot><tbody><tr><td>${body}</td></tr></tbody></table>
   ${marks||""}<div class="rfoot" dir="rtl"><div>${CLINIC.name}</div><div>${CLINIC.addr}</div><div dir="ltr">${CLINIC.phones}</div></div></div>`}
 /* the same report as a real PDF file (A5), drawn with jsPDF: works from the installed app on the phone, where printing the page does nothing */
@@ -1866,11 +1866,11 @@ async function svgPng(svg,w=880){const im=new Image();im.src="data:image/svg+xml
 async function frPdf(F){await loadScript("vendor/jspdf.umd.min.js");const {jsPDF}=window.jspdf;const d=new jsPDF({unit:"mm",format:"a5"});
   const FN=F.font==="am"?["fonts/Amiri-Regular.ttf","fonts/Amiri-Bold.ttf"]:["fonts/IBMPlexSansArabic-Regular.ttf","fonts/IBMPlexSansArabic-Bold.ttf"],K=F.k||1;
   const [fr,fb]=await Promise.all(FN.map(b64));d.addFileToVFS("px.ttf",fr);d.addFont("px.ttf","px","normal");d.addFileToVFS("pxb.ttf",fb);d.addFont("pxb.ttf","px","bold");
-  let wm=null,sg=null,stp=null;try{[wm,sg]=await Promise.all([imgData("icons/watermark.png"),imgData("icons/signature.png")])}catch(e){}if(F.st){try{stp=await svgPng(STAMP)}catch(e){}}
+  let wm=null,sg=null,stp=null;try{[wm,sg]=await Promise.all([imgData("icons/watermark-full.png"),imgData("icons/signature.png")])}catch(e){}if(F.st){try{stp=await svgPng(STAMP)}catch(e){}}
   const PW=148,PH=210,L=17,R=PW-17,W=R-L,AR=/[\u0600-\u06FF]/,RAW={isInputVisual:true,isOutputVisual:true,isInputRtl:false,isOutputRtl:false};let first=true;
   const font=(b,s)=>{d.setFont("px",b?"bold":"normal");d.setFontSize(s*K)};
   const deco=()=>{if(!first)d.addPage();first=false;
-    if(wm){const w=128,h=w*wm.h/wm.w;try{d.setGState(new d.GState({opacity:.28}))}catch(e){}d.addImage(wm.d,"PNG",(PW-w)/2,(PH-h)/2-4,w,h,undefined,"FAST");try{d.setGState(new d.GState({opacity:1}))}catch(e){}}
+    if(wm){const w=124,h=w*wm.h/wm.w;try{d.setGState(new d.GState({opacity:.26}))}catch(e){}d.addImage(wm.d,"PNG",(PW-w)/2,(PH-h)/2-6,w,h,undefined,"FAST");try{d.setGState(new d.GState({opacity:1}))}catch(e){}}
     d.setDrawColor(42,66,136);d.setLineWidth(.45);d.rect(6,6,PW-12,PH-12);d.setLineWidth(.2);d.rect(7.8,7.8,PW-15.6,PH-15.6);
     marks();d.setFont("px","normal");d.setFontSize(9.5);d.setTextColor(40);[CLINIC.name,CLINIC.addr,CLINIC.phones].forEach((t,i)=>d.text(t,PW/2,PH-24+i*5,AR.test(t)?{align:"center"}:{...RAW,align:"center"}));d.setTextColor(0)};
   const words=t=>String(t||"").split(/\s+/).filter(Boolean);
