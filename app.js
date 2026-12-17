@@ -10,7 +10,7 @@ const CFG=window.STRIDE_FIREBASE_CONFIG||{};
 const DOMAIN="users.stride-clinic.app";
 const USER_RE=/^[a-z0-9._\-]{3,30}$/;
 const LOG_KEEP_DAYS=60;
-const APP_VERSION="17 ديسمبر · 189";
+const APP_VERSION="17 ديسمبر · 190";
 /* ---------- state ---------- */
 const S={db:null,auth:null,uid:null,profile:null,role:null,mySid:null,settingUp:false,setupDone:null,
   staff:{},types:[],prices:{},pdir:{},patients:{},log:{},config:null,users:{},usernames:{},myUsername:"",
@@ -2759,6 +2759,8 @@ function schedSend(d){const L=Object.values(S.appts).filter(a=>a.date===d&&!a.wa
   if(!ids.length)return toast("مفيش حجوز في اليوم ده");
   ids.forEach(s=>{const arr=by[s],txt=arr.map(a=>`${hour12(a.time)} ${a.patientName}`).join("، ");pushTo([s],`جدولك ${d===today()?"النهارده":dayLabel(d)} · ${arr.length} حالة`,txt.length>230?txt.slice(0,225)+"…":txt,"#tab=myappts","sched-"+d)});
   toast(`اتبعت لـ ${ids.map(staffName).join("، ")}`)}
+function apptGoneNotify(a,status,reason){if(!a||a.date<today())return; // the doctor hears when his patient cancels or doesn't come
+  pushTo(apptDocs(a),`${status==="noshow"?"محضرش":"اتلغى"}: ${a.patientName}`,`ميعاده ${a.date===today()?"النهارده":dayLabel(a.date)} ${hour12(a.time)}${reason?" · "+reason:""}`,"#tab=myappts","gone-"+a.id)}
 /* ---------- المتابعة: calls to make (owner + Reham). Stored as cfg/call_* so no new security rules are needed ---------- */
 const CALL_WHY=["نحجز ميعاد","نسأل عليه","نفكّره بالتجديد","نرد على سؤال","أخرى"];
 let CALLBOOK=null; // the call a booking is being made from; closed when that booking is saved
@@ -3833,7 +3835,7 @@ async function saveSession(id){
     b.update(ref,{status,cancelReason:status==="cancelled"?val("s_creason"):null,...cf,cancelRec:Date.now(),cancelRecBy:S.mySid});
     if(old){b.delete(S.db.doc("visits/"+id));visitEffect(acc,old,-1)}
     if(cf.lateCancel)chargeVisit(b,acc,{...a,status});flushPatients(b,acc);
-    await b.commit();audit("session",status==="cancelled"?"لغى جلسة":"سجّل إنه محضرش",{target:a.patientName,date:a.date,info:old?`واتمسح تسجيلها (السعر ${money(old.net||0)}، مدفوع ${money(old.paid||0)})`:"",del:!!old&&!!(old.paid)});
+    await b.commit();apptGoneNotify(a,status,status==="cancelled"?val("s_creason"):"");audit("session",status==="cancelled"?"لغى جلسة":"سجّل إنه محضرش",{target:a.patientName,date:a.date,info:old?`واتمسح تسجيلها (السعر ${money(old.net||0)}، مدفوع ${money(old.paid||0)})`:"",del:!!old&&!!(old.paid)});
     if(old&&!(cf.lateCancel&&lateOn())){delete S.live.visits[id];forget("visits",id)}closeSheet();toast(status==="cancelled"?"اتسجل إنه كنسل":"اتسجل إنه محضرش");
     if(status==="cancelled"&&val("s_creason")==="اتأجل لميعاد تاني")setTimeout(()=>rebook(a,cf.movedTo),350);return;
   }
@@ -3914,7 +3916,7 @@ async function doCancel(id){const a=S.appts[id],old=S.visits[id];if(!a)return;if
   const status=noshow?"noshow":"cancelled",b=S.db.batch(),acc={};b.update(S.db.doc("appts/"+id),{status,cancelReason:noshow?null:reason,...cf,cancelRec:Date.now(),cancelRecBy:S.mySid});
   if(old){b.delete(S.db.doc("visits/"+id));visitEffect(acc,old,-1)}
   const ch=cf.lateCancel?chargeVisit(b,acc,{...a,status}):null;flushPatients(b,acc);
-  await b.commit();audit("session",noshow?"سجّل إنه محضرش":"لغى جلسة",{target:a.patientName,date:a.date,info:[reason,cf.cancelBy==="patient"?(cf.lateCancel?(noshow?"مجاش":"لغي متأخر (أقل من 24 ساعة)"):"لغي بدري (24 ساعة أو أكتر)"):"",cf.cancelNote||"",ch?"اتحسبت عليه جلسة مبدئياً":"",old?`واتمسح تسجيلها (مدفوع ${money(old.paid||0)})`:""].filter(Boolean).join(" · "),del:!!old&&!!old.paid});
+  await b.commit();apptGoneNotify(a,status,noshow?"":reason);audit("session",noshow?"سجّل إنه محضرش":"لغى جلسة",{target:a.patientName,date:a.date,info:[reason,cf.cancelBy==="patient"?(cf.lateCancel?(noshow?"مجاش":"لغي متأخر (أقل من 24 ساعة)"):"لغي بدري (24 ساعة أو أكتر)"):"",cf.cancelNote||"",ch?"اتحسبت عليه جلسة مبدئياً":"",old?`واتمسح تسجيلها (مدفوع ${money(old.paid||0)})`:""].filter(Boolean).join(" · "),del:!!old&&!!old.paid});
   if(old&&!ch){delete S.live.visits[id];forget("visits",id)}closeSheet();toast(noshow?"اتسجل إنه محضرش":"اتلغى");
   if(reason==="اتأجل لميعاد تاني")setTimeout(()=>rebook(a,cf.movedTo),350)}
 /* «اتأجل»: the booking sheet opens for the same patient, doctor and type, at the new day / time picked (still to confirm and save there) */
@@ -4931,7 +4933,7 @@ document.addEventListener("click",async e=>{
     case "saveApptEnd":guard(t,()=>saveApptEnd(id));break;
     case "repDay":S.ui.repDay=addDays(S.ui.repDay||today(),Number(t.dataset.n));render();break;
     case "apptNoShow":guard(t,async()=>{await db.doc("appts/"+id).update({status:"noshow"});closeSheet();toast("اتسجل إنه محضرش")});break;
-    case "apptCancel":guard(t,async()=>{await db.doc("appts/"+id).update({status:"cancelled"});closeSheet();toast("الميعاد اتلغى")});break;
+    case "apptCancel":guard(t,async()=>{await db.doc("appts/"+id).update({status:"cancelled"});apptGoneNotify(S.appts[id],"cancelled","");closeSheet();toast("الميعاد اتلغى")});break;
     case "apptStart":guard(t,()=>apptStart(id));break;
     case "apptEnd":apptEnd(id);break;
     case "forceUpdate":(async()=>{try{const rs=await navigator.serviceWorker?.getRegistrations?.()||[];await Promise.all(rs.map(r=>r.unregister()));const ks=await caches?.keys?.()||[];await Promise.all(ks.map(k=>caches.delete(k)))}catch(e){}location.reload()})();break;
