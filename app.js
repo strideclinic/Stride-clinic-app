@@ -10,7 +10,7 @@ let CFG=window.STRIDE_FIREBASE_CONFIG||{};
 const DOMAIN="users.stride-clinic.app";
 const USER_RE=/^[a-z0-9._\-]{3,30}$/;
 const LOG_KEEP_DAYS=60;
-const APP_VERSION="17 ديسمبر · 192";
+const APP_VERSION="18 ديسمبر · 193";
 /* ---------- state ---------- */
 const S={db:null,auth:null,uid:null,profile:null,role:null,mySid:null,settingUp:false,setupDone:null,
   staff:{},types:[],prices:{},pdir:{},patients:{},log:{},config:null,users:{},usernames:{},myUsername:"",
@@ -211,7 +211,7 @@ function render(){
   if(!S.uid){who.textContent="المعادي";tabs.hidden=true;main.innerHTML=S.setupDone===false?vSetup():S.setupDone==null?`<div class="empty"><b>بيحمّل…</b></div>`:vLogin();return}
   if(S.role==="none"){who.textContent="";tabs.hidden=true;main.innerHTML=`<div class="empty"><b>الحساب ده مش مفعّل</b>ممكن يكون اتوقف أو اتعمله باسورد جديد. كلم د. محي.<div style="margin-top:12px"><button class="btn" data-act="logout">خروج</button></div></div>`;return}
   if(!S.role){main.innerHTML=`<div class="empty"><b>بيحمّل…</b></div>`;return}
-  who.innerHTML=`<div class="hbtns"><span class="me"><b>${esc(staffName(S.mySid))}</b><small>${ROLE_NAMES[S.role]||""}</small></span>${isAdmin()?`<button class="ibtn" data-act="search" aria-label="بحث" title="بحث">${ico("search")}</button>`:""}${mrCan()?`<button class="ibtn" data-act="medReports" aria-label="التقارير الطبية" title="التقارير الطبية">${ico("report")}</button>`:""}<button class="ibtn" data-act="theme" aria-label="الشكل: فاتح أو داكن" title="الشكل">${ico({auto:"auto",light:"sun",dark:"moon"}[document.documentElement.dataset.themeMode||"light"])}</button><button class="ibtn" data-act="guide" aria-label="إزاي أستخدم الأبلكيشن" title="مساعدة">${ico("help")}</button><button class="ibtn" data-act="myAccount" aria-label="حسابي" title="حسابي">${ico("account")}</button><button class="ibtn" data-act="logout" aria-label="خروج" title="خروج">${ico("logout")}</button></div>`;
+  who.innerHTML=`<div class="hbtns"><span class="me"><b>${esc(S.role==="owner"||S.staff[S.mySid]?.me?"د. محي":staffName(S.mySid))}</b><small>${S.role==="owner"?"الإدارة":S.staff[S.mySid]?.me?"الدكتور":ROLE_NAMES[S.role]||""}</small></span>${isAdmin()?`<button class="ibtn" data-act="search" aria-label="بحث" title="بحث">${ico("search")}</button>`:""}${mrCan()?`<button class="ibtn" data-act="medReports" aria-label="التقارير الطبية" title="التقارير الطبية">${ico("report")}</button>`:""}<button class="ibtn" data-act="theme" aria-label="الشكل: فاتح أو داكن" title="الشكل">${ico({auto:"auto",light:"sun",dark:"moon"}[document.documentElement.dataset.themeMode||"light"])}</button><button class="ibtn" data-act="guide" aria-label="إزاي أستخدم الأبلكيشن" title="مساعدة">${ico("help")}</button><button class="ibtn" data-act="myAccount" aria-label="حسابي" title="حسابي">${ico("account")}</button><button class="ibtn" data-act="logout" aria-label="خروج" title="خروج">${ico("logout")}</button></div>`;
   const tl=tabsFor();
   tabs.innerHTML=tl.map(([k,l,b])=>`<button class="tab" role="tab" data-act="tab" data-k="${k}" aria-selected="${S.tab===k}">${ico(k)}<span>${l}</span>${b?`<span class="badge">${b}</span>`:""}</button>`).join("");
   tabs.hidden=false;
@@ -763,7 +763,8 @@ function pfExGroups(r){const cu=pfCust(r,"ex").map(x=>x.n);return cu.length?[...
 function pfAgents(){return [...PF.agents,...pfCust(null,"ag").map(x=>x.n)]}
 function pfName(k){if(PFI[k])return PFI[k].n;const x=(PL?.s?.custom||[]).find(x=>(x.c==="ag"?`ag.${x.n}`:x.c==="ex"?`${x.r}.ex.Other.${x.n}`:`${x.r}.${x.c}.${x.n}`)===k);return x?x.n:k.split(".").pop()}
 function pfAddBox(r,c,ph){return `<div class="pf-add"><input id="pfc_${r||"ag"}_${c}" placeholder="${ph}" dir="ltr"><button class="btn sm teal" data-act="pfCustom" data-id="${r||""}|${c}">+ زوّد</button></div>`}
-function meName(){return S.mySid?staffName(S.mySid):S.role==="owner"?"د. محي":"—"}
+function whoName(sid){if(sid==="owner")return "د. محي · الإدارة";const s=S.staff[sid];if(s?.me)return "د. محي · الدكتور";return staffName(sid)}
+function meName(){return S.mySid?whoName(S.mySid):S.role==="owner"?"د. محي · الإدارة":"—"}
 function fmtAt(t){if(!t)return "";const d=new Date(t),ds=d.toISOString().slice(0,10);return `${dmy(ds)} ${d.toLocaleTimeString("ar-EG-u-nu-latn",{hour:"numeric",minute:"2-digit"})}`}
 function pfBlank(){return{sel:{},goals:["","","",""],notes:[],dx:"",other:"",custom:[]}}
 async function sheetPlan(pid,name){openSheet("البرنامج",`<div class="empty"><b>بيحمّل…</b></div>`);
@@ -2617,29 +2618,30 @@ function msgUnseen(){const me=S.mySid;return msgMine().filter(m=>!(m.seen||{})[m
 function msgBanner(){const L=msgUnseen();if(!L.length)return "";
   return `<div class="msgs">${L.slice(0,3).map(m=>`<div class="msg"><span class="dav a">${ico("bell")}</span><span class="grow"><b>ملحوظة من ${esc(m.fromName||"")}</b>${m.pname?`<small>عن ${esc(m.pname)}</small>`:""}<span class="msg-t">${esc(m.text)}</span><small>${esc(fmtAt(m.at))}</small></span><button class="btn sm teal" data-act="msgSeen" data-id="${m.id}">شفتها ✓</button></div>`).join("")}${L.length>3?`<p class="sub" style="margin:0">و${L.length-3} كمان</p>`:""}</div>`}
 function msgCan(){return isAdmin()||!!S.perms?.msgs}
-function sheetMsg(to,pid){const team=activeStaff().filter(s=>s.id!==S.mySid&&!s.me&&(isAdmin()||s.role==="doctor")),p=pid?S.patients[pid]||S.pdir?.[pid]:null;
-  openSheet("ملحوظة جديدة",`<label class="f">لمين<select id="m_to"><option value="${isAdmin()?"all":"docs"}">${isAdmin()?"الكل":"الدكاترة كلهم"}</option>${team.map(s=>`<option value="${s.id}" ${s.id===to?"selected":""}>${esc(s.name)}</option>`).join("")}</select></label>
+function sheetMsg(to,pid){const md=meDoc(),team=[...activeStaff().filter(s=>s.id!==S.mySid&&!s.me&&(isAdmin()||s.role==="doctor")),...(md&&S.role!=="owner"&&md.id!==S.mySid?[md]:[])],p=pid?S.patients[pid]||S.pdir?.[pid]:null;
+  openSheet("ملحوظة جديدة",`<label class="f">لمين<select id="m_to"><option value="${isAdmin()?"all":"docs"}">${isAdmin()?"الكل":"الدكاترة كلهم"}</option>${team.map(s=>`<option value="${s.id}" ${s.id===to?"selected":""}>${esc(whoName(s.id))}</option>`).join("")}</select></label>
   ${p?`<div class="note">عن العيان: <b>${esc(p.name)}</b></div>`:""}
   <label class="f">الملحوظة<textarea id="m_text" rows="4" placeholder="مثلاً: العيان ده محتاج متابعة على الركبة الجاية"></textarea></label>
   <div class="err" id="formErr"></div><button class="btn primary" data-act="msgSend" data-id="${pid||""}">ابعت</button>`)}
 async function msgSend(pid){const to=val("m_to"),text=val("m_text").trim();if(!text)return setErr("اكتب الملحوظة");const p=pid?S.patients[pid]||S.pdir?.[pid]:null;
   await S.db.collection("msgs").add({from:S.mySid,fromName:meName(),to,text,pid:pid||null,pname:p?.name||null,at:Date.now(),seen:{}});
-  pushTo(to==="all"?activeStaff().filter(s=>!s.me).map(s=>s.id).concat("owner"):to==="docs"?activeStaff().filter(s=>s.role==="doctor"&&!s.me).map(s=>s.id):[to],`ملحوظة من ${meName()}`,(p?.name?p.name+": ":"")+text.slice(0,200),"","note");
+  pushTo(to==="all"?activeStaff().map(s=>s.id).concat("owner",meDoc()?.id||""):to==="docs"?activeStaff().filter(s=>s.role==="doctor").map(s=>s.id).concat(meDoc()?.id||""):[to],`ملحوظة من ${meName()}`,(p?.name?p.name+": ":"")+text.slice(0,200),"","note");
   closeSheet();toast(to==="all"?"اتبعتت للكل":`اتبعتت لـ ${staffName(to)}`)}
 async function msgSeen(id){const m=S.msgs?.[id];if(!m)return;await S.db.doc("msgs/"+id).update({["seen."+S.mySid]:Date.now()})}
 function msgSentPanel(){if(!msgCan())return "";const me=S.mySid,own=S.role==="owner",L=Object.values(S.msgs||{}).filter(m=>(m.from===me||own)&&m.at>Date.now()-14*864e5).sort((a,b)=>b.at-a.at).slice(0,10);
-  return `<div class="panel" id="dMsgs"><div class="sec-title"><h2>الملحوظات</h2><button class="btn sm teal" data-act="msgNew">+ ملحوظة</button></div><div class="dlist">${L.map(m=>{const who=m.to==="all"?activeStaff().filter(s=>s.id!==m.from&&!s.me).map(s=>s.id):m.to==="docs"?activeStaff().filter(s=>s.role==="doctor"&&s.id!==m.from&&!s.me).map(s=>s.id):[m.to],seen=who.filter(x=>(m.seen||{})[x]);
-    return `<div class="drow"><span class="dav ${seen.length===who.length?"g":"a"}">${ico(seen.length===who.length?"in":"bell")}</span><span class="grow"><b>${m.from!==me?`من ${esc(m.fromName||staffName(m.from))} · `:""}${m.to==="all"?"للكل":m.to==="docs"?"للدكاترة":"لـ "+esc(staffName(m.to))}${m.pname?` · عن ${esc(m.pname)}`:""}</b><small>${esc(m.text.slice(0,90))}</small><small>${seen.length===who.length?"اتشافت ✓":seen.length?`شافها ${seen.map(staffName).join("، ")}`:"لسه محدش شافها"}</small></span>${m.from===me||own?`<button class="btn sm" data-act="msgDel" data-id="${m.id}" data-confirm="تمسح الملحوظة دي؟">امسح</button>`:""}</div>`}).join("")||`<p class="sub" style="margin:0">ابعت ملحوظة لأي حد في الفريق، وهتظهرله فوق لحد ما يقول «شفتها».</p>`}</div></div>`}
+  return `<div class="panel" id="dMsgs"><div class="sec-title"><h2>الملحوظات</h2><button class="btn sm teal" data-act="msgNew">+ ملحوظة</button></div><div class="dlist">${L.map(m=>{const md=meDoc()?.id,who=(m.to==="all"?activeStaff().filter(s=>s.id!==m.from&&!s.me).map(s=>s.id):m.to==="docs"?activeStaff().filter(s=>s.role==="doctor"&&s.id!==m.from&&!s.me).map(s=>s.id):[m.to]).concat((m.to==="all"||m.to==="docs")&&md&&md!==m.from?[md]:[]),seen=who.filter(x=>(m.seen||{})[x]);
+    return `<div class="drow"><span class="dav ${seen.length===who.length?"g":"a"}">${ico(seen.length===who.length?"in":"bell")}</span><span class="grow"><b>${m.from!==me?`من ${esc(m.fromName||whoName(m.from))} · `:""}${m.to==="all"?"للكل":m.to==="docs"?"للدكاترة":"لـ "+esc(whoName(m.to))}${m.pname?` · عن ${esc(m.pname)}`:""}</b><small>${esc(m.text.slice(0,90))}</small><small>${seen.length===who.length?"اتشافت ✓":seen.length?`شافها ${seen.map(staffName).join("، ")}`:"لسه محدش شافها"}</small></span>${m.from===me||own?`<button class="btn sm" data-act="msgDel" data-id="${m.id}" data-confirm="تمسح الملحوظة دي؟">امسح</button>`:""}</div>`}).join("")||`<p class="sub" style="margin:0">ابعت ملحوظة لأي حد في الفريق، وهتظهرله فوق لحد ما يقول «شفتها».</p>`}</div></div>`}
 /* ---------- المحادثات: two people (doctor ↔ doctor, owner ↔ anyone, Reham ↔ owner only), in general or about one patient; the owner can read every chat ---------- */
 let CHAT=null,chatUnsub=null;
 function chatId(a,b,pid){return [a,b].sort().join("_")+"_"+(pid||"gen")}
 function chatPeers(){const me=S.mySid,docs=Object.values(S.staff).filter(s=>s.active!==false&&s.role==="doctor"&&s.id!==me);
   if(S.role==="owner")return [...Object.values(S.staff).filter(s=>s.active!==false&&!s.me&&s.id!==me)];
-  if(S.role==="secretary")return [{id:"owner",name:staffName("owner")},...docs.filter(s=>!s.me)];
-  return [{id:"owner",name:staffName("owner")},...docs.filter(s=>!s.me)]}
+  const D=docs.map(s=>({id:s.id,name:whoName(s.id)}));
+  if(S.role==="secretary")return [{id:"owner",name:whoName("owner")},...D];
+  return [...(S.staff[me]?.me?[]:[{id:"owner",name:whoName("owner")}]),...D]}
 function chatUnread(c){const me=S.mySid;return (c.members||[]).includes(me)&&c.lastBy&&c.lastBy!==me&&(c.lastAt||0)>((c.read||{})[me]||0)}
 function chatsUnreadN(){return Object.values(S.chats||{}).filter(chatUnread).reduce((n,c)=>n+((c.unread||{})[S.mySid]||1),0)}
-function chatTitle(c){const me=S.mySid,mine=(c.members||[]).includes(me),o=(c.members||[]).filter(x=>x!==me);return mine?staffName(o[0]):(c.members||[]).map(staffName).join(" و ")}
+function chatTitle(c){const me=S.mySid,mine=(c.members||[]).includes(me),o=(c.members||[]).filter(x=>x!==me);return mine?whoName(o[0]):(c.members||[]).map(whoName).join(" و ")}
 function vChats(){const me=S.mySid,L=Object.values(S.chats||{}).sort((a,b)=>(b.lastAt||0)-(a.lastAt||0)),mine=L.filter(c=>(c.members||[]).includes(me)),others=L.filter(c=>!(c.members||[]).includes(me));
   const row=c=>`<button class="drow" data-act="chatOpen" data-id="${esc(c.id)}"><span class="dav ${chatUnread(c)?"a":""}">${ico("chat")}</span><span class="grow"><b>${esc(chatTitle(c))}${c.pid?` · <span style="color:var(--accent)">${esc(c.pname||"")}</span>`:" · عام"}</b><small class="${chatUnread(c)?"unr":""}">${c.lastBy?esc((c.lastBy===me?"انت: ":"")+(c.lastText||"").slice(0,70)):"لسه مفيش رسايل"}${c.lastBy===me&&(c.members||[]).includes(me)?((c.read||{})[(c.members||[]).find(x=>x!==me)]>=c.lastAt?` <span class="okc">✓✓ اتشافت</span>`:` <span class="snt">✓</span>`):""}</small></span>${chatUnread(c)?`<span class="cnt">${(c.unread||{})[me]||1}</span>`:`<small>${c.lastAt?esc(fmtAt(c.lastAt)):""}</small>`}</button>`;
   return `<div class="panel"><div class="sec-title"><h2>المحادثات</h2><span class="bar" style="margin:0"><button class="btn sm" data-act="pushTest" style="gap:4px">${ico("bell")}الإشعارات</button><button class="btn primary sm" data-act="chatNew">+ محادثة</button></span></div>
@@ -2680,10 +2682,10 @@ function chatDraw(scroll){const box=document.getElementById("ch_msgs");if(!box||
     const st=m.sticker&&stkOf(m.sticker);
     const body=st?`<span class="stk ${st[2]?"tx "+st[2]:"e"}">${esc(st[1])}</span>`:`<span>${esc(m.text||"")}</span>`;
     const tick=mine&&m.by===me?(seenAt>=m.at?" · ✓✓ اتشافت":" · ✓"):"";
-    return h+`<div class="bub ${cls} ${meSide?"r":""} ${st?"isstk":""}" data-act="chatSel" data-id="${m.id}">${!mine?`<b>${esc(staffName(m.by))}</b>`:""}${m.fwd?`<i class="fwd">${ico("fwd")} محوّلة من ${esc(m.fwd)}</i>`:""}${m.reply?`<div class="rq"><b>${esc(m.reply.by===me?"انت":staffName(m.reply.by))}</b>${esc((m.reply.text||"").slice(0,80))}</div>`:""}${body}<small>${esc(fmtAt(m.at))}${tick}</small></div>
+    return h+`<div class="bub ${cls} ${meSide?"r":""} ${st?"isstk":""}" data-act="chatSel" data-id="${m.id}">${!mine?`<b>${esc(whoName(m.by))}</b>`:""}${m.fwd?`<i class="fwd">${ico("fwd")} محوّلة من ${esc(m.fwd)}</i>`:""}${m.reply?`<div class="rq"><b>${esc(m.reply.by===me?"انت":whoName(m.reply.by))}</b>${esc((m.reply.text||"").slice(0,80))}</div>`:""}${body}<small>${esc(fmtAt(m.at))}${tick}</small></div>
     ${CHAT.sel===m.id?`<div class="bmenu ${meSide?"r":""}">${mine?`<button data-act="chatReply" data-id="${m.id}">${ico("reply")}رد</button>`:""}<button data-act="chatFwd" data-id="${m.id}">${ico("fwd")}حوّل</button>${!m.sticker?`<button data-act="chatCopy" data-id="${m.id}">${ico("copy")}انسخ</button>`:""}${m.by===me||S.role==="owner"?`<button data-act="chatDel" data-id="${m.id}" data-confirm="تمسح الرسالة دي؟">${ico("trash")}امسح</button>`:""}</div>`:""}`}).join("")||`<p class="sub">لسه مفيش رسايل. ابدأ انت.</p>`;
   if(scroll&&(nearEnd||scroll==="force"))box.scrollTop=box.scrollHeight;else if(scroll===true&&!CHAT.drawn)box.scrollTop=box.scrollHeight;CHAT.drawn=true;
-  const rb=document.getElementById("ch_reply");if(rb)rb.innerHTML=CHAT.reply?`<div class="rbar"><div class="rq"><b>رد على ${esc(CHAT.reply.by===me?"نفسك":staffName(CHAT.reply.by))}</b>${esc((CHAT.reply.text||"").slice(0,80))}</div><button class="ibtn sm" data-act="chatReplyX" aria-label="الغي الرد">×</button></div>`:""}
+  const rb=document.getElementById("ch_reply");if(rb)rb.innerHTML=CHAT.reply?`<div class="rbar"><div class="rq"><b>رد على ${esc(CHAT.reply.by===me?"نفسك":whoName(CHAT.reply.by))}</b>${esc((CHAT.reply.text||"").slice(0,80))}</div><button class="ibtn sm" data-act="chatReplyX" aria-label="الغي الرد">×</button></div>`:""}
 const chatMsg=mid=>CHAT?.L.find(m=>m.id===mid);
 const chatTxt=m=>m.sticker?(stkOf(m.sticker)?.[1]||"ستيكر"):(m.text||"");
 async function chatPost(id,msg,known){const at=Date.now(),me=S.mySid,c=known||chatMeta(id),o=(c.members||[]).find(x=>x!==me),b=S.db.batch();
@@ -2695,14 +2697,14 @@ async function chatSend(stk){const id=CHAT?.id;if(!id)return;const ta=document.g
   const msg=stk?{sticker:stk}:{text};const r=CHAT.reply;if(r)msg.reply={id:r.id,by:r.by,text:chatTxt(r).slice(0,140)};
   if(!stk){ta.value="";ta.style.height="auto"}CHAT.reply=null;const sg=document.getElementById("ch_stk");if(sg)sg.hidden=true;
   try{await chatPost(id,msg);chatDraw("force")}catch(e){if(!stk&&ta)ta.value=text;CHAT.reply=r;chatDraw();toast("الرسالة ما اتبعتتش، جرب تاني")}}
-function sheetChatFwd(mid){const m=chatMsg(mid);if(!m)return;const me=S.mySid,from=CHAT.id,fwdName=m.fwd||(m.by===me?meName():staffName(m.by));
+function sheetChatFwd(mid){const m=chatMsg(mid);if(!m)return;const me=S.mySid,from=CHAT.id,fwdName=m.fwd||(m.by===me?meName():whoName(m.by));
   const have=Object.values(S.chats||{}).filter(c=>(c.members||[]).includes(me)&&c.id!==from).sort((a,b)=>(b.lastAt||0)-(a.lastAt||0));
   const gen=new Set(have.filter(c=>!c.pid).map(c=>(c.members||[]).find(x=>x!==me)));
   const extra=chatPeers().filter(p=>!gen.has(p.id)).map(p=>({id:chatId(me,p.id,null),members:[me,p.id].sort(),pid:null}));
   const ok=c=>S.role!=="secretary"||(c.members||[]).includes("owner")||!!c.pid;
   const L=[...have,...extra].filter(ok);
   FWD={m,from,fwdName,L};
-  openSheet("حوّل الرسالة لـ",`<div class="note">${esc(chatTxt(m).slice(0,120))}</div><div class="dlist">${L.map((c,i)=>`<button class="drow" data-act="chatFwdGo" data-id="${i}"><span class="dav">${ico("chat")}</span><span class="grow"><b>${esc(staffName((c.members||[]).find(x=>x!==me)))}${c.pid?` · <span style="color:var(--accent)">${esc(c.pname||"")}</span>`:" · عامة"}</b></span></button>`).join("")||`<p class="sub">مفيش حد تحوّله.</p>`}</div>
+  openSheet("حوّل الرسالة لـ",`<div class="note">${esc(chatTxt(m).slice(0,120))}</div><div class="dlist">${L.map((c,i)=>`<button class="drow" data-act="chatFwdGo" data-id="${i}"><span class="dav">${ico("chat")}</span><span class="grow"><b>${esc(whoName((c.members||[]).find(x=>x!==me)))}${c.pid?` · <span style="color:var(--accent)">${esc(c.pname||"")}</span>`:" · عامة"}</b></span></button>`).join("")||`<p class="sub">مفيش حد تحوّله.</p>`}</div>
   <button class="btn" data-act="chatOpen" data-id="${esc(from)}">رجوع</button>`)}
 let FWD=null;
 async function chatFwdGo(i){const f=FWD,c=f?.L[+i];if(!c)return;const msg=f.m.sticker?{sticker:f.m.sticker}:{text:f.m.text||""};msg.fwd=f.fwdName;
