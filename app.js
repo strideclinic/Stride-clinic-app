@@ -4,13 +4,14 @@
 const SOURCES=["إعلان فيسبوك","إعلان إنستجرام","تيك توك","جوجل / خرائط جوجل","ترشيح من مريض","ترشيح من دكتور","شاف المركز من الشارع","قريب أو صديق","أخرى"];
 const AD_SOURCES=["إعلان فيسبوك","إعلان إنستجرام","تيك توك","جوجل / خرائط جوجل"];
 const EXP_CATS=["استرداد مبلغ","إيجار","كهرباء ومياه وغاز","أدوات ومستلزمات","صيانة","إعلانات وتسويق","إنترنت وتليفون","نظافة وضيافة","مواصلات","أخرى"];
-const METHODS={cash:"كاش",instapay:"InstaPay",transfer:"تحويل / شيك"};
+const METHODS={cash:"كاش",instapay:"InstaPay",transfer:"تحويل / شيك",xfer:"نقل من حساب عيان"};
+const noCash=p=>p.kind==="discount"||p.kind==="xfer"; // not money that came into the clinic (a discount, or money moved from another patient's account)
 const ROLE_NAMES={doctor:"دكتور",secretary:"استقبال",owner:"صاحب المركز"};
 let CFG=window.STRIDE_FIREBASE_CONFIG||{};
 const DOMAIN="users.stride-clinic.app";
 const USER_RE=/^[a-z0-9._\-]{3,30}$/;
 const LOG_KEEP_DAYS=60;
-const APP_VERSION="18 ديسمبر · 193";
+const APP_VERSION="19 ديسمبر · 194";
 /* ---------- state ---------- */
 const S={db:null,auth:null,uid:null,profile:null,role:null,mySid:null,settingUp:false,setupDone:null,
   staff:{},types:[],prices:{},pdir:{},patients:{},log:{},config:null,users:{},usernames:{},myUsername:"",
@@ -45,7 +46,7 @@ function packOf(pid,kid){return kid?(S.patients[pid]?.packs||[]).find(k=>k.id===
 function dayMoney(test){ // cash / InstaPay collected from visits + payments whose date passes test
   const o={cash:0,insta:0};const add=(method,x)=>{if(x)o[method==="instapay"?"insta":"cash"]+=x};
   for(const v of Object.values(S.visits))if(test(v.date||""))add(v.method,v.paid||0);
-  for(const p of Object.values(S.payments))if(p.kind!=="discount"&&test(p.date||""))add(p.method,p.amount||0);
+  for(const p of Object.values(S.payments))if(!noCash(p)&&test(p.date||""))add(p.method,p.amount||0);
   o.clinic=o.cash+o.insta;return o}
 function normUser(u){return nd(u||"").trim().toLowerCase()}
 function randPw(){const a=new Uint32Array(1);crypto.getRandomValues(a);return String(100000+a[0]%900000)}
@@ -474,7 +475,7 @@ function packExtOf(pid,kid){ // set when sold; for older packages: whoever of th
   return PXI[kid]||(/ليمف/.test(typeName(k.typeId)||k.typeName||"")?defPackExt(pid,k.typeId):"")}
 function visitVault(v){if(!v||v.payerId)return ""; // a session an outside doctor did is always paid out of her vault
   const d=creditsOf(v).map(c=>c[0]).find(x=>extById(x));if(d)return d;return v.packId?packExtOf(v.patientId,v.packId):""}
-function payVault(p){if(!p||p.kind==="discount"||p.kind==="payer")return "";return p.packId?packExtOf(p.patientId,p.packId):(p.ext&&extById(p.ext)?p.ext:"")}
+function payVault(p){if(!p||noCash(p)||p.kind==="payer")return "";return p.packId?packExtOf(p.patientId,p.packId):(p.ext&&extById(p.ext)?p.ext:"")}
 function vaultIn(test){const o={cash:0,insta:0,t:0,by:{}};const add=(sid,meth,x)=>{if(!x||!sid)return;o[meth==="instapay"?"insta":"cash"]+=x;o.t+=x;o.by[sid]=(o.by[sid]||0)+x};
   for(const v of Object.values(S.visits))if(test(v.date||""))add(visitVault(v),v.method,v.paid||0);
   for(const p of Object.values(S.payments))if(test(p.date||""))add(payVault(p),p.method,p.amount||0);return o}
@@ -553,7 +554,7 @@ function dayClass(ds){const n=v=>Math.round(v||0);const cats=Object.fromEntries(
   const put=(k,amt,meth,line)=>{const c=cats[k];c.t+=amt;c[meth==="instapay"?"insta":"cash"]+=amt;c.L.push({...line,amt,meth})};
   for(const v of Object.values(S.visits)){if(v.date!==ds)continue;if(!v.payerId&&num(v.net)>num(v.paid))owed+=num(v.net)-num(v.paid);const paid=num(v.paid);if(!paid)continue;
     const vs=visitVault(v);if(vs){vault[vs]=(vault[vs]||0)+paid;continue}put(isExamVisit(v)?"exam":"single",paid,v.method,{who:v.patientName,what:v.typeName||"",pid:v.patientId})}
-  for(const p of Object.values(S.payments)){if(p.date!==ds)continue;if(p.kind==="discount"){disc.push(p);continue}const a=num(p.amount);if(!a)continue;
+  for(const p of Object.values(S.payments)){if(p.date!==ds)continue;if(p.kind==="discount"){disc.push(p);continue}if(p.kind==="xfer")continue;const a=num(p.amount);if(!a)continue;
     const vs=payVault(p);if(vs){vault[vs]=(vault[vs]||0)+a;continue}
     const k=p.kind==="payer"?"payer":p.packId?((S.patients[p.patientId]?.packs||[]).find(x=>x.id===p.packId)?.date===ds?"newpack":"packpay"):"acct";
     const pk=(S.patients[p.patientId]?.packs||[]).find(x=>x.id===p.packId);put(k,a,p.method,{who:p.patientName||S.payers?.[p.payerId]?.name||"",what:pk?packTitle(pk):(p.note||""),pid:p.patientId})}
@@ -668,7 +669,7 @@ function vVisits(){
   const ps=Object.values(S.payments).filter(p=>p.date===d);
   let cash=0,insta=0,remain=0;
   vs.forEach(v=>{v.method==="instapay"?insta+=v.paid||0:cash+=v.paid||0;remain+=Math.max(0,(v.net||0)-(v.paid||0))});
-  ps.forEach(p=>{if(p.kind==="discount")return;p.method==="instapay"?insta+=p.amount||0:cash+=p.amount||0});
+  ps.forEach(p=>{if(noCash(p))return;p.method==="instapay"?insta+=p.amount||0:cash+=p.amount||0});
   return `
   <div class="bar">${dayNav("day","dayPick",d)}
     <span class="sub grow">${esc(dayLabel(d))}${d===today()?" · النهارده":""}</span>
@@ -1341,7 +1342,7 @@ async function saveBonus(sid,m){const amount=num(val("bo_amt"));if(!amount)retur
   await S.db.doc("priv/bonuses").set({list:[...(S.bonuses||[]),{id:randId(),sid,month:m,amount,reason,by:S.mySid,at:Date.now()}]});audit("money","بونص",{target:staffName(sid),info:`${money(amount)} · ${monthLabel(m)}${reason?" · "+reason:""}`});closeSheet();toast("البونص اتزود")}
 /* what was entered with this month's dates after the month ended: why a close report changes from one day to the next */
 async function sheetLateEntries(m){await ensureMonth(m).catch(()=>{});const since=new Date(nextMonth(m)+"-01T00:00:00").getTime();
-  const pays=Object.values(S.payments).filter(p=>(p.date||"").startsWith(m)&&p.kind!=="discount"&&(p.createdAt||0)>=since).sort((a,b)=>(a.createdAt||0)-(b.createdAt||0));
+  const pays=Object.values(S.payments).filter(p=>(p.date||"").startsWith(m)&&!noCash(p)&&(p.createdAt||0)>=since).sort((a,b)=>(a.createdAt||0)-(b.createdAt||0));
   const log=Object.values(S.audit||{}).filter(r=>(r.date||"").startsWith(m)&&(r.t||0)>=since).sort((a,b)=>(a.t||0)-(b.t||0));
   const sum=k=>pays.filter(p=>(p.method==="instapay")===(k==="insta")).reduce((t,p)=>t+(p.amount||0),0),when=t=>new Date(t).toLocaleString("ar-EG-u-nu-latn",{day:"numeric",month:"numeric",hour:"numeric",minute:"2-digit"});
   openSheet(`اتسجل بتاريخ ${monthLabel(m)} بعد ما الشهر خلص`,`<p class="sub" style="margin:0">كل اللي اتسجل بتاريخ في ${esc(monthLabel(m))} بعد يوم 1 في الشهر اللي بعده. ده اللي بيخلّي تقرير القفل يتغير من يوم ليوم. لو حاجة منهم دخلت فعلاً الشهر اللي بعده، افتحها وصلّح تاريخها.</p>
@@ -2052,22 +2053,34 @@ function sheetRefund(pid,kid){
   openSheet(`استرجاع · ${packTitle(k)}`,`<div class="note">${esc(p.name)} · ${esc(packTitle(k))} · خلص <b>${used} من ${k.sessions}</b> · دفع على الباكدج <b>${money(paid)}</b>${k.paid==null?" (مش معروف دفع كام على الباكدج ده بالظبط)":""}</div>
   <p class="sub" style="margin:0">${esc(R.why)}.${R.rate==null?` <b style="color:var(--bad)">سعر الجلسة المنفردة مش متسجل لـ ${esc(typeName(k.typeId))}: اكتبه هنا أو من الإعدادات ← أنواع الجلسات.</b>`:""}</p>
   <div class="grid2"><label class="f">سعر الجلسة في الحسبة<input id="rf_rate" inputmode="decimal" value="${R.rate??""}"></label><label class="f">عدد الجلسات اللي اتعملت<input id="rf_used" inputmode="numeric" value="${used}"></label>
-  <label class="f">بيرجعله إزاي (بيتسجل في المصروفات «استرداد مبلغ»)<select id="rf_method"><option value="cash">كاش</option><option value="instapay">InstaPay</option></select></label><label class="f">التاريخ<input type="date" id="rf_date" value="${today()}"></label></div>
+  <label class="f">بيرجعله إزاي<select id="rf_method"><option value="cash">كاش (مصروفات «استرداد مبلغ»)</option><option value="instapay">InstaPay (مصروفات «استرداد مبلغ»)</option><option value="xfer">انقله لحساب عيان تاني</option></select></label><label class="f">التاريخ<input type="date" id="rf_date" value="${today()}"></label></div>
+  <div id="rf_xbox" hidden style="display:grid;gap:6px"><input id="rf_q" type="search" placeholder="دوّر باسم العيان اللي هياخد الفلوس"><div class="dlist" id="rf_pl" style="max-height:220px;overflow:auto"></div>
+  <p class="sub" style="margin:0">الفلوس بتتنقل من حساب لحساب: مش بتتسجل مصروف ولا دخل جديد. بتتحط على أول باكدج عليه فلوس عند العيان التاني، والزيادة بتفضل رصيد ليه.</p></div>
   <div class="note" id="rf_sum"></div><div class="err" id="formErr"></div>
   <button class="btn danger" data-act="saveRefund" data-id="${pid}" data-k="${kid}" data-confirm>سجّل الاسترجاع وقفّل الباكدج</button>`,
   ()=>{const f=()=>{const r=num(val("rf_rate")),u=Math.round(num(val("rf_used"))),cost=r*u,back=paid-cost;
       document.getElementById("rf_sum").innerHTML=r?`${u} جلسة × ${money(r)} = <b>${money(cost)}</b> · دفع ${money(paid)} · ${back>0?`يرجعله <b style="color:var(--ok)">${money(back)}</b>`:back<0?`عليه كمان <b style="color:var(--bad)">${money(-back)}</b>`:"خالص، مفيش استرجاع"}`:"اكتب سعر الجلسة."};
-    ["rf_rate","rf_used"].forEach(i=>document.getElementById(i).addEventListener("input",f));f()});
+    ["rf_rate","rf_used"].forEach(i=>document.getElementById(i).addEventListener("input",f));f();
+    const xb=document.getElementById("rf_xbox"),q=document.getElementById("rf_q"),pl=document.getElementById("rf_pl");
+    const draw=()=>{const n=qn(q.value).trim();pl.innerHTML=n?Object.values(S.patients).filter(x=>x.id!==pid&&x.name&&qn(x.name).includes(n)).slice(0,20).map(x=>`<label class="drow"><input type="radio" name="rf_to" value="${x.id}" style="width:auto"><span class="grow"><b>${esc(x.name)}</b><small>${(x.charged||0)-(x.paid||0)>0?"عليه "+money((x.charged||0)-(x.paid||0)):"مفيش عليه"}</small></span></label>`).join("")||`<p class="sub">مفيش عيان بالاسم ده</p>`:""};
+    document.getElementById("rf_method").addEventListener("change",e=>{xb.hidden=e.target.value!=="xfer";if(!xb.hidden)q.focus()});q.addEventListener("input",draw)});
 }
 async function saveRefund(pid,kid){
   const p=S.patients[pid],k=(p.packs||[]).find(x=>x.id===kid);if(!k)return;if(lockBlock(val("rf_date")||today()))return;
   const rate=num(val("rf_rate")),used=Math.round(num(val("rf_used")));if(!rate)return setErr("اكتب سعر الجلسة");if(used<0||used>k.sessions)return setErr("عدد الجلسات مش مظبوط");
   const cost=Math.round(rate*used),paid=k.paid||0,back=Math.round(paid-cost),date=val("rf_date")||today();
+  const xf=val("rf_method")==="xfer",toId=xf?(document.querySelector('input[name="rf_to"]:checked')||{}).value:null,to=toId?S.patients[toId]:null;
+  if(xf&&!to)return setErr("اختار العيان اللي الفلوس هتتنقله");if(xf&&back<=0)return setErr("مفيش فلوس ترجع عشان تتنقل");
   const b=S.db.batch();
-  if(back>0)b.set(S.db.collection("exp").doc(),{category:"استرداد مبلغ",amount:back,date,note:`${p.name} · ${packTitle(k)}: ${used} جلسة × ${rate} · ${METHODS[val("rf_method")]||""}`,patientId:pid,packId:kid,refund:true,ext:packExtOf(pid,kid)||null,createdAt:Date.now(),by:S.mySid}); // the money handed back: the clinic's expense, or out of the outside doctor's vault
-  const packs=p.packs.map(x=>x.id===kid?{...x,sessions:used,used,price:cost,paid:paid-Math.max(0,back),refund:{at:Date.now(),date,by:S.mySid,origSessions:k.sessions,origPrice:k.price,rate,cost,back}}:x);
+  if(xf){ // money moves between two accounts: no expense, no new income
+    const tk=(to.packs||[]).find(x=>!x.refund&&x.paid!=null&&(x.price||0)-(x.paid||0)>0);const onPack=tk?Math.min(back,(tk.price||0)-(tk.paid||0)):0;
+    b.set(S.db.collection("payments").doc(),{kind:"xfer",method:"xfer",patientId:to.id,patientName:to.name,amount:back,date,packId:tk?.id||null,fromPatientId:pid,fromName:p.name,note:`منقول من حساب ${p.name} (${packTitle(k)})`,by:S.mySid,createdAt:Date.now()});
+    const tp={paid:inc(back)};if(tk)tp.packs=to.packs.map(x=>x.id===tk.id?{...x,paid:(x.paid||0)+onPack}:x);b.update(S.db.doc("patients/"+to.id),tp)}
+  else if(back>0)b.set(S.db.collection("exp").doc(),{category:"استرداد مبلغ",amount:back,date,note:`${p.name} · ${packTitle(k)}: ${used} جلسة × ${rate} · ${METHODS[val("rf_method")]||""}`,patientId:pid,packId:kid,refund:true,ext:packExtOf(pid,kid)||null,createdAt:Date.now(),by:S.mySid}); // the money handed back: the clinic's expense, or out of the outside doctor's vault
+  const packs=p.packs.map(x=>x.id===kid?{...x,sessions:used,used,price:cost,paid:paid-Math.max(0,back),refund:{at:Date.now(),date,by:S.mySid,origSessions:k.sessions,origPrice:k.price,rate,cost,back,...(xf?{to:to.id,toName:to.name}:{})}}:x);
   b.update(S.db.doc("patients/"+pid),{packs,charged:inc(cost-(k.price||0)),paid:inc(-Math.max(0,back))});
-  await b.commit();audit("money","استرجاع وقفل باكدج",{target:p.name,info:`${packTitle(k)} · خلص ${used} من ${k.sessions} · ${back>0?`رجعله ${money(back)}`:back<0?`عليه ${money(-back)}`:"خالص"}`});toast(back>0?`اتسجل: يرجعله ${money(back)}`:back<0?`الباكدج اتقفل، وعليه ${money(-back)}`:"الباكدج اتقفل");setTimeout(()=>sheetPatient(pid),250);
+  await b.commit();if(xf)audit("money","نقل فلوس من حساب عيان لعيان",{target:to.name,date,info:`${money(back)} من ${p.name} (${packTitle(k)})`});
+  audit("money","استرجاع وقفل باكدج",{target:p.name,info:`${packTitle(k)} · خلص ${used} من ${k.sessions} · ${xf?`${money(back)} اتنقلوا لحساب ${to.name}`:back>0?`رجعله ${money(back)}`:back<0?`عليه ${money(-back)}`:"خالص"}`});toast(back>0?`اتسجل: يرجعله ${money(back)}`:back<0?`الباكدج اتقفل، وعليه ${money(-back)}`:"الباكدج اتقفل");setTimeout(()=>sheetPatient(pid),250);
 }
 /* ---------- audit log: who changed what, owner-only; nobody can edit or delete it (Firestore rules) ---------- */
 const AUDIT_KINDS={money:"فلوس",exp:"مصروفات",session:"جلسات",att:"حضور",settings:"إعدادات"};
@@ -2268,7 +2281,7 @@ function monthStat(k,m){
   const rv=revenue(m),ex=expByCat(m),pr=payroll(m),salT=pr.reduce((s,x)=>s+x.total,0),extT=rv.extShareCenter,net=rv.collected-salT-ex.t-extT;
   if(k==="in"){const src={v:{},pk:{},py:{},pay:{}},add=(o,meth,x)=>{if(x)o[meth]=(o[meth]||0)+x};
     for(const v of Object.values(S.visits))if((v.date||"").startsWith(m)&&!visitVault(v))add(src.v,v.method||"cash",v.paid||0);
-    for(const p of Object.values(S.payments))if(p.kind!=="discount"&&(p.date||"").startsWith(m)&&!payVault(p))add(p.kind==="payer"?src.py:p.packId?src.pk:src.pay,p.method||"cash",p.amount||0);
+    for(const p of Object.values(S.payments))if(!noCash(p)&&(p.date||"").startsWith(m)&&!payVault(p))add(p.kind==="payer"?src.py:p.packId?src.pk:src.pay,p.method||"cash",p.amount||0);
     const sum=o=>Object.values(o).reduce((a,b)=>a+b,0),how=o=>Object.entries(o).map(([k,v])=>`${METHODS[k]||k} ${money(v)}`).join(" · ");
     return openSheet(`اتحصّل للمركز · ${monthLabel(m)}`,`<div class="stats"><div class="stat"><div class="k">كاش</div><div class="v money">${money(rv.cash)}</div></div><div class="stat"><div class="k">InstaPay</div><div class="v money">${money(rv.insta)}</div></div></div>
       <h3 style="font-size:14px;margin:6px 0 0">جه منين</h3>${L([["اتدفع في الجلسات نفسها",sum(src.v),how(src.v)],["على الباكدجات",sum(src.pk),how(src.pk)],["دفعات لوحدها (تسديد اللي عليهم)",sum(src.pay),how(src.pay)],["من الجهات (زي النادي)",sum(src.py),how(src.py)],["نصيب المركز من الدكاترة اللي بره (اتحاسبوا الشهر ده)",rv.fromExt,exts(true).map(x=>extCenter(m).by[x.id]?`${esc(x.name)} ${money(extCenter(m).by[x.id])}`:"").filter(Boolean).join(" · ")]],tot("خزنة المركز",rv.collected))}
@@ -2518,7 +2531,7 @@ function ico(k,cls=""){const p=ICONS[{ddash:"dash",dpats:"patients",dnotes:"note
 function minsSince(ts){const d=tsDate(ts);return d?Math.max(0,Math.round((Date.now()-d)/60000)):null}
 function sheetTodayMoney(){const d=today(),m=d.slice(0,7),DM=dayMoney(x=>x===d),MM=dayMoney(x=>x.startsWith(m));
   const L=[...Object.values(S.visits).filter(v=>v.date===d&&num(v.paid)>0).map(v=>({act:"editVisit",id:v.id,t:v.patientName||"",m:`${v.kind==="exam"?"كشف":(v.typeName||"جلسة")} · ${staffName(v.doctorId)}`,a:num(v.paid),meth:v.method,ts:v.createdAt||0})),
-    ...Object.values(S.payments).filter(p=>p.date===d&&p.kind!=="discount"&&num(p.amount)).map(p=>({act:"editPay",id:p.id,t:p.patientName||p.payerName||"",m:p.note||"دفعة",a:num(p.amount),meth:p.method,ts:p.createdAt||0}))].sort((a,b)=>b.ts-a.ts);
+    ...Object.values(S.payments).filter(p=>p.date===d&&!noCash(p)&&num(p.amount)).map(p=>({act:"editPay",id:p.id,t:p.patientName||p.payerName||"",m:p.note||"دفعة",a:num(p.amount),meth:p.method,ts:p.createdAt||0}))].sort((a,b)=>b.ts-a.ts);
   const ex=Object.values(S.expenses).filter(x=>x.date===d).reduce((t,x)=>t+num(x.amount),0);
   openSheet("دخل النهارده",`<div class="dgrid" style="grid-template-columns:repeat(3,minmax(0,1fr))"><div class="dtile" style="cursor:default"><span><b>${money(DM.clinic)}</b><small>الإجمالي</small></span></div><div class="dtile" style="cursor:default"><span><b>${money(DM.cash)}</b><small>كاش</small></span></div><div class="dtile" style="cursor:default"><span><b>${money(DM.insta)}</b><small>InstaPay</small></span></div></div>
   ${ex?`<p class="sub" style="margin:0">مصروفات النهارده ${money(ex)} · الصافي ${money(DM.clinic-ex)}</p>`:""}
@@ -3745,7 +3758,7 @@ function statSheet(k){
     body=list.length?`<div class="list">${list.map(a=>row(esc(a.patientName),`<span class="chip ${a.status==="noshow"?"c-warn":"c-bad"}">${a.status==="noshow"?"محضرش":"اتلغى"}</span>`,esc([`ميعاده ${hour12(a.time)}`,docs(a),a.cancelReason||""].filter(Boolean).join(" · ")))).join("")}</div>`:`<div class="empty"><b>مفيش</b></div>`}
   else if(k==="paid"){title="اتحصّل النهارده";const items=[];
     for(const v of Object.values(S.visits))if(v.date===d&&(v.paid||0))items.push({n:v.patientName,a:v.paid,m:v.method,w:`جلسة ${v.typeName||""}`});
-    for(const p of Object.values(S.payments))if(p.date===d&&p.kind!=="discount"&&(p.amount||0))items.push({n:p.patientName||p.payerName,a:p.amount,m:p.method,w:p.kind==="payer"?"دفعة من جهة":p.packId?`على ${packTitle(packOf(p.patientId,p.packId)||{name:"باكدج"})}`:"دفعة"});
+    for(const p of Object.values(S.payments))if(p.date===d&&!noCash(p)&&(p.amount||0))items.push({n:p.patientName||p.payerName,a:p.amount,m:p.method,w:p.kind==="payer"?"دفعة من جهة":p.packId?`على ${packTitle(packOf(p.patientId,p.packId)||{name:"باكدج"})}`:"دفعة"});
     items.sort((a,b)=>b.a-a.a);body=items.length?`<div class="list">${items.map(x=>row(esc(x.n),`<span class="money">${money(x.a)}</span>`,esc(`${METHODS[x.m]||"كاش"} · ${x.w}`))).join("")}</div>`:`<div class="empty"><b>متحصّلش حاجة لسه</b></div>`}
   else if(k==="owe"){title="عليهم فلوس من اللي جم";const ids=[...new Set([...appts.filter(a=>!["noshow","cancelled"].includes(a.status)).map(a=>a.patientId),...loose.map(v=>v.patientId)])];
     const list=ids.map(id=>S.patients[id]).filter(p=>p&&(p.charged||0)-(p.paid||0)>0).sort((a,b)=>((b.charged-b.paid)-(a.charged-a.paid)));
@@ -4055,6 +4068,7 @@ async function sheetPay(id,patientId,packId){
   let p=id?S.payments[id]:{date:S.ui.date,method:"cash",patientId,packId:packId||null};
   if(id&&!p){const d=await S.db.doc("payments/"+id).get();if(!d.exists)return;p={id,...d.data()};S.old.payments[id]=p;merge()}
   if(p.kind==="payer")return openSheet("دفعة من "+p.payerName,`<div class="note">${money(p.amount)} من ${esc(p.payerName)} يوم ${esc(p.date)}${p.note?`<br>${esc(p.note)}`:""}</div><div class="err" id="formErr"></div><button class="btn danger" data-act="delPay" data-id="${id}" data-confirm>حذف الدفعة</button>`);
+  if(p.kind==="xfer")return openSheet("فلوس منقولة",`<div class="note"><b>${money(p.amount)}</b> اتنقلوا لحساب ${esc(p.patientName)} من حساب ${esc(p.fromName||"—")} يوم ${esc(dmy(p.date))}.<br>دي مش فلوس دخلت الخزنة، ومش بتتعدّل من هنا.</div>`);
   if(p.kind==="discount")return openSheet("خصم على الحساب",`<div class="note">خصم <b>${money(p.amount)}</b> لـ ${esc(p.patientName)} يوم ${esc(p.date)}<br>السبب: ${esc(p.reason||"—")}<br>اتعمل بواسطة: ${esc(staffName(p.by))}</div><div class="err" id="formErr"></div><button class="btn danger" data-act="delPay" data-id="${id}" data-confirm>إلغاء الخصم</button>`);
   const cur=p.patientId&&S.patients[p.patientId]?pLabel(S.patients[p.patientId]):(p.patientName||"");
   PAYOK=false;openSheet(id?"تعديل دفعة":"دفعة منفصلة",`<p class="sub" style="margin:0">لتسديد اللي على الحالة أو قسط من باكدج. بيع الباكدج نفسه من ملف المريض. لو هترجع فلوس لحالة اكتب المبلغ بالسالب.</p>
@@ -4215,22 +4229,22 @@ async function sheetCancelPack(pid,kid){
   openSheet(`إلغاء ${packTitle(k)}`,`<div class="note">${esc(p.name)} · ${esc(packTitle(k))} · السعر ${money(k.price)}${k.prePaid?` · دفع قبل السيستم ${money(k.prePaid)}`:""}${paidIn?` · اتسجل عليه دفعات ${money(paidIn)}`:""}${vs.length?` · اتعمل عليه ${vs.length} جلسة هنا`:""}</div>
   <p class="sub" style="margin:0">سعره هيتشال من حساب المريض${k.prePaid?`، واللي دفعه قبل السيستم (${money(k.prePaid)}) هيتشال كمان`:""}.</p>
   ${paidIn?`<div class="seg"><label><input type="radio" name="cp_pay" value="del" checked> الدفعات (${money(paidIn)}) اتسجلت غلط: امسحها</label><label><input type="radio" name="cp_pay" value="keep"> الفلوس دي اتدفعت فعلاً: خليها رصيد للمريض</label></div>`:""}
-  ${vs.length?(others.length?`<label class="f">الـ ${vs.length} جلسة اللي اتعملت عليه تتنقل لـ<select id="cp_to">${others.map(x=>`<option value="${x.id}">${esc(packTitle(x))} · فاضل ${x.sessions-(x.used||0)} من ${x.sessions}</option>`).join("")}</select></label>`
+  ${vs.length?(others.length?`<label class="f">الـ ${vs.length} جلسة اللي اتعملت عليه<select id="cp_to"><option value="keep">تفضل زي ما هي (اتدفعت قبل كده)</option>${others.map(x=>`<option value="${x.id}">تتنقل لـ ${esc(packTitle(x))} · فاضل ${x.sessions-(x.used||0)} من ${x.sessions}</option>`).join("")}</select></label>`
     :`<div class="note">الـ ${vs.length} جلسة اللي اتعملت عليه هتفضل متسجلة من غير باكدج ومن غير سعر. لو ليها سعر، افتح كل جلسة وعدّل فلوسها، أو اعمله باكدج الأول وبعدين الغي ده.</div>`):""}
   <div class="err" id="formErr"></div><button class="btn danger" data-act="doCancelPack" data-confirm>إلغاء الباكدج</button>`);
 }
 async function doCancelPack(){
   const {pid,kid,vs,ps}=CP;const p=S.patients[pid],k=(p.packs||[]).find(x=>x.id===kid);if(!k)return;
-  const delPays=radio("cp_pay")!=="keep",to=val("cp_to"),target=to?(p.packs||[]).find(x=>x.id===to):null;
+  const delPays=radio("cp_pay")!=="keep",to=val("cp_to"),keepVis=to==="keep",target=to&&!keepVis?(p.packs||[]).find(x=>x.id===to):null;
   const b=S.db.batch();let paidOff=k.prePaid||0;
   if(delPays)for(const x of ps){b.delete(S.db.doc("payments/"+x.id));paidOff+=x.amount||0;forget("payments",x.id)}
   else for(const x of ps)b.update(S.db.doc("payments/"+x.id),{packId:null,note:(x.note?x.note+" · ":"")+"كانت على باكدج اتلغى"});
   if(target){const pv=Math.round((target.price||0)/(target.sessions||1));for(const v of vs)b.update(S.db.doc("visits/"+v.id),{packId:target.id,packName:target.name,packValue:pv});
     for(const v of vs)if(S.appts[v.id])b.update(S.db.doc("appts/"+v.id),{packId:target.id})}
-  else for(const v of vs)b.update(S.db.doc("visits/"+v.id),{packId:null,packName:"",packValue:0});
+  else if(!keepVis)for(const v of vs)b.update(S.db.doc("visits/"+v.id),{packId:null,packName:"",packValue:0}); // «keep»: the sessions stay exactly as they were (paid before), doctors' shares untouched
   const packs=p.packs.filter(x=>x.id!==kid).map(x=>target&&x.id===target.id?{...x,used:Math.min(x.sessions,(x.used||0)+vs.length)}:x);
   b.update(S.db.doc("patients/"+pid),{packs,charged:inc(-(k.price||0)),paid:inc(-paidOff)});
-  await b.commit();audit("money","لغى باكدج",{target:p.name,info:`${packTitle(k)} · ${money(k.price)}${ps.length?` · دفعاته ${delPays?"اتمسحت":"بقت رصيد"} (${money(ps.reduce((s,x)=>s+(x.amount||0),0))})`:""}${vs.length?` · ${vs.length} جلسة ${target?"اتنقلت لـ "+packTitle(target):"بقت من غير باكدج"}`:""}`,del:true});
+  await b.commit();audit("money","لغى باكدج",{target:p.name,info:`${packTitle(k)} · ${money(k.price)}${ps.length?` · دفعاته ${delPays?"اتمسحت":"بقت رصيد"} (${money(ps.reduce((s,x)=>s+(x.amount||0),0))})`:""}${vs.length?` · ${vs.length} جلسة ${target?"اتنقلت لـ "+packTitle(target):keepVis?"فضلت زي ما هي":"بقت من غير باكدج"}`:""}`,del:true});
   toast("الباكدج اتلغى");setTimeout(()=>sheetPatient(pid),250); // back to the patient's file
 }
 function sheetDiscount(pid){
