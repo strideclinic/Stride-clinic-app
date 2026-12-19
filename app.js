@@ -11,7 +11,7 @@ let CFG=window.STRIDE_FIREBASE_CONFIG||{};
 const DOMAIN="users.stride-clinic.app";
 const USER_RE=/^[a-z0-9._\-]{3,30}$/;
 const LOG_KEEP_DAYS=60;
-const APP_VERSION="19 ديسمبر · 194";
+const APP_VERSION="19 ديسمبر · 195";
 /* ---------- state ---------- */
 const S={db:null,auth:null,uid:null,profile:null,role:null,mySid:null,settingUp:false,setupDone:null,
   staff:{},types:[],prices:{},pdir:{},patients:{},log:{},config:null,users:{},usernames:{},myUsername:"",
@@ -1543,7 +1543,7 @@ function vExt(){
     ${S.role==="owner"?`<div class="stat" style="grid-column:1/-1;border-color:var(--warn)"><div class="k">في خزنتها دلوقتي (على جنب)</div><div class="v money" style="color:var(--warn)">${money(vaultOf(x).bal)}</div><div class="sub">فلوس مرضاها اللي لسه متحاسبتش. أول ما تدوس «اتصرفلها»، حقها يطلعلها ونصيب المركز يدخل خزنة المركز.</div></div>`:""}</div>
     ${extTypeSplit(C.items)}
     ${C.miss?`<div class="note">فيه جلسة نوعها ملوش نسبة لـ ${esc(x.name)}. ظبطها من الإعدادات ← الدكاترة من بره.</div>`:""}
-    <div class="bar">${leftAll>0?`<button class="btn teal grow" data-act="extPayAll" data-id="${x.id}" data-confirm>اتصرفلها كل اللي فاضل ${money(leftAll)}</button>`:`<span class="chip c-ok">اتصرفلها كل حقها ✓</span>`}${own?`<button class="btn sm" data-act="extManual" data-id="${x.id}">+ جلسة بره السيستم</button><button class="btn sm" data-act="extPaste" data-id="${x.id}">لصق</button>`:""}</div>
+    <div class="bar">${leftAll>0?`<button class="btn teal grow" data-act="extPayAll" data-id="${x.id}" data-confirm>اتصرفلها كل اللي فاضل ${money(leftAll)}</button>`:`<span class="chip c-ok">اتصرفلها كل حقها ✓</span>`}${own?`<button class="btn sm teal" data-act="extRange" data-id="${x.id}">اقفل حساب مدة</button><button class="btn sm" data-act="extAll" data-id="${x.id}">كل الدفعات</button><button class="btn sm" data-act="extManual" data-id="${x.id}">+ جلسة بره السيستم</button><button class="btn sm" data-act="extPaste" data-id="${x.id}">لصق</button>`:""}</div>
     ${C.items.length?`<div class="list">${C.items.map(r=>extItemRow(r,x)).join("")}</div>`:`<div class="empty"><b>مفيش جلسات في الفترة دي لسه</b></div>`}
     ${old.length?`<h3 style="font-size:14px;margin:6px 0 0">الفترات اللي فاتت</h3><div class="list">${old.map(d=>`<details class="row stack" style="cursor:default;display:block"><summary style="cursor:pointer;display:flex;gap:8px;flex-wrap:wrap;align-items:center"><b>${esc(fmtRange(d.q))}</b> <span class="sub">${d.n} جلسة · حقها ${money(d.share)} · للمركز ${money(d.value-d.share)}</span> ${d.left>0?`<span class="chip c-warn">فاضل ${money(d.left)}</span>`:d.share?`<span class="chip c-ok">اتصرفلها</span>`:""}</summary>
       <div class="list" style="margin-top:8px">${d.items.map(r=>extItemRow(r,x)).join("")}</div><div class="bar" style="margin-top:6px"><button class="btn sm" data-act="extPeriod" data-id="${x.id}" data-from="${d.q.from}">الدفعات</button>${S.role==="owner"&&d.paid>0?`<button class="btn sm danger" data-act="extUnpayPeriod" data-id="${x.id}" data-from="${d.q.from}" data-confirm>لغي الصرف (اتدفع بالغلط)</button>`:""}${d.left>0?`<button class="btn sm teal" data-act="extPay" data-id="${x.id}" data-from="${d.q.from}" data-confirm>اتصرفلها حق الفترة دي ${money(d.left)}</button>`:""}</div></details>`).join("")}</div>`:""}
@@ -1577,12 +1577,39 @@ async function extPay(sid,from){ // settles one period: her sessions on the syst
   await S.db.doc("cfg/ext").set(upd,{merge:true});audit("money","صرف لدكتور من بره",{target:x.name,info:`${fmtRange(q)} · ${money(left+manDue)}`});toast(`اتسجل إن ${x.name} خدت ${money(left+manDue)}`);
 }
 
+/* close an outside doctor's account for any dates you choose (not only her week / 2 weeks), and write what she was really paid */
+function extAllPays(sid){const x=extById(sid);if(!x)return;const L=(S.ext?.pays||[]).filter(p=>p.sid===sid).sort((a,b)=>(b.at||0)-(a.at||0));
+  openSheet(`${x.name} · كل الدفعات`,L.length?`<div class="list">${L.map(p=>`<div class="row" style="cursor:default"><span class="t">${money(p.amount)}${p.calc!=null&&Math.round(p.calc)!==Math.round(p.amount)?` <span class="sub">(السيستم: ${money(p.calc)})</span>`:""}</span><span class="end">${S.role==="owner"?`<button class="btn sm danger" data-act="extUnpay" data-id="${p.id}" data-x="${sid}" data-confirm="تلغي الصرف ده؟ جلساته هترجع «لسه ما اتصرفتش».">إلغاء</button>`:""}</span><span class="m">اتصرف ${esc(dmy(p.date))} · عن ${esc(fmtRange({from:p.rFrom||p.from,to:p.rTo||p.to}))} · ${p.sessions||0} جلسة${p.note?" · "+esc(p.note):""}</span><span></span></div>`).join("")}</div>`:`<div class="empty"><b>مفيش دفعات</b></div>`)}
+let XR=null;
+function sheetExtRange(sid){const x=extById(sid);if(!x)return;
+  const open=extRows(sid,()=>true).filter(r=>!rowPaid(x,r)).map(r=>r.v.date).sort();
+  const from=open[0]||today().slice(0,8)+"01",to=today();
+  openSheet(`${x.name} · اقفل حساب مدة`,`<div class="grid2"><label class="f">من<input type="date" id="xr_from" value="${from}"></label><label class="f">لحد<input type="date" id="xr_to" value="${to}"></label></div>
+  <div id="xr_list"></div><label class="f">اتدفعلها فعلاً<input id="xr_amt" inputmode="decimal"></label><label class="f">ملحوظة (اختياري)<input id="xr_note" placeholder="مثلاً: اتحسبت من أول الشهر"></label>
+  <div class="err" id="formErr"></div><button class="btn teal" data-act="extRangeGo" data-id="${sid}" data-confirm>اتصرفلها</button>`,
+  root=>{const draw=()=>{const f=val("xr_from"),t=val("xr_to");const rows=extRows(sid,d=>d>=f&&d<=t).filter(r=>!rowPaid(x,r)).sort((a,b)=>(a.v.date||"").localeCompare(b.v.date||""));
+      const man=(S.ext?.manual||[]).filter(e=>e.sid===sid&&!e.settled&&manualDate(e)>=f&&manualDate(e)<=t);
+      const share=rows.reduce((s,r)=>s+r.share,0)+man.reduce((s,e)=>s+manualCalc(e).share,0),value=rows.reduce((s,r)=>s+r.value,0)+man.reduce((s,e)=>s+manualCalc(e).value,0);
+      XR={sid,f,t,rows,man,share};const a=document.getElementById("xr_amt");if(!a.dataset.touched)a.value=Math.round(share);
+      document.getElementById("xr_list").innerHTML=rows.length||man.length?`<div class="note">${rows.length+man.length} جلسة لسه ما اتصرفتش · دخل ${money(value)} · حقها بحسبة السيستم <b>${money(share)}</b> · للمركز ${money(value-share)}</div>
+        <div class="list">${rows.map(r=>`<div class="row" style="cursor:default"><span class="t">${esc(r.v.patientName||"")}</span><span class="end money">${money(r.share)}</span><span class="m">${esc(dmy(r.v.date))} · ${esc(r.v.typeName||"")} · ${money(r.value)} × ${r.pct??"؟"}%</span><span></span></div>`).join("")}${man.map(e=>{const c=manualCalc(e);return `<div class="row" style="cursor:default"><span class="t">${esc(e.patient||"بره السيستم")}</span><span class="end money">${money(c.share)}</span><span class="m">${esc(dmy(manualDate(e)))} · بره السيستم</span><span></span></div>`}).join("")}</div>`:`<div class="empty"><b>مفيش جلسات لسه ما اتصرفتش في المدة دي</b></div>`};
+    root.querySelector("#xr_amt").addEventListener("input",e=>e.target.dataset.touched=1);["xr_from","xr_to"].forEach(i=>root.querySelector("#"+i).addEventListener("change",draw));draw()})}
+async function extRangeGo(){const R=XR;if(!R)return;const x=extById(R.sid);const amt=Math.round(num(val("xr_amt"))),note=val("xr_note").trim();
+  if(!R.rows.length&&!R.man.length)return setErr("مفيش جلسات في المدة دي");if(!(amt>=0)||val("xr_amt")==="")return setErr("اكتب اتدفعلها كام");
+  const ratio=R.share>0?amt/R.share:1,by={};R.rows.forEach(r=>{const q=extPeriod(x,r.v.date);(by[q.from]=by[q.from]||{q,rows:[]}).rows.push(r)});
+  const groups=Object.values(by);let given=0;const now=Date.now(),manShare=R.man.reduce((s,e)=>s+manualCalc(e).share,0),manPaid=Math.round(manShare*ratio);
+  const pays=[...(S.ext?.pays||[])];groups.forEach((g,i)=>{const calc=g.rows.reduce((s,r)=>s+r.share,0);let a=Math.round(calc*ratio);if(i===groups.length-1)a=amt-manPaid-given;given+=a;
+    pays.push({id:randId(),sid:R.sid,from:g.q.from,to:g.q.to,rFrom:R.f,rTo:R.t,amount:a,calc:Math.round(calc),sessions:g.rows.length,vids:g.rows.map(r=>r.v.id),date:today(),by:S.mySid,at:now,...(note?{note}:{})})});
+  const ids=new Set(R.man.map(e=>e.id)),manual=(S.ext?.manual||[]).map(e=>ids.has(e.id)?{...e,settled:true,paidDate:today(),date:manualDate(e)}:e);
+  await S.db.doc("cfg/ext").set({pays,manual},{merge:true});
+  audit("money","صرف لدكتور من بره (مدة مختارة)",{target:x.name,info:`${fmtRange({from:R.f,to:R.t})} · اتدفعلها ${money(amt)}${Math.round(R.share)!==amt?` (السيستم ${money(R.share)})`:""}${note?" · "+note:""}`});closeSheet();toast(`اتسجل إن ${x.name} خدت ${money(amt)}`)}
 async function extUnpayPeriod(sid,from){ // pressed «اتصرفلها» by mistake: the period goes back to not paid
   const x=extById(sid);const q=extPeriod(x,from);const pays=(S.ext?.pays||[]).filter(p=>p.sid===sid&&p.from===q.from),back=pays.reduce((t,p)=>t+(p.amount||0),0);
   let manBack=0;const manual=(S.ext?.manual||[]).map(e=>{if(e.sid!==sid||!e.settled)return e;const d=manualDate(e);if(d<q.from||d>q.to||!(e.paidDate>=q.from))return e;manBack+=manualCalc(e).share;const {paidDate,...rest}=e;return{...rest,settled:false,date:d}});
   await S.db.doc("cfg/ext").set({pays:(S.ext?.pays||[]).filter(p=>!pays.includes(p)),manual},{merge:true});
   audit("money","لغى صرف لدكتور من بره",{target:x.name,info:`${fmtRange(q)} · ${money(back+manBack)}`,del:true});toast(`اتلغى: ${x.name} لسه ليها ${money(back+manBack)} عن ${fmtRange(q)}`)}
-async function extUnpay(pid){await S.db.doc("cfg/ext").set({pays:(S.ext?.pays||[]).filter(p=>p.id!==pid)},{merge:true});closeSheet();toast("اتلغى")}
+async function extUnpay(pid,sid){const p=(S.ext?.pays||[]).find(x=>x.id===pid);await S.db.doc("cfg/ext").set({pays:(S.ext?.pays||[]).filter(x=>x.id!==pid)},{merge:true});
+  if(p)audit("money","لغى صرف لدكتور من بره",{target:extById(p.sid)?.name||"",info:`${money(p.amount)} · اتصرف ${dmy(p.date)} عن ${fmtRange({from:p.rFrom||p.from,to:p.rTo||p.to})}`,del:true});toast("اتلغى");if(sid)setTimeout(()=>extAllPays(sid),400);else closeSheet()}
 function extRateRow(r){const t=S.types;return `<div class="grid2 extrate" style="align-items:end"><label class="f">نوع الجلسة<select class="er_type"><option value="*" ${r.typeId==="*"?"selected":""}>كل الأنواع (والكشف)</option>${t.map(y=>`<option value="${y.id}" ${y.id===r.typeId?"selected":""}>${esc(y.name)}</option>`).join("")}</select></label>
   <label class="f">لو الحالة جايبها<select class="er_by">${Object.entries(BY_LABEL).map(([k,l])=>`<option value="${k}" ${k===(r.by||"any")?"selected":""}>${l}</option>`).join("")}</select></label>
   <label class="f">نسبتها %<input class="er_pct" inputmode="decimal" value="${r.pct??""}"></label><button class="btn sm danger" data-act="rmRate" type="button">شيل</button></div>`}
@@ -2039,8 +2066,9 @@ async function payerIssue(id){
 }
 function payerOldBill(id,no){const inv=payerAcct(id).invoices.find(x=>String(x.no)===String(no));if(!inv)return;PB.from=inv.from;PB.to=inv.to;const rows=billRows();showPrint(payerBillHtml(PB.P,rows,inv.from,inv.to,inv.no))}
 /* ---------- leaving before the package ends: recharge done sessions at the right tier, refund the rest ---------- */
-function refundRate(k){ // the biggest package of this type the patient actually reached; below the smallest one → single-session price
+function refundRate(k){ // did ⅔ of the package or more (4 of 6, 8 of 12) → this package's own session price; less → the biggest package of this type he reached, else the single-session price
   const pt=partsType(k.typeId),kp=partsOfName(k.name); // a 2-part package is refunded against 2-part packages and the 2-part single price
+  if(k.sessions>0&&(k.used||0)>=Math.ceil(k.sessions*2/3))return{rate:Math.round((k.price||0)/k.sessions),why:`خلص ${k.used} من ${k.sessions} (⅔ الباكدج أو أكتر)، فبيتحاسب بسعر جلسة الباكدج نفسه`};
   const used=k.used||0,tiers=(S.packTypes||[]).filter(t=>t.typeId&&t.typeId===k.typeId&&t.sessions>0&&(!pt||partsOfName(t.name)===kp)).sort((a,b)=>a.sessions-b.sessions);
   const hit=tiers.filter(t=>t.sessions<=used).pop();
   if(hit)return{rate:Math.round(hit.price/hit.sessions),why:`خلص ${used} جلسة، فبيتحاسب بسعر جلسة ${hit.name} (${hit.sessions} جلسات)`};
@@ -2082,6 +2110,25 @@ async function saveRefund(pid,kid){
   await b.commit();if(xf)audit("money","نقل فلوس من حساب عيان لعيان",{target:to.name,date,info:`${money(back)} من ${p.name} (${packTitle(k)})`});
   audit("money","استرجاع وقفل باكدج",{target:p.name,info:`${packTitle(k)} · خلص ${used} من ${k.sessions} · ${xf?`${money(back)} اتنقلوا لحساب ${to.name}`:back>0?`رجعله ${money(back)}`:back<0?`عليه ${money(-back)}`:"خالص"}`});toast(back>0?`اتسجل: يرجعله ${money(back)}`:back<0?`الباكدج اتقفل، وعليه ${money(-back)}`:"الباكدج اتقفل");setTimeout(()=>sheetPatient(pid),250);
 }
+/* someone paid a package and another person (a relative / friend) finishes it: the sessions left and the money for them move to the other patient's file. No income, no expense */
+let PM=null;
+function sheetPackMove(pid,kid){const p=S.patients[pid],k=(p?.packs||[]).find(x=>x.id===kid);if(!k)return;
+  const per=(k.price||0)/(k.sessions||1),used=k.used||0,left=k.sessions-used,paidLeft=Math.max(0,Math.min(left*per,(k.paid||0)-used*per));PM={pid,kid,per,left,paidLeft};
+  openSheet(`انقل باقي الباكدج · ${packTitle(k)}`,`<div class="note">${esc(p.name)} خلص ${used} من ${k.sessions} · سعر الجلسة في الباكدج ${money(Math.round(per))}<br>بيتنقل <b>${left} جلسة</b> بقيمة ${money(Math.round(left*per))} · منهم مدفوع <b>${money(Math.round(paidLeft))}</b>${left*per-paidLeft>0?` · والباقي (${money(Math.round(left*per-paidLeft))}) يبقى على العيان الجديد`:""}</div>
+  <input id="pm_q" type="search" placeholder="دوّر باسم العيان اللي هيكمّل"><div class="dlist" id="pm_pl" style="max-height:220px;overflow:auto"></div>
+  <label class="f">التاريخ<input type="date" id="pm_date" value="${today()}"></label>
+  <p class="sub" style="margin:0">الباكدج عند ${esc(p.name)} بيتقفل على ${used} جلسة، والجلسات الباقية بتتفتح باكدج بنفس السعر عند العيان التاني. مش بيتسجل دخل ولا مصروف.</p>
+  <div class="err" id="formErr"></div><button class="btn primary" data-act="packMoveGo" data-confirm>انقل</button>`,
+  root=>{const q=root.querySelector("#pm_q"),pl=root.querySelector("#pm_pl");q.addEventListener("input",()=>{const n=qn(q.value).trim();pl.innerHTML=n?Object.values(S.patients).filter(x=>x.id!==pid&&x.name&&qn(x.name).includes(n)).slice(0,20).map(x=>`<label class="drow"><input type="radio" name="pm_to" value="${x.id}" style="width:auto"><span class="grow"><b>${esc(x.name)}</b></span></label>`).join("")||`<p class="sub">مفيش عيان بالاسم ده</p>`:""})})}
+async function packMoveGo(){const P=PM;if(!P)return;const p=S.patients[P.pid],k=(p.packs||[]).find(x=>x.id===P.kid),toId=(document.querySelector('input[name="pm_to"]:checked')||{}).value,to=S.patients[toId];
+  if(!to)return setErr("اختار العيان اللي هيكمّل");const date=val("pm_date")||today();if(lockBlock(date))return;
+  const used=k.used||0,keepPrice=Math.round(used*P.per),movePrice=Math.round((k.price||0)-keepPrice),movePaid=Math.round(P.paidLeft),nid=randId();
+  const b=S.db.batch();
+  b.update(S.db.doc("patients/"+p.id),{packs:p.packs.map(x=>x.id===k.id?{...x,sessions:used,price:keepPrice,paid:(x.paid||0)-movePaid,xferOut:(x.xferOut||0)+movePaid,moved:{to:to.id,toName:to.name,date,sessions:P.left,price:movePrice,paid:movePaid,origSessions:k.sessions,origPrice:k.price}}:x),charged:inc(-movePrice),paid:inc(-movePaid)});
+  const nk={id:nid,name:k.name,typeId:k.typeId||null,typeName:k.typeName||"",sessions:P.left,used:0,price:movePrice,listPrice:movePrice,paid:movePaid,date,by:S.mySid,ext:k.ext??"",from:{pid:p.id,name:p.name,packId:k.id}};
+  b.update(S.db.doc("patients/"+to.id),{packs:[...(to.packs||[]),nk],charged:inc(movePrice),paid:inc(movePaid)});
+  if(movePaid>0)b.set(S.db.collection("payments").doc(),{kind:"xfer",method:"xfer",patientId:to.id,patientName:to.name,amount:movePaid,date,packId:nid,fromPatientId:p.id,fromName:p.name,note:`باقي ${packTitle(k)} من ${p.name}`,by:S.mySid,createdAt:Date.now()});
+  await b.commit();audit("money","نقل باقي باكدج لعيان تاني",{target:p.name,date,info:`${P.left} جلسة من ${packTitle(k)} ← ${to.name} · قيمتها ${money(movePrice)} · مدفوع منها ${money(movePaid)}`});toast(`اتنقل لـ ${to.name}`);setTimeout(()=>sheetPatient(p.id),250)}
 /* ---------- audit log: who changed what, owner-only; nobody can edit or delete it (Firestore rules) ---------- */
 const AUDIT_KINDS={money:"فلوس",exp:"مصروفات",session:"جلسات",att:"حضور",settings:"إعدادات"};
 function audit(kind,act,o={}){
@@ -4350,7 +4397,7 @@ function packsHtml(pid){
   const packs=S.patients[pid]?.packs||[];if(!packs.length)return "";
   const head=packs.length>1?`<div class="note">خد ${packs.length} باكدج لحد دلوقتي · خلص <b>${doneCount(S.patients[pid])} جلسة</b> من الأول. كل باكدج بيبدأ عدّه من 1.</div>`:"";
   return `${head}<div class="list">${packs.map((k,i)=>{const left=k.sessions-(k.used||0);const o=packOwed(k);return `<div class="row stack" style="cursor:default"><span class="t">${packs.length>1?`<span class="chip c-mute">رقم ${i+1}</span> `:""}${esc(packTitle(k))} ${k.typeId?`<span class="chip c-acc">${esc(typeName(k.typeId)||k.typeName||"")}</span>`:""} ${k.ext&&extById(k.ext)?`<span class="chip c-warn">مع ${esc(staffName(k.ext))}</span>`:""} ${left>0?`<span class="chip c-teal">فاضل ${left} من ${k.sessions}</span>`:`<span class="chip c-mute">خلص</span>`} ${packMoneyChip(k)}</span>
-    <span class="end bar">${o>0?`<button class="btn sm teal" data-act="payPack" data-id="${pid}" data-k="${k.id}">+ دفعة</button>`:""}<button class="btn sm" data-act="editPackUse" data-id="${pid}" data-k="${k.id}">تعديل الباكدج</button>${left>0&&!k.refund?`<button class="btn sm" data-act="refundPack" data-id="${pid}" data-k="${k.id}">استرجاع</button>`:""}<button class="btn sm danger" data-act="cancelPack" data-id="${pid}" data-k="${k.id}">إلغاء الباكدج</button></span>
+    <span class="end bar">${o>0?`<button class="btn sm teal" data-act="payPack" data-id="${pid}" data-k="${k.id}">+ دفعة</button>`:""}<button class="btn sm" data-act="editPackUse" data-id="${pid}" data-k="${k.id}">تعديل الباكدج</button>${left>0&&!k.refund?`<button class="btn sm" data-act="refundPack" data-id="${pid}" data-k="${k.id}">استرجاع</button><button class="btn sm" data-act="packMove" data-id="${pid}" data-k="${k.id}">انقل الباقي لعيان تاني</button>`:""}<button class="btn sm danger" data-act="cancelPack" data-id="${pid}" data-k="${k.id}">إلغاء الباكدج</button></span>
     <span class="m">${[k.date||"",`السعر ${k.discount?`${money(k.listPrice)} ← `:""}${money(k.price)}`,k.paid!=null?`دفع ${money(k.paid)}`:"",k.refund?`اتقفل باسترجاع: كان ${k.refund.origSessions} جلسة بـ ${money(k.refund.origPrice)}، اتحاسب ${k.refund.cost?money(k.refund.cost):0}${k.refund.back>0?` ورجعله ${money(k.refund.back)}`:""}`:"",k.old?`من قبل السيستم (كان عمل ${k.preUsed||0}${k.prePaid?`، ودفع ${money(k.prePaid)} قبل الشهر اللي اتسجل فيه`:""})`:"",k.discount?`خصم ${money(k.discount)}: ${[k.reason,...(k.discHist||[]).map(h=>h.reason)].filter(Boolean).join("، ")}`:""].filter(Boolean).map(esc).join(" · ")}</span><span></span></div>`}).join("")}</div>`;
 }
 function pendHtml(pid){const L=pendingVisits(pid);if(!L.length)return "";
@@ -4475,14 +4522,14 @@ let ACK={};
 function acctCheck(p,vs,ps){const vis=vs.filter(v=>v.patientId===p.id),pays=ps.filter(x=>x.patientId===p.id&&x.kind!=="payer");
   const disc=pays.filter(x=>x.kind==="discount"),money_=pays.filter(x=>x.kind!=="discount");const packs=p.packs||[];
   const op=num(p.opening);let ch=(op>0?op:0)-disc.reduce((t,x)=>t+num(x.amount),0),pd=(op<0?-op:0);const lines=[];
-  for(const k of packs){ch+=num(k.price);pd+=num(k.prePaid);if(k.refund?.back>0)pd-=num(k.refund.back);lines.push({d:k.date||"",t:`${packTitle(k)}${k.old?" (من قبل السيستم)":""}`,c:num(k.price),p:num(k.prePaid)})}
+  for(const k of packs){ch+=num(k.price);pd+=num(k.prePaid)-num(k.xferOut);if(k.refund?.back>0)pd-=num(k.refund.back);lines.push({d:k.date||"",t:`${packTitle(k)}${k.old?" (من قبل السيستم)":""}`,c:num(k.price),p:num(k.prePaid)})}
   for(const v of vis)if(!v.payerId){ch+=num(v.net);pd+=num(v.paid);if(num(v.net)||num(v.paid))lines.push({d:v.date,t:`جلسة ${v.typeName||""}${v.packId?"":" منفردة"}`,c:num(v.net),p:num(v.paid),v})}
   for(const x of money_){pd+=num(x.amount);const k=packs.find(y=>y.id===x.packId);lines.push({d:x.date,t:`دفعة ${METHODS[x.method]||""} ${k?`على ${packTitle(k)}`:x.packId?"على باكدج اتلغى":"على الحساب كله"}`,c:0,p:num(x.amount),x})}
   for(const x of disc)lines.push({d:x.date,t:`خصم${x.reason?` (${x.reason})`:""}`,c:-num(x.amount),p:0});
   lines.sort((a,b)=>(a.d||"").localeCompare(b.d||""));let run=0;for(const l of lines){run+=l.c-l.p;l.run=run}
   const issues=[],packFix={};
   /* each package's paid = paid before the system + payments on it − money handed back */
-  for(const k of packs){const want=num(k.prePaid)+money_.filter(x=>x.packId===k.id).reduce((t,x)=>t+num(x.amount),0)-Math.max(0,num(k.refund?.back));
+  for(const k of packs){const want=num(k.prePaid)+money_.filter(x=>x.packId===k.id).reduce((t,x)=>t+num(x.amount),0)-Math.max(0,num(k.refund?.back))-num(k.xferOut);
     if(k.paid!=null&&Math.round(want)>Math.round(num(k.paid))){packFix[k.id]=want; /* only payments that never reached the package; a package settled by hand (no payment doc) is left alone */issues.push(`${packTitle(k)} مكتوب إنه مدفوع فيه ${money(k.paid)}، والدفعات المسجلة عليه ${money(want)}.`)}}
   /* money paid on the whole account while a package still shows owed */
   const loose=money_.filter(x=>!x.packId&&num(x.amount)>0),owing=packs.map(k=>({k,o:num(k.price)-(packFix[k.id]??num(k.paid))})).filter(x=>x.k.paid!=null&&x.o>0);
@@ -4998,7 +5045,10 @@ document.addEventListener("click",async e=>{
     case "extPayAll":guard(t,()=>extPayAll(id));break;
     case "extUnpayPeriod":guard(t,()=>extUnpayPeriod(id,t.dataset.from));break;
     case "tagPack":guard(t,async()=>{const p=S.patients[id];if(!p)return;const k0=p.packs.find(k=>k.id===t.dataset.k);await S.db.doc("patients/"+id).update({packs:p.packs.map(k=>k.id===t.dataset.k?{...k,ext:t.dataset.x||""}:k)});audit("money","حدد الباكدج مع مين",{target:p.name,info:packTitle(k0||{name:""}),after:t.dataset.x?staffName(t.dataset.x):"المركز"});toast("اتحدد")});break;
-    case "extUnpay":guard(t,()=>extUnpay(id));break;
+    case "extUnpay":guard(t,()=>extUnpay(id,t.dataset.x));break;
+    case "extRange":sheetExtRange(id);break;
+    case "extRangeGo":guard(t,extRangeGo);break;
+    case "extAll":extAllPays(id);break;
     case "newExt":sheetExt(null);break;
     case "editExt":sheetExt(id);break;
     case "saveExt":guard(t,()=>saveExt(id));break;
@@ -5202,6 +5252,8 @@ document.addEventListener("click",async e=>{
     case "delRate":guard(t,()=>saveRate(id,t.dataset.k,true));break;
     case "saveSellPack":guard(t,()=>saveSellPack(id));break;
     case "refundPack":sheetRefund(id,t.dataset.k);break;
+    case "packMove":sheetPackMove(id,t.dataset.k);break;
+    case "packMoveGo":guard(t,packMoveGo);break;
     case "saveRefund":guard(t,()=>saveRefund(id,t.dataset.k));break;
     case "cancelPack":sheetCancelPack(id,t.dataset.k);break;
     case "doCancelPack":guard(t,()=>doCancelPack());break;
