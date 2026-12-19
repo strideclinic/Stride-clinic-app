@@ -11,7 +11,7 @@ let CFG=window.STRIDE_FIREBASE_CONFIG||{};
 const DOMAIN="users.stride-clinic.app";
 const USER_RE=/^[a-z0-9._\-]{3,30}$/;
 const LOG_KEEP_DAYS=60;
-const APP_VERSION="19 ديسمبر · 195";
+const APP_VERSION="19 ديسمبر · 196";
 /* ---------- state ---------- */
 const S={db:null,auth:null,uid:null,profile:null,role:null,mySid:null,settingUp:false,setupDone:null,
   staff:{},types:[],prices:{},pdir:{},patients:{},log:{},config:null,users:{},usernames:{},myUsername:"",
@@ -2110,18 +2110,39 @@ async function saveRefund(pid,kid){
   await b.commit();if(xf)audit("money","نقل فلوس من حساب عيان لعيان",{target:to.name,date,info:`${money(back)} من ${p.name} (${packTitle(k)})`});
   audit("money","استرجاع وقفل باكدج",{target:p.name,info:`${packTitle(k)} · خلص ${used} من ${k.sessions} · ${xf?`${money(back)} اتنقلوا لحساب ${to.name}`:back>0?`رجعله ${money(back)}`:back<0?`عليه ${money(-back)}`:"خالص"}`});toast(back>0?`اتسجل: يرجعله ${money(back)}`:back<0?`الباكدج اتقفل، وعليه ${money(-back)}`:"الباكدج اتقفل");setTimeout(()=>sheetPatient(pid),250);
 }
+async function refundToPatient(p,k,rate,used,date,to){const cost=Math.round(rate*used),paid=k.paid||0,back=Math.round(paid-cost);if(back<=0)return setErr("مفيش فلوس فاضلة تتنقل");
+  const b=S.db.batch(),tk=(to.packs||[]).find(x=>!x.refund&&x.paid!=null&&(x.price||0)-(x.paid||0)>0),onPack=tk?Math.min(back,(tk.price||0)-(tk.paid||0)):0;
+  b.set(S.db.collection("payments").doc(),{kind:"xfer",method:"xfer",patientId:to.id,patientName:to.name,amount:back,date,packId:tk?.id||null,fromPatientId:p.id,fromName:p.name,note:`منقول من حساب ${p.name} (${packTitle(k)})`,by:S.mySid,createdAt:Date.now()});
+  const tp={paid:inc(back)};if(tk)tp.packs=to.packs.map(x=>x.id===tk.id?{...x,paid:(x.paid||0)+onPack}:x);b.update(S.db.doc("patients/"+to.id),tp);
+  b.update(S.db.doc("patients/"+p.id),{packs:p.packs.map(x=>x.id===k.id?{...x,sessions:used,used,price:cost,paid:paid-back,refund:{at:Date.now(),date,by:S.mySid,origSessions:k.sessions,origPrice:k.price,rate,cost,back,to:to.id,toName:to.name}}:x),charged:inc(cost-(k.price||0)),paid:inc(-back)});
+  await b.commit();audit("money","نقل فلوس من حساب عيان لعيان",{target:to.name,date,info:`${money(back)} من ${p.name} (${packTitle(k)}: ${used} جلسة × ${rate})`});
+  toast(`اتنقل ${money(back)} لحساب ${to.name}`);setTimeout(()=>sheetPatient(p.id),250);return true}
+/* undo «انقل الباقي لعيان تاني» while the other patient hasn't used any of it */
+async function packMoveUndo(pid,kid){const p=S.patients[pid],k=(p?.packs||[]).find(x=>x.id===kid),m=k?.moved;if(!m)return;const to=S.patients[m.to];
+  const tk=(to?.packs||[]).find(x=>x.from?.packId===kid&&x.from?.pid===pid);if(tk&&(tk.used||0)>0)return toast(`${to.name} عمل ${tk.used} جلسة من الباكدج ده، مينفعش يترجع`);
+  let pays=[];try{pays=(await getFast(S.db.collection("payments").where("packId","==",tk?.id||"-"))).docs.map(rowOf).filter(x=>x.kind==="xfer")}catch(e){}
+  const b=S.db.batch();pays.forEach(x=>{b.delete(S.db.doc("payments/"+x.id));forget("payments",x.id)});
+  if(to&&tk)b.update(S.db.doc("patients/"+to.id),{packs:to.packs.filter(x=>x.id!==tk.id),charged:inc(-(tk.price||0)),paid:inc(-(tk.paid||0))});
+  const {moved,...rest}=k;b.update(S.db.doc("patients/"+pid),{packs:p.packs.map(x=>x.id===kid?{...rest,sessions:m.origSessions,price:m.origPrice,paid:(k.paid||0)+(m.paid||0),xferOut:Math.max(0,(k.xferOut||0)-(m.paid||0))}:x),charged:inc(m.price||0),paid:inc(m.paid||0)});
+  await b.commit();audit("money","رجّع نقل باكدج",{target:p.name,info:`${m.sessions} جلسة (${money(m.price)}) رجعت من ${m.toName}`,del:true});toast("النقل اترجع");setTimeout(()=>sheetPatient(pid),250)}
 /* someone paid a package and another person (a relative / friend) finishes it: the sessions left and the money for them move to the other patient's file. No income, no expense */
 let PM=null;
 function sheetPackMove(pid,kid){const p=S.patients[pid],k=(p?.packs||[]).find(x=>x.id===kid);if(!k)return;
   const per=(k.price||0)/(k.sessions||1),used=k.used||0,left=k.sessions-used,paidLeft=Math.max(0,Math.min(left*per,(k.paid||0)-used*per));PM={pid,kid,per,left,paidLeft};
-  openSheet(`انقل باقي الباكدج · ${packTitle(k)}`,`<div class="note">${esc(p.name)} خلص ${used} من ${k.sessions} · سعر الجلسة في الباكدج ${money(Math.round(per))}<br>بيتنقل <b>${left} جلسة</b> بقيمة ${money(Math.round(left*per))} · منهم مدفوع <b>${money(Math.round(paidLeft))}</b>${left*per-paidLeft>0?` · والباقي (${money(Math.round(left*per-paidLeft))}) يبقى على العيان الجديد`:""}</div>
+  const rr=refundRate(k);
+  openSheet(`انقل باقي الباكدج · ${packTitle(k)}`,`<div class="seg"><label><input type="radio" name="pm_mode" value="pack" checked> الجلسات الباقية: باكدج عند العيان التاني</label><label><input type="radio" name="pm_mode" value="pay"> الفلوس الباقية: دفعة على حساب العيان التاني</label></div>
+  <div id="pm_paybox" hidden><label class="f">الـ ${used} جلسة اللي ${esc(p.name)} عملها تتحسب بكام الجلسة<input id="pm_rate" inputmode="decimal" value="${rr.rate||Math.round(per)}"></label><p class="sub" style="margin:0">${esc(rr.why||"")}</p><div class="note" id="pm_paysum"></div></div>
+  <div class="note" id="pm_packsum">${esc(p.name)} خلص ${used} من ${k.sessions} · سعر الجلسة في الباكدج ${money(Math.round(per))}<br>بيتنقل <b>${left} جلسة</b> بقيمة ${money(Math.round(left*per))} · منهم مدفوع <b>${money(Math.round(paidLeft))}</b>${left*per-paidLeft>0?` · والباقي (${money(Math.round(left*per-paidLeft))}) يبقى على العيان الجديد`:""}</div>
   <input id="pm_q" type="search" placeholder="دوّر باسم العيان اللي هيكمّل"><div class="dlist" id="pm_pl" style="max-height:220px;overflow:auto"></div>
   <label class="f">التاريخ<input type="date" id="pm_date" value="${today()}"></label>
-  <p class="sub" style="margin:0">الباكدج عند ${esc(p.name)} بيتقفل على ${used} جلسة، والجلسات الباقية بتتفتح باكدج بنفس السعر عند العيان التاني. مش بيتسجل دخل ولا مصروف.</p>
+  <p class="sub" style="margin:0">مش بيتسجل دخل ولا مصروف في الحالتين.</p>
   <div class="err" id="formErr"></div><button class="btn primary" data-act="packMoveGo" data-confirm>انقل</button>`,
-  root=>{const q=root.querySelector("#pm_q"),pl=root.querySelector("#pm_pl");q.addEventListener("input",()=>{const n=qn(q.value).trim();pl.innerHTML=n?Object.values(S.patients).filter(x=>x.id!==pid&&x.name&&qn(x.name).includes(n)).slice(0,20).map(x=>`<label class="drow"><input type="radio" name="pm_to" value="${x.id}" style="width:auto"><span class="grow"><b>${esc(x.name)}</b></span></label>`).join("")||`<p class="sub">مفيش عيان بالاسم ده</p>`:""})})}
+  root=>{const sum=()=>{const pay=radio("pm_mode")==="pay";root.querySelector("#pm_paybox").hidden=!pay;root.querySelector("#pm_packsum").hidden=pay;if(pay){const r=num(val("pm_rate")),cost=Math.round(r*used),back=Math.round((k.paid||0)-cost);root.querySelector("#pm_paysum").innerHTML=`${used} جلسة × ${money(r)} = ${money(cost)} · دفع ${money(k.paid||0)} · <b>${back>0?"يتنقل "+money(back):"مفيش فلوس تتنقل"}</b> كدفعة على أول باكدج عليه فلوس عند العيان التاني`}};
+    root.querySelectorAll('input[name="pm_mode"]').forEach(x=>x.addEventListener("change",sum));root.querySelector("#pm_rate").addEventListener("input",sum);sum();
+    const q=root.querySelector("#pm_q"),pl=root.querySelector("#pm_pl");q.addEventListener("input",()=>{const n=qn(q.value).trim();pl.innerHTML=n?Object.values(S.patients).filter(x=>x.id!==pid&&x.name&&qn(x.name).includes(n)).slice(0,20).map(x=>`<label class="drow"><input type="radio" name="pm_to" value="${x.id}" style="width:auto"><span class="grow"><b>${esc(x.name)}</b></span></label>`).join("")||`<p class="sub">مفيش عيان بالاسم ده</p>`:""})})}
 async function packMoveGo(){const P=PM;if(!P)return;const p=S.patients[P.pid],k=(p.packs||[]).find(x=>x.id===P.kid),toId=(document.querySelector('input[name="pm_to"]:checked')||{}).value,to=S.patients[toId];
   if(!to)return setErr("اختار العيان اللي هيكمّل");const date=val("pm_date")||today();if(lockBlock(date))return;
+  if(radio("pm_mode")==="pay"){const r=num(val("pm_rate"));if(!r)return setErr("اكتب سعر الجلسة");return refundToPatient(p,k,r,k.used||0,date,to)}
   const used=k.used||0,keepPrice=Math.round(used*P.per),movePrice=Math.round((k.price||0)-keepPrice),movePaid=Math.round(P.paidLeft),nid=randId();
   const b=S.db.batch();
   b.update(S.db.doc("patients/"+p.id),{packs:p.packs.map(x=>x.id===k.id?{...x,sessions:used,price:keepPrice,paid:(x.paid||0)-movePaid,xferOut:(x.xferOut||0)+movePaid,moved:{to:to.id,toName:to.name,date,sessions:P.left,price:movePrice,paid:movePaid,origSessions:k.sessions,origPrice:k.price}}:x),charged:inc(-movePrice),paid:inc(-movePaid)});
@@ -4397,7 +4418,7 @@ function packsHtml(pid){
   const packs=S.patients[pid]?.packs||[];if(!packs.length)return "";
   const head=packs.length>1?`<div class="note">خد ${packs.length} باكدج لحد دلوقتي · خلص <b>${doneCount(S.patients[pid])} جلسة</b> من الأول. كل باكدج بيبدأ عدّه من 1.</div>`:"";
   return `${head}<div class="list">${packs.map((k,i)=>{const left=k.sessions-(k.used||0);const o=packOwed(k);return `<div class="row stack" style="cursor:default"><span class="t">${packs.length>1?`<span class="chip c-mute">رقم ${i+1}</span> `:""}${esc(packTitle(k))} ${k.typeId?`<span class="chip c-acc">${esc(typeName(k.typeId)||k.typeName||"")}</span>`:""} ${k.ext&&extById(k.ext)?`<span class="chip c-warn">مع ${esc(staffName(k.ext))}</span>`:""} ${left>0?`<span class="chip c-teal">فاضل ${left} من ${k.sessions}</span>`:`<span class="chip c-mute">خلص</span>`} ${packMoneyChip(k)}</span>
-    <span class="end bar">${o>0?`<button class="btn sm teal" data-act="payPack" data-id="${pid}" data-k="${k.id}">+ دفعة</button>`:""}<button class="btn sm" data-act="editPackUse" data-id="${pid}" data-k="${k.id}">تعديل الباكدج</button>${left>0&&!k.refund?`<button class="btn sm" data-act="refundPack" data-id="${pid}" data-k="${k.id}">استرجاع</button><button class="btn sm" data-act="packMove" data-id="${pid}" data-k="${k.id}">انقل الباقي لعيان تاني</button>`:""}<button class="btn sm danger" data-act="cancelPack" data-id="${pid}" data-k="${k.id}">إلغاء الباكدج</button></span>
+    <span class="end bar">${o>0?`<button class="btn sm teal" data-act="payPack" data-id="${pid}" data-k="${k.id}">+ دفعة</button>`:""}<button class="btn sm" data-act="editPackUse" data-id="${pid}" data-k="${k.id}">تعديل الباكدج</button>${left>0&&!k.refund?`<button class="btn sm" data-act="refundPack" data-id="${pid}" data-k="${k.id}">استرجاع</button><button class="btn sm" data-act="packMove" data-id="${pid}" data-k="${k.id}">انقل الباقي لعيان تاني</button>`:""}${k.moved&&S.role==="owner"?`<button class="btn sm" data-act="packMoveUndo" data-id="${pid}" data-k="${k.id}" data-confirm="ترجّع النقل؟ الباكدج يرجع ${k.moved.origSessions} جلسة بـ ${money(k.moved.origPrice)}، ويتشال اللي اتعمل عند ${esc(k.moved.toName||"")}.">رجّع النقل</button>`:""}<button class="btn sm danger" data-act="cancelPack" data-id="${pid}" data-k="${k.id}">إلغاء الباكدج</button></span>
     <span class="m">${[k.date||"",`السعر ${k.discount?`${money(k.listPrice)} ← `:""}${money(k.price)}`,k.paid!=null?`دفع ${money(k.paid)}`:"",k.refund?`اتقفل باسترجاع: كان ${k.refund.origSessions} جلسة بـ ${money(k.refund.origPrice)}، اتحاسب ${k.refund.cost?money(k.refund.cost):0}${k.refund.back>0?` ورجعله ${money(k.refund.back)}`:""}`:"",k.old?`من قبل السيستم (كان عمل ${k.preUsed||0}${k.prePaid?`، ودفع ${money(k.prePaid)} قبل الشهر اللي اتسجل فيه`:""})`:"",k.discount?`خصم ${money(k.discount)}: ${[k.reason,...(k.discHist||[]).map(h=>h.reason)].filter(Boolean).join("، ")}`:""].filter(Boolean).map(esc).join(" · ")}</span><span></span></div>`}).join("")}</div>`;
 }
 function pendHtml(pid){const L=pendingVisits(pid);if(!L.length)return "";
@@ -5253,6 +5274,7 @@ document.addEventListener("click",async e=>{
     case "saveSellPack":guard(t,()=>saveSellPack(id));break;
     case "refundPack":sheetRefund(id,t.dataset.k);break;
     case "packMove":sheetPackMove(id,t.dataset.k);break;
+    case "packMoveUndo":if(S.role==="owner")guard(t,()=>packMoveUndo(id,t.dataset.k));break;
     case "packMoveGo":guard(t,packMoveGo);break;
     case "saveRefund":guard(t,()=>saveRefund(id,t.dataset.k));break;
     case "cancelPack":sheetCancelPack(id,t.dataset.k);break;
