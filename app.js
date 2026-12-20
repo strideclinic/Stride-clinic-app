@@ -11,7 +11,7 @@ let CFG=window.STRIDE_FIREBASE_CONFIG||{};
 const DOMAIN="users.stride-clinic.app";
 const USER_RE=/^[a-z0-9._\-]{3,30}$/;
 const LOG_KEEP_DAYS=60;
-const APP_VERSION="20 ديسمبر · 203";
+const APP_VERSION="21 ديسمبر · 204";
 /* ---------- state ---------- */
 const S={db:null,auth:null,uid:null,profile:null,role:null,mySid:null,settingUp:false,setupDone:null,
   staff:{},types:[],prices:{},pdir:{},patients:{},log:{},config:null,users:{},usernames:{},myUsername:"",
@@ -161,8 +161,13 @@ function setupRoleSubs(){
     if(S.perms?.msgs)r.push(sub(c("msgs").where("from","==",S.mySid),o=>{S.msgsOut=o;S.msgs={...o,...(S.msgsIn||{})}}))}
   if(S.role!=="owner")r.push(sub(c("pay").where("sid","==",S.mySid),o=>S.mypay=o)); // my own salary, published once the month is over
   else r.push(sub(c("pay").where("month","==",prevMonth(today().slice(0,7))),o=>S.payPub=o));
-  if(S.role==="owner"){r.push(sub(c("priv"),o=>{S.privMeta=o.meta||{};S.rent=o.rent||null;S.reviewUrl=o.review?.url||"";const cl={};for(const [k,v] of Object.entries(o))if(k.startsWith("close_"))cl[k.slice(6)]=v;S.closes=cl}));r.push(sub(c("audit").where("t",">=",Date.now()-90*864e5),o=>S.audit=o));r.push(subDoc("priv/config",d=>S.config=d||{}));r.push(subDoc("priv/leaves",d=>S.leaves=d?.list||[]));r.push(subDoc("priv/warnings",d=>S.warnings=d?.list||[]));r.push(subDoc("priv/precomm",d=>S.precomm=d?.list||[]));r.push(subDoc("priv/installments",d=>S.inst=d?.list||[]));r.push(subDoc("priv/bonuses",d=>S.bonuses=d?.list||[]));r.push(subDoc("priv/adjust",d=>S.adjust=d||{}))}
+  if(S.role==="owner"){r.push(sub(c("priv"),o=>{S.privMeta=o.meta||{};S.rvShared=o.rvdaily||null;S.rent=o.rent||null;S.reviewUrl=o.review?.url||"";const cl={};for(const [k,v] of Object.entries(o))if(k.startsWith("close_"))cl[k.slice(6)]=v;S.closes=cl}));r.push(sub(c("audit").where("t",">=",Date.now()-AUDIT_LIVE_DAYS*864e5),o=>{S.auditLive=o;S.audit={...(S.auditOld||{}),...o}}));r.push(subDoc("priv/config",d=>S.config=d||{}));r.push(subDoc("priv/leaves",d=>S.leaves=d?.list||[]));r.push(subDoc("priv/warnings",d=>S.warnings=d?.list||[]));r.push(subDoc("priv/precomm",d=>S.precomm=d?.list||[]));r.push(subDoc("priv/installments",d=>S.inst=d?.list||[]));r.push(subDoc("priv/bonuses",d=>S.bonuses=d?.list||[]));r.push(subDoc("priv/adjust",d=>S.adjust=d||{}))}
 }
+/* Fewer reads: the owner's audit log keeps only the last AUDIT_LIVE_DAYS live; older entries (up to 90 days) load once, when a screen needs them */
+const AUDIT_LIVE_DAYS=14;let AUDIT_OLD_P=null;
+function ensureAuditOld(){if(S.role!=="owner"||!S.db)return Promise.resolve();if(AUDIT_OLD_P)return AUDIT_OLD_P;
+  const now=Date.now();AUDIT_OLD_P=S.db.collection("audit").where("t",">=",now-90*864e5).where("t","<",now-AUDIT_LIVE_DAYS*864e5).get()
+    .then(q=>{S.auditOld=toObj(q);S.audit={...S.auditOld,...(S.auditLive||{})};sched()}).catch(e=>{console.warn("audit old",e);AUDIT_OLD_P=null});return AUDIT_OLD_P}
 let prunedA=false;
 function pruneAppts(){ // finished appointments older than 4 months: the visit itself is the lasting record
   if(prunedA||!isAdmin())return;prunedA=true;
@@ -1345,7 +1350,7 @@ function sheetBonus(sid,m){openSheet(`بونص ${staffName(sid)} · ${monthLabel
 async function saveBonus(sid,m){const amount=num(val("bo_amt"));if(!amount)return setErr("اكتب المبلغ");const reason=val("bo_reason").trim();
   await S.db.doc("priv/bonuses").set({list:[...(S.bonuses||[]),{id:randId(),sid,month:m,amount,reason,by:S.mySid,at:Date.now()}]});audit("money","بونص",{target:staffName(sid),info:`${money(amount)} · ${monthLabel(m)}${reason?" · "+reason:""}`});closeSheet();toast("البونص اتزود")}
 /* what was entered with this month's dates after the month ended: why a close report changes from one day to the next */
-async function sheetLateEntries(m){await ensureMonth(m).catch(()=>{});const since=new Date(nextMonth(m)+"-01T00:00:00").getTime();
+async function sheetLateEntries(m){await ensureMonth(m).catch(()=>{});await ensureAuditOld();const since=new Date(nextMonth(m)+"-01T00:00:00").getTime();
   const pays=Object.values(S.payments).filter(p=>(p.date||"").startsWith(m)&&!noCash(p)&&(p.createdAt||0)>=since).sort((a,b)=>(a.createdAt||0)-(b.createdAt||0));
   const log=Object.values(S.audit||{}).filter(r=>(r.date||"").startsWith(m)&&(r.t||0)>=since).sort((a,b)=>(a.t||0)-(b.t||0));
   const sum=k=>pays.filter(p=>(p.method==="instapay")===(k==="insta")).reduce((t,p)=>t+(p.amount||0),0),when=t=>new Date(t).toLocaleString("ar-EG-u-nu-latn",{day:"numeric",month:"numeric",hour:"numeric",minute:"2-digit"});
@@ -2167,7 +2172,7 @@ function audit(kind,act,o={}){
 }
 function diffs(pairs){return pairs.filter(([,a,b])=>String(a??"")!==String(b??"")).map(([l,a,b])=>`${l}: ${a??"—"} ← ${b??"—"}`)} // [label, before, after]
 function vAudit(src,docOnly){
-  if(docOnly&&S.seeErr)return seeErrNote();
+  if(docOnly&&S.seeErr)return seeErrNote();if(!docOnly)ensureAuditOld();
   const all=Object.values((docOnly?src:S.audit)||{}).sort((a,b)=>(b.t||0)-(a.t||0));const who=S.ui.auWho||"",kind=S.ui.auKind||"";
   const list=all.filter(x=>(!who||x.who===who)&&(!kind||x.kind===kind));
   const people=[...new Map(all.map(x=>[x.who,x.whoName||staffName(x.who)])).entries()];
@@ -3219,7 +3224,7 @@ function flushPatients(b,acc){
   b.update(S.db.doc("patients/"+pid),u)}}
 /* a كشف is not a session: it is counted apart, so the first session after it is session 1 */
 function isExamVisit(v,examIds){return !!v&&(v.kind==="exam"||(examIds?examIds.has(v.apptId||v.id):S.appts[v.apptId||v.id]?.kind==="exam")||/^\s*(كشف|تقييم)/.test(v.typeName||""))} /* a كشف is never a session, even when it was put on a package */
-function visitEffect(acc,v,sign){if(!v)return;const ex=isExamVisit(v),n=ex?{de:sign}:{dn:sign};
+function visitEffect(acc,v,sign){if(sign<0&&RV_OLD&&v&&(v.date||"")<RV_OLD.ws)RV_OLD=null;if(!v)return;const ex=isExamVisit(v),n=ex?{de:sign}:{dn:sign};
   if(v.payerId){const py=acc.__py||(acc.__py={});py[v.payerId]=(py[v.payerId]||0)+sign*(v.net||0);pp(acc,v.patientId,{...n,date:sign>0?v.date:null});return} // charged to the club, not the player
   pp(acc,v.patientId,{dc:sign*(v.net||0),dp:sign*(v.paid||0),...n,date:sign>0?v.date:null,pack:ex?null:v.packId,use:ex?0:sign})} /* the exam doesn't take a session from the package: the visit after it is session 1 */
 /* ---------- doctor entry ---------- */
@@ -3478,18 +3483,26 @@ function reviewCompute(vs,ex){
   for(const p of Object.values(S.patients))for(const k of p.packs||[])if(k.preUsed>0&&per[p.id]?.pk?.[k.id]&&!(k.preOk&&k.preOk.pre===k.preUsed&&k.preOk.rec===per[p.id].pk[k.id]))preChk.push({p,k,rec:per[p.id].pk[k.id],first:first[k.id]});
   return{per,noType,examPack,orphan,cnt,packs,lost,paper,preChk}}
 function rvIssues(r){return r.cnt.filter(c=>!c.quiet).length+r.packs.length+r.examPack.length+r.lost.length+(r.paper||[]).length}
-function rvSave(n){if(S.rvDaily?.n!==n&&typeof needRender!=="undefined")needRender=true;S.rvDaily={day:today(),n};try{localStorage.setItem("rvDaily",JSON.stringify(S.rvDaily))}catch(e){}}
+function rvSave(n){if(S.rvDaily?.n!==n&&typeof needRender!=="undefined")needRender=true;S.rvDaily={day:today(),n};try{localStorage.setItem("rvDaily",JSON.stringify(S.rvDaily))}catch(e){}
+  if(S.role==="owner"&&S.db&&(S.rvShared?.day!==today()||S.rvShared?.n!==n))S.db.doc("priv/rvdaily").set({day:today(),n,at:Date.now()}).catch(()=>{})}
 /* the owner's phone runs the review by itself once a day; anything that doesn't add up shows on top of today's sessions */
 let RVDAILY_RUN=false;
 async function dailyReview(){if(S.role!=="owner")return;try{const c=JSON.parse(localStorage.getItem("rvDaily")||"null");if(c?.day===today()){S.rvDaily=c;return}}catch(e){}
-  try{const [a,b]=await Promise.all([S.db.collection("visits").get(),S.db.collection("appts").where("kind","==","exam").get()]);
-    rvSave(rvIssues(reviewCompute(a.docs.map(rowOf),new Set(b.docs.map(d=>d.id)))));render()}catch(e){console.warn("daily review",e)}}
+  if(S.rvShared?.day===today()){S.rvDaily={day:today(),n:S.rvShared.n};try{localStorage.setItem("rvDaily",JSON.stringify(S.rvDaily))}catch(e){}render();return} // another of the owner's devices already ran today's review
+  try{const {vs,ex}=await rvRead();rvSave(rvIssues(reviewCompute(vs,ex)));render()}catch(e){console.warn("daily review",e)}}
+/* Every visit ever, for the count review. Visits before the live window rarely change, so they are read once and kept for a few hours;
+   the live window (and any old visit opened or edited since) comes from S.visits, which is always current. */
+let RV_OLD=null;
+async function rvRead(){const ws=winStart();
+  if(!RV_OLD||RV_OLD.ws!==ws||Date.now()-RV_OLD.at>6*3600e3){const q=await S.db.collection("visits").where("date","<",ws).get();RV_OLD={ws,at:Date.now(),list:q.docs.map(rowOf)}}
+  const m={};for(const v of RV_OLD.list)m[v.id]=v;for(const v of Object.values(S.visits))m[v.id]=v;
+  const b=await S.db.collection("appts").where("kind","==","exam").get();return {vs:Object.values(m),ex:new Set(b.docs.map(d=>d.id))}}
 function countAlert(){if(S.role!=="owner")return "";if(!RVDAILY_RUN){RVDAILY_RUN=true;setTimeout(dailyReview,4000)}const n=S.rvDaily?.n;
   return n?`<button class="note tap" data-act="reviewCounts" style="display:block;width:100%;text-align:start;cursor:pointer;font:inherit;color:inherit;border-color:var(--bad)">⚠️ المراجعة اليومية لقت <b>${n}</b> حاجة أرقامها مش راكبة (عدد جلسات أو باكدج أو كشف اتحسب جلسة). <b style="color:var(--acc,#2b3f86)">دوس هنا تشوفهم وتوافق على كل واحد ›</b></button>`:""}
 let RV=null;
 async function sheetCountReview(){
   openSheet("مراجعة عدد الجلسات",`<div class="note" id="rv_box">بيراجع كل الجلسات المتسجلة من الأول… استنى ثواني.</div>`);
-  let vs,ex;try{const [a,b]=await Promise.all([S.db.collection("visits").get(),S.db.collection("appts").where("kind","==","exam").get()]);vs=a.docs.map(rowOf);ex=new Set(b.docs.map(d=>d.id))}
+  let vs,ex;try{({vs,ex}=await rvRead())}
   catch(e){const el=document.getElementById("rv_box");if(el)el.textContent="مقدرتش أقرا الجلسات دلوقتي. اتأكد من النت وجرب تاني.";return}
   const {per,noType,examPack,orphan,cnt,packs,lost,paper,preChk}=reviewCompute(vs,ex);
   RV={cnt,packs,noType,examPack,per,paper,preChk};RVALL=vs;const LP=lymphPlan(vs);rvSave(rvIssues({cnt,packs,examPack,lost,paper}));
