@@ -71,7 +71,19 @@ service cloud.firestore {
 
     // ---- shared with every active staff member ----
     match /staff/{sid}  { allow read: if isStaff(); allow write: if isAdmin(); }
-    match /pub/{doc}    { allow read: if isStaff(); allow write: if isOwner() || (isAdmin() && doc == 'types'); }
+    match /pub/{doc}    { allow read: if isStaff() || doc == 'book'; allow write: if isOwner() || (isAdmin() && (doc == 'types' || doc == 'book')); }
+    // booking requests from the website (strideclinic.net/ar/book): anyone may send one, one open request per phone (the phone is the id); only the desk reads them
+    match /bookreq/{phone} {
+      allow create: if phone.matches('^01[0-9]{9}$') && request.resource.data.phone == phone
+        && request.resource.data.keys().hasOnly(['name','phone','kind','date','hour','complaint','source','at'])
+        && request.resource.data.name is string && request.resource.data.name.size() >= 2 && request.resource.data.name.size() <= 60
+        && request.resource.data.kind in ['new','old'] && request.resource.data.date is string && request.resource.data.date.size() == 10
+        && request.resource.data.hour is int && request.resource.data.hour >= 8 && request.resource.data.hour <= 23
+        && (!('complaint' in request.resource.data) || (request.resource.data.complaint is string && request.resource.data.complaint.size() <= 200))
+        && (!('source' in request.resource.data) || (request.resource.data.source is string && request.resource.data.source.size() <= 40))
+        && request.resource.data.at is int;
+      allow read, update, delete: if isAdmin();
+    }
     match /pdir/{pid}   { allow read: if isStaff(); allow write: if isAdmin(); }
     // treatment program: every doctor can read it, edit it and comment; only the owner and Reham can delete it
     match /plans/{pid}  { allow read, create, update: if isStaff(); allow delete: if isAdmin(); }

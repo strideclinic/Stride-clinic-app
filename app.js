@@ -11,7 +11,7 @@ let CFG=window.STRIDE_FIREBASE_CONFIG||{};
 const DOMAIN="users.stride-clinic.app";
 const USER_RE=/^[a-z0-9._\-]{3,30}$/;
 const LOG_KEEP_DAYS=60;
-const APP_VERSION="20 ديسمبر · 200";
+const APP_VERSION="20 ديسمبر · 201";
 /* ---------- state ---------- */
 const S={db:null,auth:null,uid:null,profile:null,role:null,mySid:null,settingUp:false,setupDone:null,
   staff:{},types:[],prices:{},pdir:{},patients:{},log:{},config:null,users:{},usernames:{},myUsername:"",
@@ -128,7 +128,8 @@ function setupRoleSubs(){
   r.push(c("usernames").where("uid","==",S.uid).onSnapshot(s=>{S.myUsername=s.docs[0]?.id||"";sched()},()=>{}));
   if(isAdmin()){
     r.push(sub(c("log"),o=>{S.log=o;pruneLog()}));
-    r.push(sub(c("appts").where("date",">=",winStart()),o=>{S.live.appts=o;merge();pruneAppts()}));
+    r.push(sub(c("appts").where("date",">=",winStart()),o=>{S.live.appts=o;merge();pruneAppts();bookPublishSoon()}));
+    r.push(sub(c("bookreq"),o=>{S.bookreq=o;bookReqNotify(o)}));
     if(S.role==="owner")r.push(sub(c("att").where("date",">=",winStart()),setLive("att")));
     else r.push(sub(c("att").where("staffId","==",S.mySid),setLive("att"))); // Reham sees her own attendance only
     r.push(sub(c("visits").where("date",">=",winStart()),setLive("visits")));
@@ -137,7 +138,7 @@ function setupRoleSubs(){
     r.push(subDoc("cfg/rules",d=>{S.rules=d||{}}));if(S.role==="owner")r.push(sub(c("plans").where("pendN",">",0),o=>{S.pendPlans=o}));r.push(subDoc("cfg/prices",d=>{S.prices={};S.packTypes=d?.packs||[];S.single=d?.single||{};S.parts=d?.parts||{}}));
     r.push(subDoc("cfg/ext",d=>{S.ext=d||{}}));
     r.push(subDoc("cfg/drawer",d=>{S.drawer=d?.days||{}}));
-    r.push(sub(c("cfg"),o=>{const cl={};for(const [k,v] of Object.entries(o))if(k.startsWith("call_"))cl[k]={...v,id:k};S.calls=cl;S.payerList=o.payers?.list||[];const acct={};for(const [k,v] of Object.entries(o))if(k.startsWith("payer_"))acct[k.slice(6)]=v;S.payerAcct=acct}));
+    r.push(sub(c("cfg"),o=>{S.bookHours=o.bookHours?.days||{};S.bookCfg=o.book||{};const cl={};for(const [k,v] of Object.entries(o))if(k.startsWith("call_"))cl[k]={...v,id:k};S.calls=cl;S.payerList=o.payers?.list||[];const acct={};for(const [k,v] of Object.entries(o))if(k.startsWith("payer_"))acct[k.slice(6)]=v;S.payerAcct=acct}));
     r.push(sub(c("patients"),o=>S.patients=o));
     r.push(sub(c("users"),o=>S.users=o));
     r.push(c("usernames").onSnapshot(s=>{const m={};s.docs.forEach(d=>m[d.data().uid]=d.id);S.usernames=m;sched()},()=>{}));
@@ -203,7 +204,7 @@ function defaultTab(){return {owner:"dash",secretary:"sessions",doctor:"ddash"}[
 function tabsFor(){
   if(S.role==="doctor"){const old=myEntriesList().length;return [["ddash","الداشبورد"],["chats","المحادثات",chatsUnreadN()],["myappts","جلساتي",Object.values(S.appts).filter(a=>a.date===today()&&["booked","arrived","started"].includes(a.status)&&apptDocs(a).includes(S.mySid)&&shownAppt(a)).length],...(old?[["mine","تسجيلاتي القديمة",myFresh()]]:[]),...(S.perms?.appts?[["allappts","كل الحجوزات"]]:[]),...(S.perms?.files?[["dpats","ملفات العيانين"]]:[]),...(S.perms?.notes?[["dnotes","كومنتات الدكاترة"]]:[]),...(S.perms?.edits?[["docaudit","تعديلات الدكاترة"]]:[]),...(S.staff[S.mySid]?.me?[]:[["myatt","حضوري"],["mypay","مرتبي"]])]}
   const pend=pendingEntries().length;
-  const base=[["sessions","جلسات اليوم",Object.values(S.appts).filter(needsRecord).length],["appts","الحجز"],...(pend?[["review","تسجيلات الدكاترة",pend]]:[]),["patients","المرضى والكشف"],["calls","المتابعة",(S.calls?callsOpen().filter(c=>c.due<=today()).length:0)],...(exts().length?[["ext","الدكاترة من بره"]]:[])];
+  const base=[["sessions","جلسات اليوم",Object.values(S.appts).filter(needsRecord).length],["appts","الحجز",isAdmin()?bookReqs().length:0],...(pend?[["review","تسجيلات الدكاترة",pend]]:[]),["patients","المرضى والكشف"],["calls","المتابعة",(S.calls?callsOpen().filter(c=>c.due<=today()).length:0)],...(exts().length?[["ext","الدكاترة من بره"]]:[])];
   if(S.role==="owner")return [["dash","الداشبورد"],["chats","المحادثات",chatsUnreadN()],...base,["att","الحضور"],["reports","الحسابات والمرتبات"],["audit","سجل التعديلات"],["settings","الإعدادات"]];
   return [...base,["chats","المحادثات",chatsUnreadN()],["myatt","حضوري"],["mypay","مرتبي"],...(backfillOn()?[["att","حضور الفريق (مؤقت)"]]:[]),["reports","دخل وخرج اليوم"],["settings","الإعدادات"]];
 }
@@ -2590,7 +2591,7 @@ function lockBlock(...dates){ // true = stop; the owner is asked once, everyone 
   if(!dates.some(isLocked))return false;const say=m=>{if(document.getElementById("formErr"))setErr(m);else toast(m)};
   if(S.role==="owner"){if(lockOk)return false;lockOk=true;say(`شهر ${monthLabel(dates.find(isLocked).slice(0,7))} مقفول. لو متأكد إنك عايز تعدّل فيه دوس تاني، والتعديل هيتسجل في سجل التعديلات.`);return true}
   say(`شهر ${monthLabel(dates.find(isLocked).slice(0,7))} مقفول، مينفعش يتعدّل فيه. لو فيه حاجة اتنست، سجلها بتاريخ النهارده واكتب ملاحظة، أو كلم د. محي.`);return true}
-function openSheet(title,body,mount){patWarned=false;lockOk=false;CALLBOOK=null;
+function openSheet(title,body,mount){patWarned=false;lockOk=false;CALLBOOK=null;BOOKREQ=null;
   const root=document.getElementById("sheetRoot");
   root.innerHTML=`<div class="sheet-bg" data-act="bgClose"><div class="sheet" dir="rtl" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="sheet-h"><h2>${esc(title)}</h2><button class="btn ghost" data-act="close" aria-label="إغلاق">✕</button></div>${body}</div></div>`;
   enhanceTimes(root);mount&&mount(root.querySelector(".sheet"));enhanceTimes(root);
@@ -2871,6 +2872,60 @@ function flowPush(kind,a,extra={}){if(!a||a.date!==today())return; // patient fl
     done:[`خرج: ${who}`,`${dn?"مع "+dn:""}${extra.dur!=null?" · الجلسة "+hm(extra.dur):""}${!(a.docNote||"").trim()?" · لسه مكتبش كومنت":""}`],
     wait:[`مستني: ${who}`,`بقاله ${hm(extra.w||0)} ولسه مدخلش${dn?" · مع "+dn:""} · ميعاده ${hour12(a.time)}`]}[kind];
   if(t)pushTo(sn,t[0],t[1],"#tab="+(S.perms?.appts?"allappts":"myappts"),tag)}
+/* ---------- صفحة الحجز على الموقع (strideclinic.net/ar/book) ----------
+   The site only sees pub/book (free hours and which doctor ids are free; no patient data at all).
+   A returning patient types his phone and name; the desk checks them against his file when confirming.
+   Requests land in bookreq/{phone}; one open request per phone. The desk confirms them here. */
+const BOOK_HRS=[12,13,14,15,16,17,18,19,20,21],BOOK_AHEAD=30,BOOK_CAP=2;
+function examDocIds(){const c=S.bookCfg?.examDocs;if(c?.length)return c;const md=meDoc()?.id,sal=Object.values(S.staff).find(s=>s.role==="doctor"&&/سلم/.test(s.name||""));return [md,sal?.id].filter(Boolean)}
+function bookDocsAt(date,h){const dow=new Date(date+"T12:00").getDay(),out=[];
+  for(const s of Object.values(S.staff)){if(s.role!=="doctor"||s.active===false)continue;
+    if(s.me){if(((S.bookHours||{})[date]||[]).includes(h))out.push(s.id);continue}
+    if(leavesOf(s.id)[date])continue;const sh=shiftOf(s.id,dow,date);if(!sh)continue;let a=mins(sh.from),b=mins(sh.to);if(a==null||b==null)continue;if(b<=a)b+=1440;if(h*60>=a&&(h+1)*60<=b)out.push(s.id)}
+  return out}
+function bookLoad(date,h){const n={};for(const a of Object.values(S.appts)){if(a.date!==date||["cancelled","noshow"].includes(a.status)||!a.time)continue;if(+a.time.slice(0,2)!==h)continue;for(const d of apptDocs(a))n[d]=(n[d]||0)+1}return n}
+function bookCompute(){const days={},t=today(),ex=new Set(examDocIds());
+  for(let i=1;i<=BOOK_AHEAD;i++){const d=addDays(t,i);if(wday(d)===5)continue;const hrs={};
+    for(const h of BOOK_HRS){const on=bookDocsAt(d,h);if(!on.length)continue;const ld=bookLoad(d,h),o=on.filter(s=>(ld[s]||0)<BOOK_CAP);if(!o.length)continue;hrs[h]={o,n:o.some(s=>ex.has(s))?1:0}}
+    if(Object.keys(hrs).length)days[d]=hrs}
+  return days}
+let BOOKPUB_T=null,BOOKPUB_LAST="";
+function bookPublishSoon(){if(!isAdmin()||!S.db)return;clearTimeout(BOOKPUB_T);BOOKPUB_T=setTimeout(bookPublish,4000)}
+async function bookPublish(){if(!isAdmin())return;const days=bookCompute(),j=JSON.stringify(days);if(j===BOOKPUB_LAST)return;BOOKPUB_LAST=j;
+  try{await S.db.doc("pub/book").set({days:JSON.stringify(days),at:Date.now(),from:today()})}catch(e){console.warn("book publish",e)}}
+/* the doctor account's hours for the site: Reham ticks them every day */
+function bookHoursPanel(d){if(!isAdmin()||!meDoc()||d<=today())return "";const on=(S.bookHours||{})[d]||[];
+  return `<div class="panel"><div class="sec-title"><h2 style="font-size:16px">مواعيد د. محي للحجز من الموقع · ${esc(dayShort(d))}</h2><button class="btn sm" data-act="bkHrsCopy" data-id="${d}">زي الأسبوع اللي فات</button></div>
+  <div class="bar" style="flex-wrap:wrap">${BOOK_HRS.map(h=>`<button class="btn sm ${on.includes(h)?"teal":""}" data-act="bkHr" data-id="${d}" data-h="${h}">${tShow(String(h).padStart(2,"0")+":00")}</button>`).join("")}</div>
+  <p class="sub" style="margin:0">الساعات المتعلّمة بس هي اللي العيانين يشوفوها لد. محي على الموقع. الباقي من شيفتات الدكاترة.</p></div>`}
+async function bookHrToggle(d,h){const cur=(S.bookHours||{})[d]||[],nx=cur.includes(h)?cur.filter(x=>x!==h):[...cur,h].sort((a,b)=>a-b);
+  const all={...(S.bookHours||{}),[d]:nx};for(const k of Object.keys(all))if(k<today())delete all[k];await S.db.doc("cfg/bookHours").set({days:all});S.bookHours=all;render();bookPublishSoon()}
+async function bookHrCopy(d){const src=(S.bookHours||{})[addDays(d,-7)]||[];if(!src.length)return toast("الأسبوع اللي فات مفيش ساعات متعلّمة");const all={...(S.bookHours||{}),[d]:src};await S.db.doc("cfg/bookHours").set({days:all});S.bookHours=all;render();bookPublishSoon()}
+/* requests from the site */
+function bookReqs(){return Object.values(S.bookreq||{}).sort((a,b)=>(a.at||0)-(b.at||0))}
+function bookReqPanel(){if(!isAdmin())return "";const L=bookReqs();if(!L.length)return "";
+  return `<div class="panel" style="border-color:var(--accent)"><h2>طلبات حجز من الموقع (${L.length})</h2><div class="list">${L.map(r=>{const hm_=String(r.hour).padStart(2,"0")+":00",fr=bookDocsAt(r.date,r.hour).filter(s=>(bookLoad(r.date,r.hour)[s]||0)<BOOK_CAP);
+    const fp=phoneTaken(r.phone),match=fp?`<span class="chip c-ok">ملفه: ${esc(fp.name)}</span>`:r.kind==="old"?`<span class="chip c-bad">الرقم مش متسجل عندنا</span>`:"";
+    return `<div class="row stack" style="cursor:default"><span class="t">${esc(r.name)} · <span class="chip ${r.kind==="new"?"c-warn":"c-ok"}">${r.kind==="new"?"جديد (كشف)":"متابع"}</span> ${match}</span><span class="end"><a class="btn sm" href="tel:${esc(r.phone)}">📞 ${esc(r.phone)}</a></span>
+    <span class="m">${esc(dayShort(r.date))} · ${esc(tShow(hm_))}${r.complaint?` · ${esc(r.complaint)}`:""}${r.source?` · عرفنا من ${esc(r.source)}`:""} · ${fr.length?`فاضي مع: ${fr.map(s=>esc(staffName(s))).join("، ")}`:`<b style="color:var(--bad)">الساعة دي اتملت</b>`}</span>
+    <span class="bar" style="grid-column:1/-1"><button class="btn sm teal" data-act="bkOk" data-id="${esc(r.id)}">أكّد واحجزله</button><button class="btn sm" data-act="bkNo" data-id="${esc(r.id)}" data-confirm="ترفض الطلب ده؟ هيتشال من القايمة.">ارفض</button></span></div>`}).join("")}</div></div>`}
+let BOOKREQ=null;
+function bookReqOk(id){const r=S.bookreq?.[id];if(!r)return;BOOKREQ=r;const pat=r.pid?S.patients[r.pid]:phoneTaken(r.phone);S.ui.date=r.date;
+  const fr=bookDocsAt(r.date,r.hour).filter(s=>(bookLoad(r.date,r.hour)[s]||0)<BOOK_CAP),ex=examDocIds(),doc=(r.kind==="new"?fr.find(s=>ex.includes(s)):null)||fr[0];
+  sheetAppt(null,pat?.id||null,{time:String(r.hour).padStart(2,"0")+":00",doc});const keep=BOOKREQ;setTimeout(()=>{BOOKREQ=keep;
+    if(!pat){const i=document.getElementById("ap_pat");if(i){i.value=r.name;i.dispatchEvent(new Event("input"))}setTimeout(()=>{const ph=document.getElementById("ap_phone");if(ph)ph.value=r.phone;const sr=document.getElementById("ap_src");if(sr&&r.source)sr.value=SOURCES.find(x=>x===r.source)||sr.value},100)}
+    if(r.kind==="new"){const k=document.querySelector('input[name="ap_kind"][value="exam"]');if(k){k.checked=true;k.dispatchEvent(new Event("change",{bubbles:true}))}}},60)}
+async function bookReqHook(pat,date,time){const r=BOOKREQ;if(!r)return;BOOKREQ=null;
+  try{await S.db.doc("bookreq/"+r.id).delete()}catch(e){}
+  try{await S.db.doc("cfg/call_"+randId()).set({kind:"call",phone:r.phone,name:pat?.name||r.name,patientId:pat?.id||null,status:"open",due:date,why:"أخرى",whyNote:`تذكير بميعاده ${dayShort(date)} ${tShow(time)} (حجز من الموقع)`,createdAt:Date.now(),by:S.mySid,log:[{at:Date.now(),by:S.mySid,note:"حجز من الموقع اتأكد",result:"again",due:date}]})}catch(e){}
+  audit("appt","أكّد حجز من الموقع",{target:pat?.name||r.name,info:`${dayShort(date)} ${tShow(time)}`});
+  const msg=`أهلاً ${r.name} 👋\nميعادك في Stride Clinic اتأكد: ${dayShort(date)} الساعة ${tShow(time)}.\nالعنوان: 15 ب شارع الخمسين، زهراء المعادي\nالخريطة: https://maps.app.goo.gl/?q=Stride+clinic\n${r.kind==="new"?"لو معاك أشعة أو تقارير هاتها معاك.\n":""}مستنيينك 🙏`;
+  openSheet("ابعت التأكيد للعيان",`<div class="note" style="white-space:pre-wrap">${esc(msg)}</div><a class="btn primary" href="https://wa.me/2${esc(r.phone)}?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener">ابعته على واتساب</a><p class="sub" style="margin:0">واتساب هيفتح والرسالة جاهزة، دوس إرسال بس. واتحطله تذكير في «المتابعة» قبل الميعاد بيوم.</p>`)}
+async function bookReqNo(id){const r=S.bookreq?.[id];await S.db.doc("bookreq/"+id).delete();audit("appt","رفض حجز من الموقع",{target:r?.name||"",info:r?`${dayShort(r.date)} ${r.hour}:00 · ${r.phone}`:""});toast("اترفض")}
+let BOOKREQ_SEEN=null;
+function bookReqNotify(o){const ids=Object.keys(o);if(BOOKREQ_SEEN===null){BOOKREQ_SEEN=new Set(ids);return}
+  for(const id of ids)if(!BOOKREQ_SEEN.has(id)){BOOKREQ_SEEN.add(id);const r=o[id];if(r.notified)continue; // the first desk/owner screen that sees it tells everyone
+    S.db.runTransaction(async tx=>{const ref=S.db.doc("bookreq/"+id),d=await tx.get(ref);if(!d.exists||d.data().notified)return false;tx.update(ref,{notified:Date.now()});return true}).then(ok=>{if(ok){const rs=recSid();pushTo(["owner",rs].filter(Boolean),"طلب حجز من الموقع",`${r.name} · ${r.kind==="new"?"كشف جديد":"متابع"} · ${dayShort(r.date)} ${r.hour}:00 · ${r.phone}`,"#tab=appts","bk-"+id,true)}}).catch(()=>{})}}
 /* ---------- المتابعة: calls to make (owner + Reham). Stored as cfg/call_* so no new security rules are needed ---------- */
 const CALL_WHY=["نحجز ميعاد","نسأل عليه","نفكّره بالتجديد","نرد على سؤال","أخرى"];
 let CALLBOOK=null; // the call a booking is being made from; closed when that booking is saved
@@ -3316,7 +3371,7 @@ function vAppts(){
   const list=Object.values(S.appts).filter(a=>a.date===d&&!a.walkin&&shownAppt(a)).sort((a,b)=>(a.time||"").localeCompare(b.time||""));setTimeout(()=>syncLabels(list),0);
   const active=list.filter(a=>!["cancelled","noshow"].includes(a.status));
   const byDoc={};active.forEach(a=>{const k=apptDocs(a)[0]||"—";(byDoc[k]=byDoc[k]||[]).push(a)});
-  return `<div class="bar">${dayNav("day","dayPick",d)}<span class="sub grow">${esc(dayLabel(d))}${d===today()?" · النهارده":""}</span><button class="btn" data-act="schedSend" data-id="${d}" data-confirm="تبعت لكل دكتور إشعار بجدوله لليوم ده؟">${ico("bell")}ابعت للدكاترة جداولهم</button><button class="btn primary" data-act="newAppt">+ حجز</button></div>
+  return `<div class="bar">${dayNav("day","dayPick",d)}<span class="sub grow">${esc(dayLabel(d))}${d===today()?" · النهارده":""}</span>${bookReqPanel()}${bookHoursPanel(d)}<button class="btn" data-act="schedSend" data-id="${d}" data-confirm="تبعت لكل دكتور إشعار بجدوله لليوم ده؟">${ico("bell")}ابعت للدكاترة جداولهم</button><button class="btn primary" data-act="newAppt">+ حجز</button></div>
   ${(()=>{const due=active.filter(a=>a.status==="booked"&&a.date>=today());if(!due.length)return "";const done=due.filter(a=>a.remindedAt).length;
     return `<div class="note">تذكيرات اليوم ده: اتبعت <b>${done}</b> من <b>${due.length}</b>${done<due.length?". دوس «تذكير واتساب» جنب كل حجز، والرسالة بتبقى جاهزة.":"."}</div>`})()}
   ${lockNote(d)}${dupPanel()}
@@ -3394,7 +3449,7 @@ async function saveAppt(id){
   const body={patientId:pat.id,patientName:pat.name,doctorSid:doc,doctors:docsList,kind,kindLabel:withNo(info.label,Math.round(num(val("ap_no")))||null),sessNo:kind==="exam"?null:(Math.round(num(val("ap_no")))||null),packId:info.packId||null,date,time,duration:dur,typeId:type||null,typeName:type?typeName(type):"",note:val("ap_note").trim()};
   if(id){await S.db.doc("appts/"+id).update(body);if(S.old.appts[id]){S.old.appts[id]={...S.old.appts[id],...body};merge()}}
   else{const full={...body,status:"booked",confirmed:false,createdAt:Date.now(),by:S.mySid};if(S.role==="owner"&&dupOf({...full,id:"_new"}))full.dupOk=true;
-    await S.db.collection("appts").doc().set(full);await callBookedHook(pat,date,time);if(!full.dupOk&&dupOf({...full,id:"_new"})){dupNotify(full);closeSheet();toast("اتسجل، ومستني موافقة د. محي عشان يظهر");return}}
+    await S.db.collection("appts").doc().set(full);await callBookedHook(pat,date,time);await bookReqHook(pat,date,time);if(!full.dupOk&&dupOf({...full,id:"_new"})){dupNotify(full);closeSheet();toast("اتسجل، ومستني موافقة د. محي عشان يظهر");return}}
   closeSheet();toast("الميعاد اتحفظ");
 }
 const TSV=()=>firebase.firestore.FieldValue.serverTimestamp();
@@ -5011,6 +5066,10 @@ document.addEventListener("click",async e=>{
     case "finRep":sheetFinRep(id);break;
     case "finRepGo":guard(t,()=>finRepGo(id));break;
     case "inside":sheetInside();break;
+    case "bkHr":if(isAdmin())guard(t,()=>bookHrToggle(id,+t.dataset.h));break;
+    case "bkHrsCopy":if(isAdmin())guard(t,()=>bookHrCopy(id));break;
+    case "bkOk":if(isAdmin())bookReqOk(id);break;
+    case "bkNo":if(isAdmin())guard(t,()=>bookReqNo(id));break;
     case "todayMoney":sheetTodayMoney();break;
     case "theme":{const order=["light","dark","auto"],cur=document.documentElement.dataset.themeMode||"light",nx=order[(order.indexOf(cur)+1)%3];try{localStorage.setItem("theme2",nx)}catch(e){}window.pickTheme&&window.pickTheme();render();toast({auto:"تلقائي: فاتح الصبح، وداكن من 6 بالليل",light:"فاتح على طول",dark:"داكن على طول"}[nx]);break}
     case "dGo":{const el=document.getElementById(t.dataset.k);if(el)el.scrollIntoView({behavior:"smooth",block:"start"});break}
