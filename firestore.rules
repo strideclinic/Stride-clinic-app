@@ -75,13 +75,13 @@ service cloud.firestore {
     // booking requests from the website (strideclinic.net/ar/book): anyone may send one, one open request per phone (the phone is the id); only the desk reads them
     match /bookreq/{phone} {
       allow create: if phone.matches('^01[0-9]{9}$') && request.resource.data.phone == phone
-        && request.resource.data.keys().hasOnly(['name','phone','kind','date','hour','complaint','source','at','wish'])
+        && request.resource.data.keys().hasOnly(['name','phone','kind','date','hour','complaint','source','at','altDate','altHour'])
         && request.resource.data.name is string && request.resource.data.name.size() >= 2 && request.resource.data.name.size() <= 60
         && request.resource.data.kind in ['new','old'] && request.resource.data.date is string && request.resource.data.date.size() == 10
         && request.resource.data.hour is int && request.resource.data.hour >= 8 && request.resource.data.hour <= 23
         && (!('complaint' in request.resource.data) || (request.resource.data.complaint is string && request.resource.data.complaint.size() <= 200))
         && (!('source' in request.resource.data) || (request.resource.data.source is string && request.resource.data.source.size() <= 40))
-        && (!('wish' in request.resource.data) || request.resource.data.wish is bool)
+        && (!('altDate' in request.resource.data) || (request.resource.data.altDate is string && request.resource.data.altDate.size() == 10 && request.resource.data.altHour is int && request.resource.data.altHour >= 8 && request.resource.data.altHour <= 23))
         && request.resource.data.at is int;
       allow read, update, delete: if isAdmin();
     }

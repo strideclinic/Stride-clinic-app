@@ -2906,11 +2906,12 @@ function bookReqs(){return Object.values(S.bookreq||{}).sort((a,b)=>(a.at||0)-(b
 function bookReqPanel(){if(!isAdmin())return "";const L=bookReqs();if(!L.length)return "";
   return `<div class="panel" style="border-color:var(--accent)"><h2>طلبات حجز من الموقع (${L.length})</h2><div class="list">${L.map(r=>{const hm_=String(r.hour).padStart(2,"0")+":00",fr=bookDocsAt(r.date,r.hour).filter(s=>(bookLoad(r.date,r.hour)[s]||0)<BOOK_CAP);
     const fp=phoneTaken(r.phone),match=fp?`<span class="chip c-ok">ملفه: ${esc(fp.name)}</span>`:r.kind==="old"?`<span class="chip c-bad">الرقم مش متسجل عندنا</span>`:"";
-    return `<div class="row stack" style="cursor:default"><span class="t">${esc(r.name)} · <span class="chip ${r.kind==="new"?"c-warn":"c-ok"}">${r.kind==="new"?"جديد (كشف)":"متابع"}</span> ${match}${r.wish?` <span class="chip c-bad">مش من الفاضي: عايز الساعة دي</span>`:""}</span><span class="end"><a class="btn sm" href="tel:${esc(r.phone)}">📞 ${esc(r.phone)}</a></span>
+    return `<div class="row stack" style="cursor:default"><span class="t">${esc(r.name)} · <span class="chip ${r.kind==="new"?"c-warn":"c-ok"}">${r.kind==="new"?"جديد (كشف)":"متابع"}</span> ${match}</span><span class="end"><a class="btn sm" href="tel:${esc(r.phone)}">📞 ${esc(r.phone)}</a></span>
     <span class="m">${esc(dayShort(r.date))} · ${esc(tShow(hm_))}${r.complaint?` · ${esc(r.complaint)}`:""}${r.source?` · عرفنا من ${esc(r.source)}`:""} · ${fr.length?`فاضي مع: ${fr.map(s=>esc(staffName(s))).join("، ")}`:`<b style="color:var(--bad)">الساعة دي اتملت</b>`}</span>
-    <span class="bar" style="grid-column:1/-1"><button class="btn sm teal" data-act="bkOk" data-id="${esc(r.id)}">أكّد واحجزله</button><button class="btn sm" data-act="bkNo" data-id="${esc(r.id)}" data-confirm="ترفض الطلب ده؟ هيتشال من القايمة.">ارفض</button>${r.wish?`<button class="btn sm" data-act="bkCant" data-id="${esc(r.id)}">مقدرناش نفضيه، اقترح عليه</button>`:""}</span></div>`}).join("")}</div></div>`}
+    ${r.altDate?`<span class="m" style="grid-column:1/-1"><span class="chip c-warn">أنسب ليه لو ينفع</span> ${esc(dayShort(r.altDate))} · ${esc(tShow(String(r.altHour).padStart(2,"0")+":00"))}</span>`:""}
+    <span class="bar" style="grid-column:1/-1"><button class="btn sm teal" data-act="bkOk" data-id="${esc(r.id)}">أكّد واحجزله</button><button class="btn sm" data-act="bkNo" data-id="${esc(r.id)}" data-confirm="ترفض الطلب ده؟ هيتشال من القايمة.">ارفض</button>${r.altDate?`<button class="btn sm" data-act="bkOkAlt" data-id="${esc(r.id)}">احجزله الأنسب</button>`:""}</span></div>`}).join("")}</div></div>`}
 let BOOKREQ=null;
-function bookReqOk(id){const r=S.bookreq?.[id];if(!r)return;BOOKREQ=r;const pat=r.pid?S.patients[r.pid]:phoneTaken(r.phone);S.ui.date=r.date;
+function bookReqOk(id,alt){let r=S.bookreq?.[id];if(!r)return;if(alt&&r.altDate)r={...r,date:r.altDate,hour:r.altHour};BOOKREQ=r;const pat=r.pid?S.patients[r.pid]:phoneTaken(r.phone);S.ui.date=r.date;
   const fr=bookDocsAt(r.date,r.hour).filter(s=>(bookLoad(r.date,r.hour)[s]||0)<BOOK_CAP),ex=examDocIds(),doc=(r.kind==="new"?fr.find(s=>ex.includes(s)):null)||fr[0];
   sheetAppt(null,pat?.id||null,{time:String(r.hour).padStart(2,"0")+":00",doc});const keep=BOOKREQ;setTimeout(()=>{BOOKREQ=keep;
     if(!pat){const i=document.getElementById("ap_pat");if(i){i.value=r.name;i.dispatchEvent(new Event("input"))}setTimeout(()=>{const ph=document.getElementById("ap_phone");if(ph)ph.value=r.phone;const sr=document.getElementById("ap_src");if(sr&&r.source)sr.value=SOURCES.find(x=>x===r.source)||sr.value},100)}
@@ -2921,15 +2922,6 @@ async function bookReqHook(pat,date,time){const r=BOOKREQ;if(!r)return;BOOKREQ=n
   audit("appt","أكّد حجز من الموقع",{target:pat?.name||r.name,info:`${dayShort(date)} ${tShow(time)}`});
   const msg=`أهلاً ${r.name} 👋\nميعادك في Stride Clinic اتأكد: ${dayShort(date)} الساعة ${tShow(time)}.\nالعنوان: 15 ب شارع الخمسين، زهراء المعادي\nالخريطة: https://maps.app.goo.gl/?q=Stride+clinic\n${r.kind==="new"?"لو معاك أشعة أو تقارير هاتها معاك.\n":""}مستنيينك 🙏`;
   openSheet("ابعت التأكيد للعيان",`<div class="note" style="white-space:pre-wrap">${esc(msg)}</div><a class="btn primary" href="https://wa.me/2${esc(r.phone)}?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener">ابعته على واتساب</a><p class="sub" style="margin:0">واتساب هيفتح والرسالة جاهزة، دوس إرسال بس. واتحطله تذكير في «المتابعة» قبل الميعاد بيوم.</p>`)}
-/* A "wish" request asks for an hour that was not free. If it can't be freed, send the patient the nearest free hours on WhatsApp. */
-function bookFreeNear(r,n=3){const days=bookCompute(),out=[];
-  for(const d of Object.keys(days).sort()){if(d<r.date&&Object.keys(days).some(x=>x>=r.date))continue;
-    for(const h of Object.keys(days[d]).map(Number).sort((a,b)=>a-b)){if(r.kind==="new"&&!days[d][h].n)continue;out.push(`${dayShort(d)} الساعة ${tShow(String(h).padStart(2,"0")+":00")}`);if(out.length>=n)return out}}
-  return out}
-async function bookReqCant(id){const r=S.bookreq?.[id];if(!r)return;const alt=bookFreeNear(r);
-  const msg=`أهلاً ${r.name} 👋\nبخصوص طلبك في Stride Clinic يوم ${dayShort(r.date)} الساعة ${tShow(String(r.hour).padStart(2,"0")+":00")}: للأسف مقدرناش نفضي الميعاد ده.\n${alt.length?`أقرب مواعيد فاضية:\n${alt.map(x=>"• "+x).join("\n")}\nقولنا أنهي واحد يناسبك ونحجزهولك.`:"قولنا إيه المواعيد اللي تناسبك ونلاقيلك ميعاد."} 🙏`;
-  await S.db.doc("bookreq/"+id).delete();audit("appt","حجز من الموقع: مقدرناش نفضي الميعاد",{target:r.name,info:`${dayShort(r.date)} ${r.hour}:00 · ${r.phone}`});
-  openSheet("ابعت له مواعيد تانية",`<div class="note" style="white-space:pre-wrap">${esc(msg)}</div><a class="btn primary" href="https://wa.me/2${esc(r.phone)}?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener">ابعته على واتساب</a><p class="sub" style="margin:0">الطلب اتشال من القايمة. لما يرد، احجزله من «+ حجز».</p>`)}
 async function bookReqNo(id){const r=S.bookreq?.[id];await S.db.doc("bookreq/"+id).delete();audit("appt","رفض حجز من الموقع",{target:r?.name||"",info:r?`${dayShort(r.date)} ${r.hour}:00 · ${r.phone}`:""});toast("اترفض")}
 let BOOKREQ_SEEN=null;
 function bookReqNotify(o){const ids=Object.keys(o);if(BOOKREQ_SEEN===null){BOOKREQ_SEEN=new Set(ids);return}
@@ -5079,7 +5071,7 @@ document.addEventListener("click",async e=>{
     case "bkHrsCopy":if(isAdmin())guard(t,()=>bookHrCopy(id));break;
     case "bkOk":if(isAdmin())bookReqOk(id);break;
     case "bkNo":if(isAdmin())guard(t,()=>bookReqNo(id));break;
-    case "bkCant":if(isAdmin())guard(t,()=>bookReqCant(id));break;
+    case "bkOkAlt":if(isAdmin())bookReqOk(id,true);break;
     case "todayMoney":sheetTodayMoney();break;
     case "theme":{const order=["light","dark","auto"],cur=document.documentElement.dataset.themeMode||"light",nx=order[(order.indexOf(cur)+1)%3];try{localStorage.setItem("theme2",nx)}catch(e){}window.pickTheme&&window.pickTheme();render();toast({auto:"تلقائي: فاتح الصبح، وداكن من 6 بالليل",light:"فاتح على طول",dark:"داكن على طول"}[nx]);break}
     case "dGo":{const el=document.getElementById(t.dataset.k);if(el)el.scrollIntoView({behavior:"smooth",block:"start"});break}
