@@ -11,7 +11,7 @@ let CFG=window.STRIDE_FIREBASE_CONFIG||{};
 const DOMAIN="users.stride-clinic.app";
 const USER_RE=/^[a-z0-9._\-]{3,30}$/;
 const LOG_KEEP_DAYS=60;
-const APP_VERSION="19 ديسمبر · 196";
+const APP_VERSION="20 ديسمبر · 197";
 /* ---------- state ---------- */
 const S={db:null,auth:null,uid:null,profile:null,role:null,mySid:null,settingUp:false,setupDone:null,
   staff:{},types:[],prices:{},pdir:{},patients:{},log:{},config:null,users:{},usernames:{},myUsername:"",
@@ -906,7 +906,9 @@ function pfDiff(a,b){const out=[],keys=new Set([...Object.keys(a.sel),...Object.
   if(JSON.stringify({i:(a.hep||{}).items||{},n:(a.hep||{}).note||"",x:(a.hep||{}).sex||""})!==JSON.stringify({i:b.hep.items,n:b.hep.note||"",x:b.hep.sex||""})){const on=Object.keys(b.hep.items).filter(k=>b.hep.items[k].on);out.push(`تمارين البيت: ${on.map(k=>HEPI[k]?.n||k).join("، ")||"اتشالت"}`)}
   if(b.notes.length>a.notes.length)out.push(`زوّد Progress Note #${b.notes.length}`);else if(JSON.stringify(a.notes)!==JSON.stringify(b.notes))out.push("عدّل Progress Note");
   return out}
-async function planSave(){const s=PL.s;s.notes=s.notes.filter(r=>r.date||r.note||(r.g||[]).some(Boolean));const diff=pfDiff(PL.orig,s);if(!diff.length)return setErr("مفيش حاجة اتغيرت");
+async function planSave(){const s=PL.s;s.notes=s.notes.filter(r=>r.date||r.note||(r.g||[]).some(Boolean));const diff=pfDiff(PL.orig,s);
+  if(!diff.length&&JSON.stringify(PL.orig)!==JSON.stringify(s))diff.push(JSON.stringify(PL.orig.custom||[])!==JSON.stringify(s.custom||[])?"عدّل الإضافات":"تعديلات في البرنامج");
+  if(!diff.length)return setErr("مفيش حاجة اتغيرت من آخر حفظ");
   const me=meName(),at=Date.now(),ch={by:S.mySid||S.role,name:me,at,what:diff.slice(0,12).join(" · ")+(diff.length>12?` · و${diff.length-12} كمان`:"")};
   const pendN=(s.custom||[]).filter(x=>x.pending).length,newPend=(s.custom||[]).filter(x=>x.pending&&!(PL.orig.custom||[]).some(o=>o.n===x.n&&o.c===x.c&&o.r===x.r));
   if(newPend.length)alertOwner(`${me} عايز يضيف للبرنامج`,`${PL.name}: ${newPend.map(x=>x.n).join("، ")} · مستني موافقتك`,4);
@@ -2157,6 +2159,7 @@ function audit(kind,act,o={}){
     const rec={kind,act,who:S.mySid,whoName:staffName(S.mySid),whoRole:S.role,target:o.target||"",info:o.info||"",before:o.before==null?"":String(o.before),after:o.after==null?"":String(o.after),date:o.date||"",del:!!o.del,t:Date.now(),at:TSV()};
     const old=!!(o.date&&dnum(today())-dnum(o.date)>3),sens=(o.del&&(kind==="money"||kind==="exp"))||(o.discount||0)>200||old;rec.alert=sens;
     S.db.collection("audit").doc().set(rec).catch(()=>{});
+    if(!sens&&S.role!=="owner"&&S.notify?.all!==false)pushTo(["owner"],`${rec.whoName}: ${act}`,[rec.target,rec.info].filter(Boolean).join(" · ").slice(0,200),"#tab=audit","");
     if(sens&&S.role!=="owner")alertOwner(`${rec.whoName}: ${act}`,[rec.target,rec.info,rec.before||rec.after?`${rec.before||"—"} ← ${rec.after||"—"}`:"",old?`(حاجة بتاريخ ${dmy(o.date)})`:""].filter(Boolean).join(" · "),4);
   }catch(e){console.warn("audit",e)}
 }
@@ -2981,7 +2984,7 @@ function searchHtml(q){
 }
 const val=id=>{const e=document.getElementById(id);return e?e.value:""};
 const radio=n=>document.querySelector(`input[name="${n}"]:checked`)?.value;
-function setErr(msg){const e=document.getElementById("formErr");if(e)e.textContent=msg||""}
+function setErr(msg){const e=document.getElementById("formErr");if(e){e.textContent=msg||"";if(msg)try{e.scrollIntoView({block:"nearest",behavior:"smooth"})}catch(x){}}if(msg)toast(msg)}
 async function guard(btn,fn){
   if(btn.disabled)return;btn.disabled=true;
   const p=Promise.resolve().then(fn);
@@ -4534,7 +4537,8 @@ async function loadHistory(id){
     const [v,p]=await Promise.all([getFast(S.db.collection("visits").where("patientId","==",id)),getFast(S.db.collection("payments").where("patientId","==",id))]);
     const vs=v.docs.map(rowOf),ps=p.docs.map(rowOf);vs.forEach(x=>{if(!S.visits[x.id])S.old.visits[x.id]=x});ps.forEach(x=>{if(!S.payments[x.id])S.old.payments[x.id]=x});merge();
     const hist=[...vs.map(x=>({d:x.date,t:"v",x})),...ps.map(x=>({d:x.date,t:"p",x}))].sort((a,c)=>(c.d||"").localeCompare(a.d||""));
-    if(isAdmin()&&S.patients[id]){const A=acctCheck(S.patients[id],vs,ps);ACK[id]=A;const box=document.getElementById("pt_acct");if(box){box.innerHTML=acctHtml(id,A);loadDeletedPays(id);const dt=document.getElementById("pt_ledger"),fill=()=>{if(dt.open&&!dt.dataset.f){dt.dataset.f="1";document.getElementById("pt_ledgerBody").innerHTML=ledgerHtml(A)}};dt.addEventListener("toggle",fill);fill()}}
+    if(isAdmin()&&S.patients[id]){const A=acctCheck(S.patients[id],vs,ps);ACK[id]=A;
+      if(!A.issues.length){const pp=S.patients[id],sg=acctSig(pp);if(pp.acctOk!==sg)S.db.doc("patients/"+id).update({acctOk:sg}).catch(()=>{})} /* checked and fine: stop listing it */const box=document.getElementById("pt_acct");if(box){box.innerHTML=acctHtml(id,A);loadDeletedPays(id);const dt=document.getElementById("pt_ledger"),fill=()=>{if(dt.open&&!dt.dataset.f){dt.dataset.f="1";document.getElementById("pt_ledgerBody").innerHTML=ledgerHtml(A)}};dt.addEventListener("toggle",fill);fill()}}
     el.innerHTML=hist.length?`<div class="hr"></div><h3 style="font-size:15px;margin-bottom:8px">الجلسات والدفعات</h3><div class="list">${hist.map(h=>h.t==="v"?`<button class="row" data-act="editVisit" data-id="${h.x.id}"><span class="t">${esc(h.x.typeName)} ${h.x.completion==="half"?`<span class="chip c-warn">نص</span>`:""}</span><span class="end money">${h.x.charge?`<span class="chip c-bad">${h.x.status==="noshow"?"مجاش":"لغي متأخر"} · اتحسبت${h.x.chargeReviewed?"":" مبدئياً"}</span> `:""}${h.x.packId?`<span class="chip c-teal">باكدج</span>`:h.x.pendRenew?`<span class="chip c-warn">مستنية التجديد · أو ${money(pendPrice(h.x.patientId,h.x.typeId)||0)}</span>`:money(h.x.net)}</span><span class="m">${esc(h.x.date)} · ${esc(staffName(h.x.doctorId))}</span><span class="end m">${h.x.packId?esc(h.x.packName||""):`دفع ${money(h.x.paid)} ${METHODS[h.x.method]||""}`}${h.x.discount?` · خصم ${money(h.x.discount)}`:""}</span></button>`:`<button class="row" data-act="editPay" data-id="${h.x.id}"><span class="t">${h.x.kind==="discount"?`<span class="chip c-acc">خصم</span> ${esc(h.x.reason||"")}`:`دفعة ${h.x.note?"· "+esc(h.x.note):""}`}</span><span class="end money">${money(h.x.amount)}</span><span class="m">${esc(h.x.date)} · ${METHODS[h.x.method]||""}</span><span></span></button>`).join("")}</div>`:"";
   }catch(e){el.innerHTML=`<p class="sub">سجل الجلسات مش متاح دلوقتي.</p>`}
 }
@@ -4618,7 +4622,8 @@ async function acctFix(pid){const A=ACK[pid];if(!A)return;const p=S.patients[pid
   const packs=(p.packs||[]).map(k=>A.packFix[k.id]!=null?{...k,paid:A.packFix[k.id]}:k);
   await S.db.doc("patients/"+pid).update({packs});audit("money","صلّح المدفوع في باكدج",{target:p.name,info:(p.packs||[]).filter(k=>A.packFix[k.id]!=null).map(k=>`${packTitle(k)}: ${money(k.paid)} ← ${money(A.packFix[k.id])}`).join(" · ")});toast("اتصلّح");reopenPatient(pid)}
 /* quick check over all files from the balances alone (no extra reads): a package shows more owed than the whole account */
-function acctSuspects(){return Object.values(S.patients).filter(p=>{const due=Math.round(num(p.charged)-num(p.paid));const po=(p.packs||[]).reduce((t,k)=>t+(k.paid!=null?Math.max(0,num(k.price)-num(k.paid)):0),0);return po>Math.max(0,due)+1})}
+const acctSig=p=>[Math.round(num(p.charged)),Math.round(num(p.paid)),...(p.packs||[]).map(k=>`${k.id}:${Math.round(num(k.price))}:${Math.round(num(k.paid))}`)].join("|");
+function acctSuspects(){return Object.values(S.patients).filter(p=>{if(p.acctOk&&p.acctOk===acctSig(p))return false;const due=Math.round(num(p.charged)-num(p.paid));const po=(p.packs||[]).reduce((t,k)=>t+(k.paid!=null?Math.max(0,num(k.price)-num(k.paid)):0),0);return po>Math.max(0,due)+1})}
 function acctPanel(){if(!isAdmin())return "";const L=acctSuspects();if(!L.length)return "";
   return `<div class="panel" style="border-color:var(--warn)"><h2>حسابات محتاجة مراجعة</h2><p class="sub" style="margin:0">الباكدج باين عليه فلوس أكتر من اللي على المريض فعلًا، يعني غالبًا دفعة أو خصم اتسجل على «الحساب كله» مش على الباكدج. افتح الملف، وفوق «كشف حساب» هتلاقي مربع أحمر فيه زرار يصلّحها.</p>
   <div class="list">${L.map(p=>`<button class="row" data-act="openPatient" data-id="${p.id}"><span class="t">${esc(p.name)}</span><span class="end">${patBalChip(p.id)}</span></button>`).join("")}</div></div>`}
