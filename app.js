@@ -11,7 +11,7 @@ let CFG=window.STRIDE_FIREBASE_CONFIG||{};
 const DOMAIN="users.stride-clinic.app";
 const USER_RE=/^[a-z0-9._\-]{3,30}$/;
 const LOG_KEEP_DAYS=60;
-const APP_VERSION="20 ديسمبر · 199";
+const APP_VERSION="20 ديسمبر · 200";
 /* ---------- state ---------- */
 const S={db:null,auth:null,uid:null,profile:null,role:null,mySid:null,settingUp:false,setupDone:null,
   staff:{},types:[],prices:{},pdir:{},patients:{},log:{},config:null,users:{},usernames:{},myUsername:"",
@@ -152,6 +152,7 @@ function setupRoleSubs(){
     else if(S.perms?.edits){S.seeErr=false;r.push(c("audit").where("whoRole","==","doctor").onSnapshot(q=>{const o=toObj(q),cut=Date.now()-90*864e5;for(const k in o)if((o[k].t||0)<cut)delete o[k];S.dAudit=o;sched()},e=>{console.warn(e);S.seeErr=true;sched()}))}
   }
   r.push(S.db.doc("push/"+S.mySid).onSnapshot(d=>{S.pushMine=d.exists?d.data():null},()=>{}));
+  if(S.role==="owner")r.push(c("push").onSnapshot(q=>{S.pushAll=toObj(q);sched()},()=>{}));
   if(S.role==="owner")r.push(c("chats").onSnapshot(q=>{S.chats=toObj(q);sched();if(CHAT)chatDraw(false);pushOpenTry()},e=>console.warn("chats",e)));
   else r.push(c("chats").where("members","array-contains",S.mySid).onSnapshot(q=>{S.chats=toObj(q);sched();if(CHAT)chatDraw(false);pushOpenTry()},e=>console.warn("chats",e)));
   if(isAdmin())r.push(sub(c("msgs").where("at",">=",Date.now()-30*864e5),o=>S.msgs=o));
@@ -2600,6 +2601,7 @@ const ICONS={"sticker":" <path d=\"M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0\" /> <pa
 function ico(k,cls=""){const p=ICONS[{ddash:"dash",dpats:"patients",dnotes:"notes",chats:"chat"}[k]||k];return p?`<svg class="ico ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`:""}
 /* ---------- الداشبورد (owner): who is in, who left, who hasn't come, who is waiting — at a glance ---------- */
 function minsSince(ts){const d=tsDate(ts);return d?Math.max(0,Math.round((Date.now()-d)/60000)):null}
+function patBalTxt(pid){const p=S.patients?.[pid];if(!p)return "اتأكد من الحساب والميعاد الجاي";const d=Math.round((p.charged||0)-(p.paid||0));return d>0?`عليه ${money(d)}`:"حسابه خالص"}
 function sheetInside(){const d=today(),L=Object.values(S.appts).filter(a=>a.date===d&&["started","arrived"].includes(a.status)).sort((a,b)=>(a.status===b.status?0:a.status==="started"?-1:1)||(a.time||"").localeCompare(b.time||""));
   const docs=a=>apptDocs(a).map(staffName).filter(x=>x!=="—").join(" و")||"—";
   openSheet("العيانين جوه دلوقتي",L.length?`<div class="dlist">${L.map(a=>{const inn=a.status==="started",m=inn?apptElapsed(a):waitMin(a);return `<button class="drow" data-act="sGo" data-k="sessions"><span class="dav ${inn?"b":"a"}">${ico(inn?"sessions":"wait")}</span><span class="grow"><b>${esc(a.patientName||"")}</b><small>${inn?`جوه مع ${esc(docs(a))}`:`مستني · مع ${esc(docs(a))}`} · ميعاده ${esc(hour12(a.time))}</small></span><span class="pill ${inn?"b":"a"}">${m!=null?(inn?"من ":"بقاله ")+hm(m):""}</span></button>`}).join("")}</div>`:`<div class="empty"><b>مفيش عيانين جوه دلوقتي</b></div>`)}
@@ -2838,7 +2840,11 @@ async function sheetPushTest(){let reg=null,sub=null,info=[];
   </div>${info.map(x=>`<p class="err">${esc(x)}</p>`).join("")}
   <div class="bar"><button class="btn" data-act="pushLocal">إشعار من التليفون نفسه</button><button class="btn primary" data-act="pushSelf">إشعار من السيرفر</button></div>
   <p class="sub" style="margin:0">«من السيرفر»: دوس عليه واقفل الشاشة على طول، المفروض ييجي في ثواني.</p>
-  <button class="btn" data-act="pushOn">سجّل الجهاز ده من جديد</button>`)}
+  <button class="btn" data-act="pushOn">سجّل الجهاز ده من جديد</button>${S.role==="owner"?pushTeamHtml():""}`)}
+function pushTeamHtml(){const md=meDoc(),who=[{id:"owner",name:whoName("owner")},...(md?[{id:md.id,name:whoName(md.id)}]:[]),...activeStaff().filter(s=>!s.me).map(s=>({id:s.id,name:s.name,role:s.role}))];
+  return `<h3 style="font-size:15px;margin:14px 0 6px">الإشعارات عند الفريق</h3><div class="dlist">${who.map(w=>{const d=S.pushAll?.[w.id],n=d?.subs?Object.keys(d.subs).length:0,devs=n?Object.values(d.dev||{}).join("، "):"";
+    return `<div class="drow"><span class="dav ${n?"g":"a"}">${ico(n?"in":"bell")}</span><span class="grow"><b>${esc(w.name)}</b><small>${n?`شغّالة على ${n} جهاز${devs?" ("+esc(devs)+")":""}`:"لسه ما فعّلش"}</small></span>${n?`<button class="btn sm" data-act="pushPing" data-id="${w.id}">جرّب</button>`:""}</div>`}).join("")}</div>
+  <p class="sub" style="margin:0">اللي «لسه ما فعّلش» يفتح الأبلكيشن من أيقونته ويدوس «فعّل» في الشريط اللي فوق. و«جرّب» بتبعتله إشعار تجربة دلوقتي.</p>`}
 /* ---------- الاستقبال ↔ الدكتور: وصل، مستني، جاي ---------- */
 function recSid(){return (Object.values(S.staff).find(s=>s.role==="secretary"&&s.active!==false&&!s.me)||{}).id||null}
 async function deskSay(a,to,text){const me=S.mySid;
@@ -4726,7 +4732,7 @@ function ptChanged(a,status,times={}){ // compare old → new status and send wh
   if(!a||a.status===status)return;const nm=nowMin();
   if(status==="arrived"){ptAlert("arrive",a,{late:(mins(times.arrived)??nm)-(mins(a.time)??nm)});flowPush("arrive",a,{late:(mins(times.arrived)??nm)-(mins(a.time)??nm)})}
   else if(status==="started"){const ar=mins(a.arrived),st=mins(times.start)??nm,x={waited:ar!=null?Math.max(0,st-ar):null};ptAlert("start",a,x);flowPush("start",a,x)}
-  else if(status==="done"){const sa=mins(a.start),en=mins(times.end)??nm,x={dur:sa!=null?Math.max(0,en-sa):null};ptAlert("done",a,x);flowPush("done",a,x)}
+  else if(status==="done"){const sa=mins(a.start),en=mins(times.end)??nm,x={dur:sa!=null?Math.max(0,en-sa):null};if(S.role==="doctor"&&a.date===today()){const rs=recSid();if(rs)pushTo([rs],`خلص: ${a.patientName}`,`مع ${meName()} · ${patBalTxt(a.patientId)}`,"#tab=sessions","done-"+a.id)}ptAlert("done",a,x);flowPush("done",a,x)}
 }
 function watchWaiting(){ // reception / owner phones check every minute who has been waiting too long
   if(!isAdmin())return;const lim=ptCfg().wait;if(!lim)return;
@@ -4985,6 +4991,7 @@ document.addEventListener("click",async e=>{
     case "docReply":guard(t,()=>docReply(id,t.dataset.t));break;
     case "schedSend":if(isAdmin())schedSend(id);break;
     case "pushLocal":navigator.serviceWorker.ready.then(r=>r.showNotification("Stride Clinic",{body:"ده إشعار تجربة من التليفون نفسه",icon:"icons/icon-192.png"})).then(()=>toast("اتبعت"),e=>toast("ما ظهرش: "+(e?.message||e)));break;
+    case "pushPing":pushTo([id],"Stride Clinic","إشعار تجربة من د. محي ✓","","ping",true).then(()=>toast("اتبعت"));break;
     case "pushSelf":pushTo([S.mySid],"Stride Clinic","ده إشعار تجربة من السيرفر ✓","#tab=chats","test",true).then(()=>toast("اتبعت، اقفل الشاشة"));break;
     case "pushLater":localStorage.setItem("pushLater",Date.now()+3*864e5);render();break;
     case "chatStk":chatSend(id);break;
