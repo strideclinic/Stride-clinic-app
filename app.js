@@ -11,7 +11,7 @@ let CFG=window.STRIDE_FIREBASE_CONFIG||{};
 const DOMAIN="users.stride-clinic.app";
 const USER_RE=/^[a-z0-9._\-]{3,30}$/;
 const LOG_KEEP_DAYS=60;
-const APP_VERSION="20 ديسمبر · 197";
+const APP_VERSION="20 ديسمبر · 198";
 /* ---------- state ---------- */
 const S={db:null,auth:null,uid:null,profile:null,role:null,mySid:null,settingUp:false,setupDone:null,
   staff:{},types:[],prices:{},pdir:{},patients:{},log:{},config:null,users:{},usernames:{},myUsername:"",
@@ -914,7 +914,7 @@ async function planSave(){const s=PL.s;s.notes=s.notes.filter(r=>r.date||r.note|
   if(newPend.length)alertOwner(`${me} عايز يضيف للبرنامج`,`${PL.name}: ${newPend.map(x=>x.n).join("، ")} · مستني موافقتك`,4);
   await S.db.doc("plans/"+PL.pid).set({pid:PL.pid,name:PL.name,sel:s.sel,goals:s.goals,notes:s.notes,dx:s.dx,other:s.other,custom:s.custom||[],hep:s.hep,pendN,updatedAt:at,updatedBy:S.mySid||S.role,updatedName:me,...(PL.d.createdAt?{}:{createdAt:at,createdName:me}),changes:firebase.firestore.FieldValue.arrayUnion(ch)},{merge:true});
   if(S.role!=="owner")alertOwner(`${me} عدّل البرنامج`,`${PL.name}: ${diff.length} تعديل`,3);
-  toast("البرنامج اتحفظ ✓");if(S.role==="doctor"){closeSheet();S.tab=defaultTab();render();window.scrollTo(0,0)}else await sheetPlan(PL.pid,PL.name)}
+  toast("البرنامج اتحفظ ✓");if(S.role==="doctor"){closeSheet();S.tab=defaultTab();render();window.scrollTo(0,0)}else sheetPlan(PL.pid,PL.name)}
 async function planComment(){const text=val("pl_c").trim();if(!text)return setErr("اكتب الكومنت الأول");const me=meName();
   await S.db.doc("plans/"+PL.pid).set({pid:PL.pid,name:PL.name,comments:firebase.firestore.FieldValue.arrayUnion({id:randId(),by:S.mySid||S.role,name:me,at:Date.now(),text}),lastCommentAt:Date.now()},{merge:true});
   if(S.role!=="owner")alertOwner(`كومنت جديد من ${me}`,`على برنامج ${PL.name}`,3);toast("الكومنت اتبعت ✓");if(S.role==="doctor"){closeSheet();S.tab=defaultTab();render();window.scrollTo(0,0)}else await sheetPlan(PL.pid,PL.name)}
@@ -3394,7 +3394,8 @@ async function apptStart(id){if(lockBlock(S.appts[id]?.date))return;ptChanged(S.
 /* owner: re-count every patient's sessions from what's actually recorded and show anything that doesn't add up */
 /* what the recorded sessions say vs what the files say (session count, exams, each package's count) */
 function reviewCompute(vs,ex){
-  const per={},noType=[],examPack=[],orphan=[];
+  const per={},noType=[],examPack=[],orphan=[];const lySess=new Set(S.types.filter(t=>t.name==="جلسة ليمفيديما").map(t=>t.id));
+  ex=new Set([...ex].filter(id=>{const v=vs.find(x=>(x.apptId||x.id)===id);return !(v&&lySess.has(v.typeId)&&v.kind==="session")}));
   for(const v of vs){const p=S.patients[v.patientId];if(!p){orphan.push(v);continue}const x=per[v.patientId]||(per[v.patientId]={s:0,e:0,pk:{},tagExam:[]});
     const isEx=isExamVisit(v,ex);if(isEx){x.e++;if(v.kind!=="exam")x.tagExam.push(v.id);if(v.packId)examPack.push(v)}else{x.s++;if(v.packId)x.pk[v.packId]=(x.pk[v.packId]||0)+1;if(!v.typeId)noType.push(v)}}
   const cnt=[],packs=[],lost=[];
@@ -3402,7 +3403,7 @@ function reviewCompute(vs,ex){
     if((p.count||0)!==x.s||(p.exams||0)!==x.e)cnt.push({p,was:p.count||0,s:x.s,e:x.e,tag:x.tagExam});
     else if(x.tagExam.length)cnt.push({p,was:p.count||0,s:x.s,e:x.e,tag:x.tagExam,quiet:true});
     for(const k of p.packs||[]){const rec=(x.pk[k.id]||0)+(k.preUsed||0);if(k.rvOk&&k.rvOk.used===(k.used||0)&&k.rvOk.rec===rec)continue;if(rec>k.sessions)packs.push({p,k,rec,over:true});else if((k.used||0)<rec)packs.push({p,k,rec,low:true});else if((k.used||0)>rec&&!k.refund)packs.push({p,k,rec,high:true})}
-    for(const kid of Object.keys(x.pk))if(!(p.packs||[]).some(k=>k.id===kid))lost.push({p,kid,n:x.pk[kid]})}
+    for(const kid of Object.keys(x.pk))if(!(p.packs||[]).some(k=>k.id===kid)&&!(p.keptPacks||[]).includes(kid))lost.push({p,kid,n:x.pk[kid]})}
   /* a single session priced like a package: usually the package's paper (its payment) entered as a session, so the money and the sessions count twice */
   const paper=[],preChk=[],first={};
   for(const v of vs){if(v.packId&&(!first[v.packId]||v.date<first[v.packId]))first[v.packId]=v.date;
@@ -3440,7 +3441,7 @@ async function sheetCountReview(){
     <span class="m">مكتوب ${r.k.preUsed} قبل السيستم + ${r.rec} متسجلين هنا${r.first?` (أولهم ${esc(dmy(r.first))})`:""} = خلص ${r.k.preUsed+r.rec} من ${r.k.sessions}. لو الجلسات اللي قبل السيستم متسجلة هنا كمان، قلّل «قبل السيستم».</span><span></span></div>`).join("")}</div>`:""}
   ${sec(`كشف اتخصم من باكدج (${examPack.length})`,examPack.map(v=>`<div class="row stack" style="cursor:default"><span class="t">${esc(v.patientName)} · ${esc(dmy(v.date))}</span><span class="end bar"><button class="btn sm teal" data-act="rvExam" data-id="${v.id}" data-confirm>شيله من الباكدج</button></span><span class="m">الكشف ده متسجل على ${esc(v.packName||"باكدج")}. الكشف عمره ما بيتحسب جلسة</span><span></span></div>`))}
   ${sec(`جلسات من غير نوع (${noType.length})`,noType.slice(0,30).map(v=>`<div class="row stack" style="cursor:default"><span class="t">${esc(v.patientName)} · ${esc(dmy(v.date))}</span><span class="end"></span><span class="m">${esc(staffName(v.doctorId))}${ourDoc(v.doctorId)&&physioId()?" · هتتصلح علاج طبيعي":""}</span><span></span></div>`))}
-  ${sec(`جلسات على باكدج اتمسح (${lost.length})`,lost.map(r=>`<div class="row stack" style="cursor:default"><span class="t">${esc(r.p.name)}</span><span class="end"><button class="btn sm" data-act="openPatient" data-id="${r.p.id}">الملف</button></span><span class="m">${r.n} جلسة متسجلة على باكدج مش موجود في ملفه</span><span></span></div>`))}
+  ${sec(`جلسات على باكدج اتمسح (${lost.length})`,lost.map(r=>`<div class="row stack" style="cursor:default"><span class="t">${esc(r.p.name)}</span><span class="end"><button class="btn sm" data-act="openPatient" data-id="${r.p.id}">الملف</button></span><span class="m">${r.n} جلسة متسجلة على باكدج مش موجود في ملفه</span><span class="bar" style="grid-column:1/-1"><button class="btn sm teal" data-act="rvKeep" data-id="${r.p.id}" data-k="${r.kid}">دي اتدفعت قبل كده، سيبها</button></span></div>`))}
   ${orphan.length?`<div class="note">${orphan.length} جلسة متسجلة لمريض ملفه اتمسح.</div>`:""}
   ${LP?`<div class="panel" style="border-color:var(--warn);gap:8px"><h3 style="margin:0;font-size:15px">أنواع الليمفيديما</h3><p class="sub" style="margin:0">«${esc(LP.sessT.name)}» هيبقى اسمه <b>جلسة ليمفيديما</b> (800)${LP.examT?"":"، وهيتعمل نوع جديد <b>كشف ليمفيديما</b> (600) بنفس نسب الدكاترة اللي بره"}. 
     ${LP.toSess.length?`${LP.toSess.length} جلسة بـ 800 كانت متسجلة كشف هترجع جلسة. `:""}${LP.visits.length?`${LP.visits.length} كشف بـ 600 هيتنقل لـ «كشف ليمفيديما»: ${LP.visits.slice(0,8).map(v=>esc(v.patientName)).join("، ")}${LP.visits.length>8?"…":""}. `:""}${LP.manual.length?`و${LP.manual.length} سطر بره السيستم بـ 600 (${LP.manual.map(e=>esc(e.patient)).join("، ")}). `:""}</p>
@@ -3459,16 +3460,18 @@ function lymphPlan(all){if(!all){const m={};for(const v of RVALL||[])m[v.id]=v;O
   const rename=sessT.name!=="جلسة ليمفيديما",need=rename||!examT||visits.length||toSess.length||appts.length||manual.length;
   return need?{sessT,examT,visits,toSess,appts,manual,rename,all}:null}
 async function lymphFix(){const P=lymphPlan();if(!P)return;await lymphApply(P);toast("اتصلّح");sheetCountReview()}
-async function lymphApply(P){const db=S.db;const exId=P.examT?.id||("t"+Date.now().toString(36));const exName="كشف ليمفيديما";
+let apptKindFix=[];
+async function lymphApply(P){const db=S.db;apptKindFix=[];const exId=P.examT?.id||("t"+Date.now().toString(36));const exName="كشف ليمفيديما";
   const list=S.types.map(t=>t.id===P.sessT.id?{...t,name:"جلسة ليمفيديما"}:t);if(!P.examT)list.push({id:exId,name:exName});await db.doc("pub/types").set({list});
   if(!P.examT){const xl=(S.ext?.list||[]).map(x=>({...x,rates:[...(x.rates||[]),...(x.rates||[]).filter(r=>r.typeId===P.sessT.id).map(r=>({...r,typeId:exId}))]}));await db.doc("cfg/ext").set({list:xl},{merge:true})} // same share on the exam as on the session
   const ops=[],acc={};
   for(const v of P.visits){ops.push(["visits/"+v.id,{typeId:exId,typeName:exName,kind:"exam"}]);if(!isExamVisit(v)){const a=acc[v.patientId]||(acc[v.patientId]={c:0,e:0});a.c--;a.e++}}
-  for(const v of P.toSess){ops.push(["visits/"+v.id,{kind:"session",typeName:"جلسة ليمفيديما"}]);const a=acc[v.patientId]||(acc[v.patientId]={c:0,e:0});a.c++;a.e--}
+  for(const v of P.toSess){ops.push(["visits/"+v.id,{kind:"session",typeName:"جلسة ليمفيديما"}]);const ap=S.appts[v.apptId||v.id];if(ap&&ap.kind==="exam")ops.push(["appts/"+ap.id,{kind:"session"}]);else if(!ap)apptKindFix.push(v.apptId||v.id);const a=acc[v.patientId]||(acc[v.patientId]={c:0,e:0});a.c++;a.e--}
   for(const a of P.appts)ops.push(["appts/"+a.id,{typeId:exId,typeName:exName}]);
   for(const v of P.all)if(v.typeId===P.sessT.id&&!P.visits.includes(v)&&!P.toSess.includes(v)&&v.typeName!=="جلسة ليمفيديما")ops.push(["visits/"+v.id,{typeName:"جلسة ليمفيديما"}]);
   for(const [pid,a] of Object.entries(acc))ops.push(["patients/"+pid,{count:inc(a.c),exams:inc(a.e)}]);
   for(let i=0;i<ops.length;i+=400){const b=db.batch();ops.slice(i,i+400).forEach(([p,d])=>b.update(db.doc(p),d));await b.commit()}
+  for(const id of apptKindFix)db.doc("appts/"+id).get().then(d=>{if(d.exists&&d.data().kind==="exam")db.doc("appts/"+id).update({kind:"session"})}).catch(()=>{}); // old bookings not loaded right now
   if(P.manual.length){const ids=new Set(P.manual.map(e=>e.id));await db.doc("cfg/ext").set({manual:(S.ext?.manual||[]).map(e=>ids.has(e.id)?{...e,typeId:exId}:e)},{merge:true})}
   audit("settings","صلّح أنواع الليمفيديما",{info:`${P.visits.length} كشف اتنقل لـ «كشف ليمفيديما» · ${P.toSess.length} جلسة 800 رجعت جلسة · ${P.manual.length} سطر بره السيستم`})}
 async function reviewFix(){
@@ -4312,7 +4315,8 @@ async function doCancelPack(){
   else for(const x of ps)b.update(S.db.doc("payments/"+x.id),{packId:null,note:(x.note?x.note+" · ":"")+"كانت على باكدج اتلغى"});
   if(target){const pv=Math.round((target.price||0)/(target.sessions||1));for(const v of vs)b.update(S.db.doc("visits/"+v.id),{packId:target.id,packName:target.name,packValue:pv});
     for(const v of vs)if(S.appts[v.id])b.update(S.db.doc("appts/"+v.id),{packId:target.id})}
-  else if(!keepVis)for(const v of vs)b.update(S.db.doc("visits/"+v.id),{packId:null,packName:"",packValue:0}); // «keep»: the sessions stay exactly as they were (paid before), doctors' shares untouched
+  else if(!keepVis)for(const v of vs)b.update(S.db.doc("visits/"+v.id),{packId:null,packName:"",packValue:0});
+  if(keepVis&&vs.length)b.update(S.db.doc("patients/"+pid),{keptPacks:firebase.firestore.FieldValue.arrayUnion(kid)}); // «keep»: the sessions stay exactly as they were (paid before), doctors' shares untouched
   const packs=p.packs.filter(x=>x.id!==kid).map(x=>target&&x.id===target.id?{...x,used:Math.min(x.sessions,(x.used||0)+vs.length)}:x);
   b.update(S.db.doc("patients/"+pid),{packs,charged:inc(-(k.price||0)),paid:inc(-paidOff)});
   await b.commit();audit("money","لغى باكدج",{target:p.name,info:`${packTitle(k)} · ${money(k.price)}${ps.length?` · دفعاته ${delPays?"اتمسحت":"بقت رصيد"} (${money(ps.reduce((s,x)=>s+(x.amount||0),0))})`:""}${vs.length?` · ${vs.length} جلسة ${target?"اتنقلت لـ "+packTitle(target):keepVis?"فضلت زي ما هي":"بقت من غير باكدج"}`:""}`,del:true});
@@ -5143,6 +5147,7 @@ document.addEventListener("click",async e=>{
     case "rmPkDisc":guard(t,async()=>{const p=S.patients[id];await S.db.doc("patients/"+id).update({pkdisc:null});audit("money","شال خصم ثابت على الباكدج",{target:p?.name||""});toast("اتشال");reopenPatient(id)});break;
     case "rvPaper":guard(t,()=>rvPaper(id,t.dataset.k));break;
     case "rvFix":guard(t,reviewFix);break;
+    case "rvKeep":guard(t,async()=>{await S.db.doc("patients/"+id).update({keptPacks:firebase.firestore.FieldValue.arrayUnion(t.dataset.k)});toast("تمام، مش هتظهر تاني");sheetCountReview()});break;
     case "lymphFix":guard(t,lymphFix);break;
     case "mennaFix":guard(t,mennaFix);break;
     case "mennaMove":guard(t,()=>mennaMove(id));break;
