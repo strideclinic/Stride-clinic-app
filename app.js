@@ -11,7 +11,7 @@ let CFG=window.STRIDE_FIREBASE_CONFIG||{};
 const DOMAIN="users.stride-clinic.app";
 const USER_RE=/^[a-z0-9._\-]{3,30}$/;
 const LOG_KEEP_DAYS=60;
-const APP_VERSION="20 ديسمبر · 198";
+const APP_VERSION="20 ديسمبر · 199";
 /* ---------- state ---------- */
 const S={db:null,auth:null,uid:null,profile:null,role:null,mySid:null,settingUp:false,setupDone:null,
   staff:{},types:[],prices:{},pdir:{},patients:{},log:{},config:null,users:{},usernames:{},myUsername:"",
@@ -1090,7 +1090,7 @@ function vAtt(){
   const fixR=S.role==="owner"&&today()<="2026-11-15"?Object.values(S.att).filter(r=>S.staff[r.staffId]?.role==="secretary"&&(r.date||"").startsWith("2026-10")&&r.out&&mins(r.out)!=null&&mins(r.out)>=12*60&&mins(r.out)<21*60).sort((a,b)=>a.date.localeCompare(b.date)):[];
   const dl=S.role==="owner"&&today()<="2026-11-15"?(S.leaves||[]).filter(l=>l.type==="deduct"&&l.date==="2026-10-12"&&S.staff[l.sid]?.role==="secretary"):[];
   const fixHtml=(dl.length?`<div class="panel" style="border-color:var(--warn)"><h2>خصم ${esc(staffName(dl[0].sid))} يوم 12/10</h2><p class="sub" style="margin:0">هيتشال خالص: من غير خصم، ومش هيتعد من إجازاتها، ومش مطلوب تعوّض ساعاته.</p><button class="btn teal" data-act="dropDeduct" data-id="${dl[0].sid}" data-confirm>شيل الخصم</button></div>`:"")+(fixR.length?`<div class="panel" style="border-color:var(--warn)"><h2>انصراف ${esc(staffName(fixR[0].staffId))} بدري في أكتوبر</h2><div class="list">${fixR.map(r=>`<div class="row" style="cursor:default"><span class="t">${esc(dayLabel(r.date))}</span><span class="end"><button class="btn sm teal" data-act="attTo10" data-id="${r.date}_${r.staffId}" data-confirm>خليها مشيت 10:00</button></span><span class="m">حضور ${esc(tShow(r.in)||"—")} · انصراف ${esc(tShow(r.out))}</span><span></span></div>`).join("")}</div></div>`:"");
-  const mo1=today().slice(0,7)+"-01",noon=r=>mins(r.in)!=null&&mins(r.in)<12*60; // nobody comes before noon: a sign-in before 12 is a typo
+  const mo1=today().slice(0,7)+"-01",noon=r=>{const a=mins(r.in);if(a==null||a>=12*60||r.earlyInOk===true||r.inOk)return false;const fc=firstCase(r.date,r.staffId)??firstCase(r.date);return !(fc!=null&&fc<=a+90)}; // a sign-in before 12 with no case that morning is probably a typo
   const open=Object.values(S.att).filter(r=>S.staff[r.staffId]&&r.in&&(r.date||"")<=today()&&(r.date||"")>=addDays(today(),-45)
     &&((r.date||"")>=mo1||(r.outBad&&S.staff[r.staffId].role==="secretary")) // older months are closed: only Reham's sign-outs stamped on another day still show
     &&(noon(r)||(r.date||"")<today()&&(!r.out||r.outBad||mins(r.out)<=mins(r.in)))).sort((a,b)=>b.date.localeCompare(a.date));
@@ -2600,6 +2600,9 @@ const ICONS={"sticker":" <path d=\"M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0\" /> <pa
 function ico(k,cls=""){const p=ICONS[{ddash:"dash",dpats:"patients",dnotes:"notes",chats:"chat"}[k]||k];return p?`<svg class="ico ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`:""}
 /* ---------- الداشبورد (owner): who is in, who left, who hasn't come, who is waiting — at a glance ---------- */
 function minsSince(ts){const d=tsDate(ts);return d?Math.max(0,Math.round((Date.now()-d)/60000)):null}
+function sheetInside(){const d=today(),L=Object.values(S.appts).filter(a=>a.date===d&&["started","arrived"].includes(a.status)).sort((a,b)=>(a.status===b.status?0:a.status==="started"?-1:1)||(a.time||"").localeCompare(b.time||""));
+  const docs=a=>apptDocs(a).map(staffName).filter(x=>x!=="—").join(" و")||"—";
+  openSheet("العيانين جوه دلوقتي",L.length?`<div class="dlist">${L.map(a=>{const inn=a.status==="started",m=inn?apptElapsed(a):waitMin(a);return `<button class="drow" data-act="sGo" data-k="sessions"><span class="dav ${inn?"b":"a"}">${ico(inn?"sessions":"wait")}</span><span class="grow"><b>${esc(a.patientName||"")}</b><small>${inn?`جوه مع ${esc(docs(a))}`:`مستني · مع ${esc(docs(a))}`} · ميعاده ${esc(hour12(a.time))}</small></span><span class="pill ${inn?"b":"a"}">${m!=null?(inn?"من ":"بقاله ")+hm(m):""}</span></button>`}).join("")}</div>`:`<div class="empty"><b>مفيش عيانين جوه دلوقتي</b></div>`)}
 function sheetTodayMoney(){const d=today(),m=d.slice(0,7),DM=dayMoney(x=>x===d),MM=dayMoney(x=>x.startsWith(m));
   const L=[...Object.values(S.visits).filter(v=>v.date===d&&num(v.paid)>0).map(v=>({act:"editVisit",id:v.id,t:v.patientName||"",m:`${v.kind==="exam"?"كشف":(v.typeName||"جلسة")} · ${staffName(v.doctorId)}`,a:num(v.paid),meth:v.method,ts:v.createdAt||0})),
     ...Object.values(S.payments).filter(p=>p.date===d&&!noCash(p)&&num(p.amount)).map(p=>({act:"editPay",id:p.id,t:p.patientName||p.payerName||"",m:p.note||"دفعة",a:num(p.amount),meth:p.method,ts:p.createdAt||0}))].sort((a,b)=>b.ts-a.ts);
@@ -2630,11 +2633,11 @@ function vDash(){
   const pr=(ic,cls,t,m,pill,act="",id="")=>`<${act?`button data-act="${act}" data-id="${esc(id)}" data-k="${esc(id)}"`:"div"} class="drow"><span class="dav ${cls}">${ico(ic)}</span><span class="grow"><b>${t}</b><small>${m}</small></span>${pill||""}</${act?"button":"div"}>`;
   return `<div class="dhead"><h2>أهلاً د. محي</h2><span class="sub">${esc(dayLabel(d))} · ${tShow(nowHM())}</span></div>
   <div class="dgrid">
-    ${tile("in","g",cnt("in"),"جوه دلوقتي","sGo",'data-k="att"')}
+    ${tile("sessions","g",started.length,"عيان جوه دلوقتي","inside","")}
     ${tile("late",late?"r":"y",cnt("notyet"),late?`لسه مجوش (${late} متأخر)`:"لسه مجوش","sGo",'data-k="att"')}
     ${tile("out","y",cnt("out"),"مشيوا","sGo",'data-k="att"')}
     ${tile("wait","a",arrived.length,"عيان مستني","sGo",'data-k="sessions"')}
-    ${tile("sessions","b",started.length,"جلسة شغالة","sGo",'data-k="sessions"')}
+    ${tile("in","b",cnt("in"),"الفريق جوه","sGo",'data-k="att"')}
     ${tile("appts","p",live.length,"حجوزات النهارده","sGo",'data-k="sessions"')}
     ${tile("cash","g",money(cash+insta),`دخل النهارده${insta?` · InstaPay ${money(insta)}`:""}`,"todayMoney","")}
     ${tile("bell",pend?"a":"y",pend,"مستني تأكيدك","dGo",'data-k="dPend"')}
@@ -5000,6 +5003,7 @@ document.addEventListener("click",async e=>{
     case "ddList":sheetDDList(t.dataset.k);break;
     case "finRep":sheetFinRep(id);break;
     case "finRepGo":guard(t,()=>finRepGo(id));break;
+    case "inside":sheetInside();break;
     case "todayMoney":sheetTodayMoney();break;
     case "theme":{const order=["light","dark","auto"],cur=document.documentElement.dataset.themeMode||"light",nx=order[(order.indexOf(cur)+1)%3];try{localStorage.setItem("theme2",nx)}catch(e){}window.pickTheme&&window.pickTheme();render();toast({auto:"تلقائي: فاتح الصبح، وداكن من 6 بالليل",light:"فاتح على طول",dark:"داكن على طول"}[nx]);break}
     case "dGo":{const el=document.getElementById(t.dataset.k);if(el)el.scrollIntoView({behavior:"smooth",block:"start"});break}
