@@ -71,7 +71,7 @@ service cloud.firestore {
 
     // ---- shared with every active staff member ----
     match /staff/{sid}  { allow read: if isStaff(); allow write: if isAdmin(); }
-    match /pub/{doc}    { allow read: if isStaff() || doc == 'book'; allow write: if isOwner() || (isAdmin() && (doc == 'types' || doc == 'book')); }
+    match /pub/{doc}    { allow read: if doc == 'book' || isStaff(); allow write: if isOwner() || (isAdmin() && (doc == 'types' || doc == 'book')); }
     // booking requests from the website (strideclinic.net/ar/book): anyone may send one, one open request per phone (the phone is the id); only the desk reads them
     match /bookreq/{phone} {
       allow create: if phone.matches('^01[0-9]{9}$') && request.resource.data.phone == phone
