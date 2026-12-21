@@ -11,7 +11,7 @@ let CFG=window.STRIDE_FIREBASE_CONFIG||{};
 const DOMAIN="users.stride-clinic.app";
 const USER_RE=/^[a-z0-9._\-]{3,30}$/;
 const LOG_KEEP_DAYS=60;
-const APP_VERSION="21 ديسمبر · 210";
+const APP_VERSION="21 ديسمبر · 211";
 /* ---------- state ---------- */
 const S={db:null,auth:null,uid:null,profile:null,role:null,mySid:null,settingUp:false,setupDone:null,
   staff:{},types:[],prices:{},pdir:{},patients:{},log:{},config:null,users:{},usernames:{},myUsername:"",
@@ -2825,6 +2825,7 @@ async function pushEnable(){if(!pushOk())return toast("الإشعارات مش �
 async function bookPushSync(force){try{if(!PUSH_URL||!S.mySid||!S.auth?.currentUser)return;const last=+localStorage.getItem("bkSync")||0;if(!force&&Date.now()-last<6*3600e3)return;
   const token=await S.auth.currentUser.getIdToken(),r=await fetch(PUSH_URL+"/reg",{method:"POST",headers:{"content-type":"text/plain"},body:JSON.stringify({token,to:["owner",recSid()].filter(Boolean)})});
   if(r.ok)localStorage.setItem("bkSync",Date.now())}catch(e){console.warn("bkSync",e)}}
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")bookPushSync()});
 async function pushRefresh(){bookPushSync();try{if(!pushOk()||Notification.permission!=="granted"||!S.mySid)return;const reg=await navigator.serviceWorker.ready,sub=await reg.pushManager.getSubscription();if(sub)await pushSave(sub)}catch(e){console.warn("push",e)}}
 async function pushTo(to,title,body,url,tag,self,quiet){if(!PUSH_URL)return;to=[...new Set(to)].filter(x=>x&&(self||x!==S.mySid));if(!to.length)return;
   try{const token=await S.auth.currentUser.getIdToken();await fetch(PUSH_URL+"/send",{method:"POST",headers:{"content-type":"text/plain"},body:JSON.stringify({token,to,title,body,url:url||"",tag:tag||"",quiet:quiet?1:0}),keepalive:true})}catch(e){console.warn("push",e)}}
@@ -2981,7 +2982,7 @@ async function bookReqHook(pat,date,time){const r=BOOKREQ;if(!r)return;BOOKREQ=n
   openSheet("ابعت التأكيد للعيان",`<div class="note" style="white-space:pre-wrap">${esc(msg)}</div><a class="btn primary" href="https://wa.me/2${esc(r.phone)}?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener">ابعته على واتساب</a><p class="sub" style="margin:0">واتساب هيفتح والرسالة جاهزة، دوس إرسال بس. واتحطله تذكير في «المتابعة» قبل الميعاد بيوم.</p>`)}
 async function bookReqNo(id){const r=S.bookreq?.[id];await S.db.doc("bookreq/"+id).delete();audit("appt","رفض حجز من الموقع",{target:r?.name||"",info:r?`${dayShort(r.date)} ${r.hour}:00 · ${r.phone}`:""});toast("اترفض")}
 let BOOKREQ_SEEN=null;
-function bookReqNotify(o){const ids=Object.keys(o);if(BOOKREQ_SEEN===null){BOOKREQ_SEEN=new Set(ids);return}
+function bookReqNotify(o){const ids=Object.keys(o);if(BOOKREQ_SEEN===null){BOOKREQ_SEEN=new Set(ids);setTimeout(bookPushSync,3000);return}
   for(const id of ids)if(!BOOKREQ_SEEN.has(id)){BOOKREQ_SEEN.add(id);const r=o[id];if(r.notified)continue; // the first desk/owner screen that sees it tells everyone
     S.db.runTransaction(async tx=>{const ref=S.db.doc("bookreq/"+id),d=await tx.get(ref);if(!d.exists||d.data().notified)return false;tx.update(ref,{notified:Date.now()});return true}).then(ok=>{if(ok){const rs=recSid();pushTo(["owner",rs].filter(Boolean),"طلب حجز من الموقع",`${r.name} · ${r.kind==="new"?"كشف جديد":"متابع"} · ${dayShort(r.date)} ${r.hour}:00 · ${r.phone}`,"#tab=appts","bk-"+id,true,true)}}).catch(()=>{})}}
 /* ---------- المتابعة: calls to make (owner + Reham). Stored as cfg/call_* so no new security rules are needed ---------- */
