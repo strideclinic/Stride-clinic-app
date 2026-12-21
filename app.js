@@ -11,7 +11,7 @@ let CFG=window.STRIDE_FIREBASE_CONFIG||{};
 const DOMAIN="users.stride-clinic.app";
 const USER_RE=/^[a-z0-9._\-]{3,30}$/;
 const LOG_KEEP_DAYS=60;
-const APP_VERSION="21 ديسمبر · 204";
+const APP_VERSION="21 ديسمبر · 205";
 /* ---------- state ---------- */
 const S={db:null,auth:null,uid:null,profile:null,role:null,mySid:null,settingUp:false,setupDone:null,
   staff:{},types:[],prices:{},pdir:{},patients:{},log:{},config:null,users:{},usernames:{},myUsername:"",
@@ -2890,8 +2890,9 @@ function bookDocsAt(date,h){const dow=new Date(date+"T12:00").getDay(),out=[];
   return out}
 function bookLoad(date,h){const n={};for(const a of Object.values(S.appts)){if(a.date!==date||["cancelled","noshow"].includes(a.status)||!a.time)continue;if(+a.time.slice(0,2)!==h)continue;for(const d of apptDocs(a))n[d]=(n[d]||0)+1}return n}
 function bookCompute(){const days={},t=today(),ex=new Set(examDocIds());
-  for(let i=1;i<=BOOK_AHEAD;i++){const d=addDays(t,i);if(wday(d)===5)continue;const hrs={};
-    for(const h of BOOK_HRS){const on=bookDocsAt(d,h);if(!on.length)continue;const ld=bookLoad(d,h),o=on.filter(s=>(ld[s]||0)<BOOK_CAP);if(!o.length)continue;hrs[h]={o,n:o.some(s=>ex.has(s))?1:0}}
+  const soon=new Date().getHours()+2; // today: only hours at least 2 hours away (the site checks again with its own clock)
+  for(let i=0;i<=BOOK_AHEAD;i++){const d=addDays(t,i);if(wday(d)===5)continue;const hrs={};
+    for(const h of BOOK_HRS){if(i===0&&h<soon)continue;const on=bookDocsAt(d,h);if(!on.length)continue;const ld=bookLoad(d,h),o=on.filter(s=>(ld[s]||0)<BOOK_CAP);if(!o.length)continue;hrs[h]={o,n:o.some(s=>ex.has(s))?1:0}}
     if(Object.keys(hrs).length)days[d]=hrs}
   return days}
 let BOOKPUB_T=null,BOOKPUB_LAST="";
@@ -2899,7 +2900,7 @@ function bookPublishSoon(){if(!isAdmin()||!S.db)return;clearTimeout(BOOKPUB_T);B
 async function bookPublish(){if(!isAdmin())return;const days=bookCompute(),j=JSON.stringify(days);if(j===BOOKPUB_LAST)return;BOOKPUB_LAST=j;
   try{await S.db.doc("pub/book").set({days:JSON.stringify(days),at:Date.now(),from:today()})}catch(e){console.warn("book publish",e)}}
 /* the doctor account's hours for the site: Reham ticks them every day */
-function bookHoursPanel(d){if(!isAdmin()||!meDoc()||d<=today())return "";const on=(S.bookHours||{})[d]||[];
+function bookHoursPanel(d){if(!isAdmin()||!meDoc()||d<today())return "";const on=(S.bookHours||{})[d]||[];
   return `<div class="panel"><div class="sec-title"><h2 style="font-size:16px">مواعيد د. محي للحجز من الموقع · ${esc(dayShort(d))}</h2><button class="btn sm" data-act="bkHrsCopy" data-id="${d}">زي الأسبوع اللي فات</button></div>
   <div class="bar" style="flex-wrap:wrap">${BOOK_HRS.map(h=>`<button class="btn sm ${on.includes(h)?"teal":""}" data-act="bkHr" data-id="${d}" data-h="${h}">${tShow(String(h).padStart(2,"0")+":00")}</button>`).join("")}</div>
   <p class="sub" style="margin:0">الساعات المتعلّمة بس هي اللي العيانين يشوفوها لد. محي على الموقع. الباقي من شيفتات الدكاترة.</p></div>`}
