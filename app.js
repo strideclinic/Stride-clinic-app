@@ -11,7 +11,7 @@ let CFG=window.STRIDE_FIREBASE_CONFIG||{};
 const DOMAIN="users.stride-clinic.app";
 const USER_RE=/^[a-z0-9._\-]{3,30}$/;
 const LOG_KEEP_DAYS=60;
-const APP_VERSION="21 ديسمبر · 206";
+const APP_VERSION="21 ديسمبر · 207";
 /* ---------- state ---------- */
 const S={db:null,auth:null,uid:null,profile:null,role:null,mySid:null,settingUp:false,setupDone:null,
   staff:{},types:[],prices:{},pdir:{},patients:{},log:{},config:null,users:{},usernames:{},myUsername:"",
@@ -2881,7 +2881,7 @@ function flowPush(kind,a,extra={}){if(!a||a.date!==today())return; // patient fl
    The site only sees pub/book (free hours and which doctor ids are free; no patient data at all).
    A returning patient types his phone and name; the desk checks them against his file when confirming.
    Requests land in bookreq/{phone}; one open request per phone. The desk confirms them here. */
-const BOOK_HRS=[12,13,14,15,16,17,18,19,20,21],BOOK_AHEAD=30,BOOK_CAP=2;
+const BOOK_HRS=[12,13,14,15,16,17,18,19,20,21],BOOK_FRI_HRS=[16,17,18,19,20],BOOK_AHEAD=30,BOOK_CAP=2;
 function examDocIds(){const c=S.bookCfg?.examDocs;if(c?.length)return c;const md=meDoc()?.id,sal=Object.values(S.staff).find(s=>s.role==="doctor"&&/سلم/.test(s.name||""));return [md,sal?.id].filter(Boolean)}
 function bookDocsAt(date,h){const dow=new Date(date+"T12:00").getDay(),out=[];
   for(const s of Object.values(S.staff)){if(s.role!=="doctor"||s.active===false)continue;
@@ -2890,10 +2890,11 @@ function bookDocsAt(date,h){const dow=new Date(date+"T12:00").getDay(),out=[];
   return out}
 function bookLoad(date,h){const n={};for(const a of Object.values(S.appts)){if(a.date!==date||["cancelled","noshow"].includes(a.status)||!a.time)continue;if(+a.time.slice(0,2)!==h)continue;for(const d of apptDocs(a))n[d]=(n[d]||0)+1}return n}
 function bookCompute(){const days={},t=today(),ex=new Set(examDocIds());
-  // Lead time: Friday needs 24 hours, any other day 1 hour (the site checks again with its own clock)
-  const now=Date.now(),lead=(d,h)=>new Date(d+"T"+String(h).padStart(2,"0")+":00:00").getTime()-now>=(wday(d)===5?24:1)*3600e3;
-  for(let i=0;i<=BOOK_AHEAD;i++){const d=addDays(t,i);const hrs={};
-    for(const h of BOOK_HRS){if(!lead(d,h))continue;const on=bookDocsAt(d,h);if(!on.length)continue;const ld=bookLoad(d,h),o=on.filter(s=>(ld[s]||0)<BOOK_CAP);if(!o.length)continue;hrs[h]={o,n:o.some(s=>ex.has(s))?1:0}}
+  // Lead time: same day at least 1 hour ahead. Friday: always open 4-9 pm (with the exam doctors if nobody is on shift), booked a day ahead at least.
+  // (the site checks the lead time again with its own clock)
+  const now=Date.now(),lead=(d,h)=>wday(d)===5?d>t:new Date(d+"T"+String(h).padStart(2,"0")+":00:00").getTime()-now>=3600e3;
+  for(let i=0;i<=BOOK_AHEAD;i++){const d=addDays(t,i),fri=wday(d)===5;const hrs={};
+    for(const h of (fri?BOOK_FRI_HRS:BOOK_HRS)){if(!lead(d,h))continue;let on=bookDocsAt(d,h);if(fri&&!on.length)on=[...ex];if(!on.length)continue;const ld=bookLoad(d,h),o=on.filter(s=>(ld[s]||0)<BOOK_CAP);if(!o.length)continue;hrs[h]={o,n:o.some(s=>ex.has(s))?1:0}}
     if(Object.keys(hrs).length)days[d]=hrs}
   return days}
 let BOOKPUB_T=null,BOOKPUB_LAST="";
