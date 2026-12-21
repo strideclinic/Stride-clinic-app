@@ -11,7 +11,7 @@ let CFG=window.STRIDE_FIREBASE_CONFIG||{};
 const DOMAIN="users.stride-clinic.app";
 const USER_RE=/^[a-z0-9._\-]{3,30}$/;
 const LOG_KEEP_DAYS=60;
-const APP_VERSION="21 ديسمبر · 207";
+const APP_VERSION="21 ديسمبر · 208";
 /* ---------- state ---------- */
 const S={db:null,auth:null,uid:null,profile:null,role:null,mySid:null,settingUp:false,setupDone:null,
   staff:{},types:[],prices:{},pdir:{},patients:{},log:{},config:null,users:{},usernames:{},myUsername:"",
@@ -2911,25 +2911,30 @@ async function bookHrToggle(d,h){const cur=(S.bookHours||{})[d]||[],nx=cur.inclu
 async function bookHrCopy(d){const src=(S.bookHours||{})[addDays(d,-7)]||[];if(!src.length)return toast("الأسبوع اللي فات مفيش ساعات متعلّمة");const all={...(S.bookHours||{}),[d]:src};await S.db.doc("cfg/bookHours").set({days:all});S.bookHours=all;render();bookPublishSoon()}
 /* requests from the site */
 const bookOnlyWish=r=>r.altDate===r.date&&r.altHour===r.hour;
-function bookReqs(){return Object.values(S.bookreq||{}).sort((a,b)=>(a.at||0)-(b.at||0))}
+/* The site sends the gender at the start of the complaint ("[ذكر] ..."), and a follow-up patient sends only the phone (name "متابع"). */
+function bookReqParse(r){const m=/^\[(ذكر|أنثى)\]\s*/.exec(r.complaint||"");const x={...r};if(m){x.gender=m[1];x.complaint=(r.complaint||"").slice(m[0].length)}
+  if(x.kind==="old"){const fp=phoneTaken(x.phone);x.name=fp?.name||"متابع"}return x}
+function bookReqs(){return Object.values(S.bookreq||{}).map(bookReqParse).sort((a,b)=>(a.at||0)-(b.at||0))}
 function bookReqPanel(){if(!isAdmin())return "";const L=bookReqs();if(!L.length)return "";
   return `<div class="panel" style="border-color:var(--accent)"><h2>طلبات حجز من الموقع (${L.length})</h2><div class="list">${L.map(r=>{const hm_=String(r.hour).padStart(2,"0")+":00",fr=bookDocsAt(r.date,r.hour).filter(s=>(bookLoad(r.date,r.hour)[s]||0)<BOOK_CAP);
     const fp=phoneTaken(r.phone),match=fp?`<span class="chip c-ok">ملفه: ${esc(fp.name)}</span>`:r.kind==="old"?`<span class="chip c-bad">الرقم مش متسجل عندنا</span>`:"";
-    return `<div class="row stack" style="cursor:default"><span class="t">${esc(r.name)} · <span class="chip ${r.kind==="new"?"c-warn":"c-ok"}">${r.kind==="new"?"جديد (كشف)":"متابع"}</span> ${match}</span><span class="end"><a class="btn sm" href="tel:${esc(r.phone)}">📞 ${esc(r.phone)}</a></span>
+    return `<div class="row stack" style="cursor:default"><span class="t">${esc(r.name)} · <span class="chip ${r.kind==="new"?"c-warn":"c-ok"}">${r.kind==="new"?"جديد (كشف)":"متابع"}</span>${r.gender?` <span class="chip">${esc(r.gender)}</span>`:""} ${match}</span><span class="end"><a class="btn sm" href="tel:${esc(r.phone)}">📞 ${esc(r.phone)}</a></span>
     <span class="m">${esc(dayShort(r.date))} · ${esc(tShow(hm_))}${r.complaint?` · ${esc(r.complaint)}`:""}${r.source?` · عرفنا من ${esc(r.source)}`:""} · ${fr.length?`فاضي مع: ${fr.map(s=>esc(staffName(s))).join("، ")}`:`<b style="color:var(--bad)">الساعة دي اتملت</b>`}</span>
     ${r.altDate&&!bookOnlyWish(r)?`<span class="m" style="grid-column:1/-1"><span class="chip c-warn">أنسب ليه لو ينفع</span> ${esc(dayShort(r.altDate))} · ${esc(tShow(String(r.altHour).padStart(2,"0")+":00"))}</span>`:""}${bookOnlyWish(r)?`<span class="m" style="grid-column:1/-1"><span class="chip c-bad">مكانش في مواعيد فاضية، ده الميعاد اللي يناسبه</span></span>`:""}
     <span class="bar" style="grid-column:1/-1"><button class="btn sm teal" data-act="bkOk" data-id="${esc(r.id)}">أكّد واحجزله</button><button class="btn sm" data-act="bkNo" data-id="${esc(r.id)}" data-confirm="ترفض الطلب ده؟ هيتشال من القايمة.">ارفض</button>${r.altDate&&!bookOnlyWish(r)?`<button class="btn sm" data-act="bkOkAlt" data-id="${esc(r.id)}">احجزله الأنسب</button>`:""}</span></div>`}).join("")}</div></div>`}
 let BOOKREQ=null;
-function bookReqOk(id,alt){let r=S.bookreq?.[id];if(!r)return;if(alt&&r.altDate)r={...r,date:r.altDate,hour:r.altHour};BOOKREQ=r;const pat=r.pid?S.patients[r.pid]:phoneTaken(r.phone);S.ui.date=r.date;
+function bookReqOk(id,alt){let r=S.bookreq?.[id];if(!r)return;r=bookReqParse(r);if(alt&&r.altDate)r={...r,date:r.altDate,hour:r.altHour};BOOKREQ=r;const pat=r.pid?S.patients[r.pid]:phoneTaken(r.phone);S.ui.date=r.date;
   const fr=bookDocsAt(r.date,r.hour).filter(s=>(bookLoad(r.date,r.hour)[s]||0)<BOOK_CAP),ex=examDocIds(),doc=(r.kind==="new"?fr.find(s=>ex.includes(s)):null)||fr[0];
   sheetAppt(null,pat?.id||null,{time:String(r.hour).padStart(2,"0")+":00",doc});const keep=BOOKREQ;setTimeout(()=>{BOOKREQ=keep;
     if(!pat){const i=document.getElementById("ap_pat");if(i){i.value=r.name;i.dispatchEvent(new Event("input"))}setTimeout(()=>{const ph=document.getElementById("ap_phone");if(ph)ph.value=r.phone;const sr=document.getElementById("ap_src");if(sr&&r.source)sr.value=SOURCES.find(x=>x===r.source)||sr.value},100)}
     if(r.kind==="new"){const k=document.querySelector('input[name="ap_kind"][value="exam"]');if(k){k.checked=true;k.dispatchEvent(new Event("change",{bubbles:true}))}}},60)}
 async function bookReqHook(pat,date,time){const r=BOOKREQ;if(!r)return;BOOKREQ=null;
   try{await S.db.doc("bookreq/"+r.id).delete()}catch(e){}
+  if(pat?.id){const up={};if(r.gender&&!pat.gender)up.gender=r.gender;if(r.kind==="new"&&r.complaint&&!pat.complaint)up.complaint=r.complaint;
+    if(Object.keys(up).length)try{await S.db.doc("patients/"+pat.id).update(up)}catch(e){console.warn("bookreq patient",e)}}
   try{await S.db.doc("cfg/call_"+randId()).set({kind:"call",phone:r.phone,name:pat?.name||r.name,patientId:pat?.id||null,status:"open",due:date,why:"أخرى",whyNote:`تذكير بميعاده ${dayShort(date)} ${tShow(time)} (حجز من الموقع)`,createdAt:Date.now(),by:S.mySid,log:[{at:Date.now(),by:S.mySid,note:"حجز من الموقع اتأكد",result:"again",due:date}]})}catch(e){}
   audit("appt","أكّد حجز من الموقع",{target:pat?.name||r.name,info:`${dayShort(date)} ${tShow(time)}`});
-  const msg=`أهلاً ${r.name} 👋\nميعادك في Stride Clinic اتأكد: ${dayShort(date)} الساعة ${tShow(time)}.\nالعنوان: 15 ب شارع الخمسين، زهراء المعادي\nالخريطة: https://maps.app.goo.gl/?q=Stride+clinic\n${r.kind==="new"?"لو معاك أشعة أو تقارير هاتها معاك.\n":""}مستنيينك 🙏`;
+  const msg=`أهلاً ${(pat?.name||r.name||"").trim().split(/\s+/)[0]} 👋\nميعادك في Stride Clinic اتأكد: ${dayShort(date)} الساعة ${tShow(time)}.\nالعنوان: 15 ب شارع الخمسين، زهراء المعادي\nالخريطة: https://maps.app.goo.gl/?q=Stride+clinic\n${r.kind==="new"?"لو معاك أشعة أو تقارير هاتها معاك.\n":""}مستنيينك 🙏`;
   openSheet("ابعت التأكيد للعيان",`<div class="note" style="white-space:pre-wrap">${esc(msg)}</div><a class="btn primary" href="https://wa.me/2${esc(r.phone)}?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener">ابعته على واتساب</a><p class="sub" style="margin:0">واتساب هيفتح والرسالة جاهزة، دوس إرسال بس. واتحطله تذكير في «المتابعة» قبل الميعاد بيوم.</p>`)}
 async function bookReqNo(id){const r=S.bookreq?.[id];await S.db.doc("bookreq/"+id).delete();audit("appt","رفض حجز من الموقع",{target:r?.name||"",info:r?`${dayShort(r.date)} ${r.hour}:00 · ${r.phone}`:""});toast("اترفض")}
 let BOOKREQ_SEEN=null;
