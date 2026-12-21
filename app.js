@@ -11,7 +11,7 @@ let CFG=window.STRIDE_FIREBASE_CONFIG||{};
 const DOMAIN="users.stride-clinic.app";
 const USER_RE=/^[a-z0-9._\-]{3,30}$/;
 const LOG_KEEP_DAYS=60;
-const APP_VERSION="22 ديسمبر · 212";
+const APP_VERSION="22 ديسمبر · 213";
 /* ---------- state ---------- */
 const S={db:null,auth:null,uid:null,profile:null,role:null,mySid:null,settingUp:false,setupDone:null,
   staff:{},types:[],prices:{},pdir:{},patients:{},log:{},config:null,users:{},usernames:{},myUsername:"",
@@ -2822,9 +2822,11 @@ async function pushEnable(){if(!pushOk())return toast("الإشعارات مش �
   await pushSave(sub);localStorage.removeItem("pushLater");toast("الإشعارات اتفعّلت");render()}
 /* the website tells the worker about a new booking at once; the worker can only reach phones copied to it here
    (the owner's and the desk's), refreshed by any staff phone at most every 6 hours or when a phone turns notifications on */
-async function bookPushSync(force){try{if(!PUSH_URL||!S.mySid||!S.auth?.currentUser)return;const last=+localStorage.getItem("bkSync")||0;if(!force&&Date.now()-last<6*3600e3)return;
-  const token=await S.auth.currentUser.getIdToken(),r=await fetch(PUSH_URL+"/reg",{method:"POST",headers:{"content-type":"text/plain"},body:JSON.stringify({token,to:["owner",recSid()].filter(Boolean)})});
-  if(r.ok)localStorage.setItem("bkSync",Date.now())}catch(e){console.warn("bkSync",e)}}
+async function bookPushSync(force){try{if(!PUSH_URL)return "مفيش سيرفر";if(!S.mySid)return "مش عارف انت مين (sid)";if(!S.auth?.currentUser)return "مش مسجّل دخول";const last=+localStorage.getItem("bkSync")||0;if(!force&&Date.now()-last<6*3600e3)return "متسجّل من قريب";
+  const token=await S.auth.currentUser.getIdToken(),to=["owner",recSid()].filter(Boolean),r=await fetch(PUSH_URL+"/reg",{method:"POST",headers:{"content-type":"text/plain"},body:JSON.stringify({token,to})});
+  const j=await r.json().catch(()=>({}));localStorage.setItem("bkLast",JSON.stringify({at:Date.now(),s:r.status,j}));
+  if(r.ok){localStorage.setItem("bkSync",Date.now());return "ok:"+(j.saved??"?")}return "السيرفر رد "+r.status+(j.error?" · "+j.error:"")}catch(e){console.warn("bkSync",e);localStorage.setItem("bkLast",JSON.stringify({at:Date.now(),err:String(e?.message||e)}));return "خطأ: "+(e?.message||e)}}
+async function bookRegNow(){toast("بسجّل…");const m=await bookPushSync(true);if(String(m).startsWith("ok:")){const n=m.slice(3);toast(`✓ اتسجّل: ${n} جهاز هيوصلهم إشعار حجز الموقع على طول`,6000)}else toast("ما اتسجّلش: "+m,8000)}
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")bookPushSync()});
 async function pushRefresh(){bookPushSync();try{if(!pushOk()||Notification.permission!=="granted"||!S.mySid)return;const reg=await navigator.serviceWorker.ready,sub=await reg.pushManager.getSubscription();if(sub)await pushSave(sub)}catch(e){console.warn("push",e)}}
 async function pushTo(to,title,body,url,tag,self,quiet){if(!PUSH_URL)return;to=[...new Set(to)].filter(x=>x&&(self||x!==S.mySid));if(!to.length)return;
@@ -2853,7 +2855,10 @@ async function sheetPushTest(){let reg=null,sub=null,info=[];
   </div>${info.map(x=>`<p class="err">${esc(x)}</p>`).join("")}
   <div class="bar"><button class="btn" data-act="pushLocal">إشعار من التليفون نفسه</button><button class="btn primary" data-act="pushSelf">إشعار من السيرفر</button></div>
   <p class="sub" style="margin:0">«من السيرفر»: دوس عليه واقفل الشاشة على طول، المفروض ييجي في ثواني.</p>
-  <button class="btn" data-act="pushOn">سجّل الجهاز ده من جديد</button>${S.role==="owner"?pushTeamHtml():""}`)}
+  <button class="btn" data-act="pushOn">سجّل الجهاز ده من جديد</button>
+  <div class="sec-title" style="margin-top:10px"><h2 style="font-size:15px">إشعار حجز الموقع</h2></div>
+  <p class="sub" style="margin:0">الموقع بيبلّغ موبايلك وموبايل السكرتارية على طول حتى لو الأبلكيشن مقفول. ${(()=>{try{const b=JSON.parse(localStorage.getItem("bkLast")||"null");return b?`آخر محاولة: ${new Date(b.at).toLocaleString("ar-EG")} · ${b.err?esc(b.err):b.s===200?"✓ "+(b.j?.saved??"")+" جهاز":"رد "+b.s+" "+esc(b.j?.error||"")}`:"لسه ما اتسجّلش من الموبايل ده."}catch(e){return ""}})()}</p>
+  <button class="btn primary" data-act="bkReg">سجّل موبايلات حجز الموقع دلوقتي</button>${S.role==="owner"?pushTeamHtml():""}`)}
 function pushTeamHtml(){const md=meDoc(),who=[{id:"owner",name:whoName("owner")},...(md?[{id:md.id,name:whoName(md.id)}]:[]),...activeStaff().filter(s=>!s.me).map(s=>({id:s.id,name:s.name,role:s.role}))];
   return `<h3 style="font-size:15px;margin:14px 0 6px">الإشعارات عند الفريق</h3><div class="dlist">${who.map(w=>{const d=S.pushAll?.[w.id],n=d?.subs?Object.keys(d.subs).length:0,devs=n?Object.values(d.dev||{}).join("، "):"";
     return `<div class="drow"><span class="dav ${n?"g":"a"}">${ico(n?"in":"bell")}</span><span class="grow"><b>${esc(w.name)}</b><small>${n?`شغّالة على ${n} جهاز${devs?" ("+esc(devs)+")":""}`:"لسه ما فعّلش"}</small></span>${n?`<button class="btn sm" data-act="pushPing" data-id="${w.id}">جرّب</button>`:""}</div>`}).join("")}</div>
@@ -5109,6 +5114,7 @@ document.addEventListener("click",async e=>{
     case "chatSend":chatSend();break;
     case "pushOn":pushEnable().catch(e=>{console.warn(e);toast("ما اتفعّلتش: "+(e?.message||e))});break;
     case "pushTest":sheetPushTest();break;
+    case "bkReg":bookRegNow();break;
     case "nudgeDoc":guard(t,()=>nudgeDoc(id));break;
     case "docReply":guard(t,()=>docReply(id,t.dataset.t));break;
     case "schedSend":if(isAdmin())schedSend(id);break;
