@@ -3,6 +3,10 @@
 // POST /send  → {token, to:[staffId], title, body, url}; the token is the sender's Firebase login.
 //               Subscriptions are read from Firestore (push/{staffId}) WITH the sender's own login,
 //               so only signed-in staff the security rules allow can make the worker send anything.
+// POST /reg   → {token, to:[staffId]}: a signed-in staff phone copies the owner's and the desk's phones into the worker
+//               (KV "bk"), so a booking from the website can reach them even when nobody has the app open.
+// POST /book  → {name, kind, date, hour, phone, alt}: sent by the website right after a booking request is saved;
+//               the worker builds the text itself and sends it only to the phones saved by /reg (rate-limited).
 // The signing key pair is made by the worker itself the first time and kept in its KV store; it never leaves Cloudflare.
 const PROJECT = "stride-clinic";
 const CONTACT = "https://strideclinic.github.io/Stride-clinic-app/";
@@ -52,17 +56,59 @@ async function subsOf(sid, token) {
   const f = (await r.json()).fields?.subs?.mapValue?.fields || {};
   return Object.entries(f).map(([k, v]) => { try { return [k, JSON.parse(v.stringValue)] } catch (e) { return null } }).filter(Boolean);
 }
+const DAYS = ["الأحد", "الإثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"];
+function dayShort(ds) { const [y, m, d] = ds.split("-").map(Number); const t = new Date(Date.UTC(y, m - 1, d)); return `${DAYS[t.getUTCDay()]} ${d}/${m}` }
+async function sendTo(env, v, list, payload) {
+  let sent = 0; const gone = [], errs = [];
+  for (const [sid, k, s] of list) {
+    try {
+      const r = await fetch(s.endpoint, { method: "POST", headers: { Authorization: await vapidAuth(v, s.endpoint), "Content-Encoding": "aes128gcm", "Content-Type": "application/octet-stream", TTL: "86400", Urgency: "high" }, body: await encrypt(s, payload) });
+      if (r.status === 404 || r.status === 410) gone.push(sid + ":" + k); else if (r.ok) sent++; else errs.push(sid + ":" + r.status);
+    } catch (e) { errs.push(sid + ":" + e.message) }
+  }
+  return { sent, gone, errs };
+}
+async function reg(env, d) {
+  const to = [...new Set((d.to || []).map(String))].slice(0, 5);
+  if (!d.token || !to.length) return json({ error: "missing" }, 400);
+  const out = {};
+  for (const sid of to) { try { out[sid] = Object.fromEntries(await subsOf(sid, d.token)) } catch (e) { return json({ error: e.message }, 403) } }
+  const s = JSON.stringify(out), old = await env.KV.get("bk");
+  if (s !== old) await env.KV.put("bk", s);
+  return json({ ok: true, saved: Object.values(out).reduce((n, x) => n + Object.keys(x).length, 0) });
+}
+async function book(env, d) {
+  const phone = String(d.phone || ""), date = String(d.date || ""), hour = Number(d.hour), kind = d.kind === "old" ? "old" : "new";
+  if (!/^01\d{9}$/.test(phone) || !/^\d{4}-\d{2}-\d{2}$/.test(date) || !(hour >= 0 && hour <= 23)) return json({ error: "bad" }, 400);
+  if (await env.KV.get("rl:" + phone)) return json({ ok: true, dup: true });
+  const hb = "rlh:" + Math.floor(Date.now() / 3600e3), n = Number(await env.KV.get(hb) || 0);
+  if (n >= 30) return json({ error: "busy" }, 429);
+  await env.KV.put(hb, String(n + 1), { expirationTtl: 7200 });
+  await env.KV.put("rl:" + phone, "1", { expirationTtl: 600 });
+  const name = String(d.name || "").replace(/https?:\S+|www\.\S+/gi, "").replace(/[<>]/g, "").trim().slice(0, 40) || "—";
+  let alt = "";
+  if (/^\d{4}-\d{2}-\d{2}$/.test(String(d.altDate || "")) && Number(d.altHour) >= 0) alt = ` · أو ${dayShort(d.altDate)} ${Number(d.altHour)}:00`;
+  const body = `${kind === "old" ? "متابع" : name} · ${kind === "new" ? "كشف جديد" : "متابع"} · ${dayShort(date)} ${hour}:00${alt} · ${phone}`;
+  const saved = JSON.parse(await env.KV.get("bk") || "{}"), list = [];
+  for (const [sid, subs] of Object.entries(saved)) for (const [k, s] of Object.entries(subs)) list.push([sid, k, s]);
+  const v = await vapid(env);
+  const res = await sendTo(env, v, list, JSON.stringify({ title: "طلب حجز من الموقع", body, url: "#tab=appts", tag: "bk-" + phone }));
+  console.log(JSON.stringify({ book: phone, ...res }));
+  return json({ ok: true, sent: res.sent });
+}
 export default {
   async fetch(req, env) {
     const u = new URL(req.url);
     if (req.method === "OPTIONS") return new Response(null, { headers: CORS });
     if (u.pathname === "/key") return new Response((await vapid(env)).pub, { headers: { ...CORS, "content-type": "text/plain" } });
-    if (u.pathname !== "/send" || req.method !== "POST") return json({ ok: true, app: "stride-push" });
+    if (req.method !== "POST" || !["/send", "/reg", "/book"].includes(u.pathname)) return json({ ok: true, app: "stride-push" });
     let d; try { d = JSON.parse(await req.text()) } catch (e) { return json({ error: "bad json" }, 400) }
+    if (u.pathname === "/reg") return reg(env, d);
+    if (u.pathname === "/book") return book(env, d);
     const to = [...new Set((d.to || []).map(String))].slice(0, 30);
     if (!d.token || !to.length) return json({ error: "missing" }, 400);
     const v = await vapid(env);
-    const payload = JSON.stringify({ title: String(d.title || "Stride").slice(0, 80), body: String(d.body || "").slice(0, 240), url: String(d.url || "").slice(0, 200), tag: String(d.tag || "").slice(0, 80) });
+    const payload = JSON.stringify({ title: String(d.title || "Stride").slice(0, 80), body: String(d.body || "").slice(0, 240), url: String(d.url || "").slice(0, 200), tag: String(d.tag || "").slice(0, 80), quiet: d.quiet ? 1 : 0 });
     let sent = 0; const gone = [], errs = [];
     for (const sid of to) {
       let subs; try { subs = await subsOf(sid, d.token) } catch (e) { errs.push(sid + ":" + e.message); continue }

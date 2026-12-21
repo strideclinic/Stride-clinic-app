@@ -11,7 +11,7 @@ let CFG=window.STRIDE_FIREBASE_CONFIG||{};
 const DOMAIN="users.stride-clinic.app";
 const USER_RE=/^[a-z0-9._\-]{3,30}$/;
 const LOG_KEEP_DAYS=60;
-const APP_VERSION="21 ديسمبر · 209";
+const APP_VERSION="21 ديسمبر · 210";
 /* ---------- state ---------- */
 const S={db:null,auth:null,uid:null,profile:null,role:null,mySid:null,settingUp:false,setupDone:null,
   staff:{},types:[],prices:{},pdir:{},patients:{},log:{},config:null,users:{},usernames:{},myUsername:"",
@@ -2811,17 +2811,23 @@ function isIOS(){return /iphone|ipad|ipod/i.test(navigator.userAgent)||(navigato
 function isStandalone(){return matchMedia("(display-mode: standalone)").matches||navigator.standalone===true}
 const u8=s=>Uint8Array.from(atob(s.replace(/-/g,"+").replace(/_/g,"/")+"===".slice((s.length+3)%4)),c=>c.charCodeAt(0));
 function pushKey(ep){let h=0;for(let i=0;i<ep.length;i++)h=(h*31+ep.charCodeAt(i))|0;return "d"+(h>>>0).toString(36)}
-async function pushSave(sub){const j=sub.toJSON(),k=pushKey(j.endpoint);localStorage.setItem("pushKey",k);
-  await S.db.doc("push/"+S.mySid).set({subs:{[k]:JSON.stringify({endpoint:j.endpoint,keys:j.keys})},at:{[k]:Date.now()},dev:{[k]:(isIOS()?"iPhone":/android/i.test(navigator.userAgent)?"Android":"كمبيوتر")}},{merge:true})}
+async function pushSave(sub){const j=sub.toJSON(),k=pushKey(j.endpoint),isNew=localStorage.getItem("pushKey")!==k;localStorage.setItem("pushKey",k);
+  await S.db.doc("push/"+S.mySid).set({subs:{[k]:JSON.stringify({endpoint:j.endpoint,keys:j.keys})},at:{[k]:Date.now()},dev:{[k]:(isIOS()?"iPhone":/android/i.test(navigator.userAgent)?"Android":"كمبيوتر")}},{merge:true});
+  if(isNew&&(S.mySid==="owner"||S.mySid===recSid()))bookPushSync(true)}
 async function pushEnable(){if(!pushOk())return toast("الإشعارات مش متاحة على الجهاز ده");
   if(isIOS()&&!isStandalone())return toast("افتح الأبلكيشن من أيقونته على الشاشة الرئيسية الأول");
   const perm=await Notification.requestPermission();if(perm!=="granted"){toast("الإشعارات اترفضت. فعّلها من إعدادات التليفون ← Stride ← الإشعارات");render();return}
   const reg=await navigator.serviceWorker.ready,key=await (await fetch(PUSH_URL+"/key")).text();
   let sub=await reg.pushManager.getSubscription();if(!sub)sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:u8(key.trim())});
   await pushSave(sub);localStorage.removeItem("pushLater");toast("الإشعارات اتفعّلت");render()}
-async function pushRefresh(){try{if(!pushOk()||Notification.permission!=="granted"||!S.mySid)return;const reg=await navigator.serviceWorker.ready,sub=await reg.pushManager.getSubscription();if(sub)await pushSave(sub)}catch(e){console.warn("push",e)}}
-async function pushTo(to,title,body,url,tag,self){if(!PUSH_URL)return;to=[...new Set(to)].filter(x=>x&&(self||x!==S.mySid));if(!to.length)return;
-  try{const token=await S.auth.currentUser.getIdToken();await fetch(PUSH_URL+"/send",{method:"POST",headers:{"content-type":"text/plain"},body:JSON.stringify({token,to,title,body,url:url||"",tag:tag||""}),keepalive:true})}catch(e){console.warn("push",e)}}
+/* the website tells the worker about a new booking at once; the worker can only reach phones copied to it here
+   (the owner's and the desk's), refreshed by any staff phone at most every 6 hours or when a phone turns notifications on */
+async function bookPushSync(force){try{if(!PUSH_URL||!S.mySid||!S.auth?.currentUser)return;const last=+localStorage.getItem("bkSync")||0;if(!force&&Date.now()-last<6*3600e3)return;
+  const token=await S.auth.currentUser.getIdToken(),r=await fetch(PUSH_URL+"/reg",{method:"POST",headers:{"content-type":"text/plain"},body:JSON.stringify({token,to:["owner",recSid()].filter(Boolean)})});
+  if(r.ok)localStorage.setItem("bkSync",Date.now())}catch(e){console.warn("bkSync",e)}}
+async function pushRefresh(){bookPushSync();try{if(!pushOk()||Notification.permission!=="granted"||!S.mySid)return;const reg=await navigator.serviceWorker.ready,sub=await reg.pushManager.getSubscription();if(sub)await pushSave(sub)}catch(e){console.warn("push",e)}}
+async function pushTo(to,title,body,url,tag,self,quiet){if(!PUSH_URL)return;to=[...new Set(to)].filter(x=>x&&(self||x!==S.mySid));if(!to.length)return;
+  try{const token=await S.auth.currentUser.getIdToken();await fetch(PUSH_URL+"/send",{method:"POST",headers:{"content-type":"text/plain"},body:JSON.stringify({token,to,title,body,url:url||"",tag:tag||"",quiet:quiet?1:0}),keepalive:true})}catch(e){console.warn("push",e)}}
 function pushNag(){if(!pushOk()||!S.mySid||localStorage.getItem("pushLater")>Date.now())return "";
   const p=Notification.permission;if(p==="granted"&&localStorage.getItem("pushKey"))return "";
   if(isIOS()&&!isStandalone())return "";
@@ -2977,7 +2983,7 @@ async function bookReqNo(id){const r=S.bookreq?.[id];await S.db.doc("bookreq/"+i
 let BOOKREQ_SEEN=null;
 function bookReqNotify(o){const ids=Object.keys(o);if(BOOKREQ_SEEN===null){BOOKREQ_SEEN=new Set(ids);return}
   for(const id of ids)if(!BOOKREQ_SEEN.has(id)){BOOKREQ_SEEN.add(id);const r=o[id];if(r.notified)continue; // the first desk/owner screen that sees it tells everyone
-    S.db.runTransaction(async tx=>{const ref=S.db.doc("bookreq/"+id),d=await tx.get(ref);if(!d.exists||d.data().notified)return false;tx.update(ref,{notified:Date.now()});return true}).then(ok=>{if(ok){const rs=recSid();pushTo(["owner",rs].filter(Boolean),"طلب حجز من الموقع",`${r.name} · ${r.kind==="new"?"كشف جديد":"متابع"} · ${dayShort(r.date)} ${r.hour}:00 · ${r.phone}`,"#tab=appts","bk-"+id,true)}}).catch(()=>{})}}
+    S.db.runTransaction(async tx=>{const ref=S.db.doc("bookreq/"+id),d=await tx.get(ref);if(!d.exists||d.data().notified)return false;tx.update(ref,{notified:Date.now()});return true}).then(ok=>{if(ok){const rs=recSid();pushTo(["owner",rs].filter(Boolean),"طلب حجز من الموقع",`${r.name} · ${r.kind==="new"?"كشف جديد":"متابع"} · ${dayShort(r.date)} ${r.hour}:00 · ${r.phone}`,"#tab=appts","bk-"+id,true,true)}}).catch(()=>{})}}
 /* ---------- المتابعة: calls to make (owner + Reham). Stored as cfg/call_* so no new security rules are needed ---------- */
 const CALL_WHY=["نحجز ميعاد","نسأل عليه","نفكّره بالتجديد","نرد على سؤال","أخرى"];
 let CALLBOOK=null; // the call a booking is being made from; closed when that booking is saved
