@@ -2811,8 +2811,15 @@ function isIOS(){return /iphone|ipad|ipod/i.test(navigator.userAgent)||(navigato
 function isStandalone(){return matchMedia("(display-mode: standalone)").matches||navigator.standalone===true}
 const u8=s=>Uint8Array.from(atob(s.replace(/-/g,"+").replace(/_/g,"/")+"===".slice((s.length+3)%4)),c=>c.charCodeAt(0));
 function pushKey(ep){let h=0;for(let i=0;i<ep.length;i++)h=(h*31+ep.charCodeAt(i))|0;return "d"+(h>>>0).toString(36)}
-async function pushSave(sub){const j=sub.toJSON(),k=pushKey(j.endpoint),isNew=localStorage.getItem("pushKey")!==k;localStorage.setItem("pushKey",k);
-  await S.db.doc("push/"+S.mySid).set({subs:{[k]:JSON.stringify({endpoint:j.endpoint,keys:j.keys})},at:{[k]:Date.now()},dev:{[k]:(isIOS()?"iPhone":/android/i.test(navigator.userAgent)?"Android":"كمبيوتر")}},{merge:true});
+async function pushSave(sub){const j=sub.toJSON(),k=pushKey(j.endpoint),prev=localStorage.getItem("pushKey"),isNew=prev!==k;localStorage.setItem("pushKey",k);
+  const ref=S.db.doc("push/"+S.mySid);
+  await ref.set({subs:{[k]:JSON.stringify({endpoint:j.endpoint,keys:j.keys})},at:{[k]:Date.now()},dev:{[k]:(isIOS()?"iPhone":/android/i.test(navigator.userAgent)?"Android":"كمبيوتر")}},{merge:true});
+  /* a phone that got a new subscription drops its old one; once a day, drop this person's entries no phone has refreshed in 14 days
+     (every phone refreshes its own entry each time the app opens, so these are dead copies) */
+  try{const del=firebase.firestore.FieldValue.delete(),up={};if(isNew&&prev&&prev!==k){up["subs."+prev]=del;up["at."+prev]=del;up["dev."+prev]=del}
+    if(Date.now()-(+localStorage.getItem("pushPrune")||0)>86400e3){localStorage.setItem("pushPrune",Date.now());const d=(await ref.get()).data()||{},cut=Date.now()-14*86400e3;
+      for(const key of Object.keys(d.subs||{}))if(key!==k&&!((d.at||{})[key]>cut)){up["subs."+key]=del;up["at."+key]=del;up["dev."+key]=del}}
+    if(Object.keys(up).length)await ref.update(up)}catch(e){console.warn("pushPrune",e)}
   if(isNew&&(S.mySid==="owner"||S.mySid===recSid()))bookPushSync(true)}
 async function pushEnable(){if(!pushOk())return toast("الإشعارات مش متاحة على الجهاز ده");
   if(isIOS()&&!isStandalone())return toast("افتح الأبلكيشن من أيقونته على الشاشة الرئيسية الأول");
