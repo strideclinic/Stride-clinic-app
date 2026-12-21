@@ -11,7 +11,7 @@ let CFG=window.STRIDE_FIREBASE_CONFIG||{};
 const DOMAIN="users.stride-clinic.app";
 const USER_RE=/^[a-z0-9._\-]{3,30}$/;
 const LOG_KEEP_DAYS=60;
-const APP_VERSION="21 ديسمبر · 211";
+const APP_VERSION="22 ديسمبر · 212";
 /* ---------- state ---------- */
 const S={db:null,auth:null,uid:null,profile:null,role:null,mySid:null,settingUp:false,setupDone:null,
   staff:{},types:[],prices:{},pdir:{},patients:{},log:{},config:null,users:{},usernames:{},myUsername:"",
@@ -2955,12 +2955,12 @@ function nameLearn(en,arFinal,g){if(!en||!arFinal||!/[a-zA-Z]/.test(en)||!S.db)r
   if(Object.keys(up).length)S.db.doc("cfg/translit").set({m:Object.fromEntries(Object.entries(up).map(([k,v])=>[k.slice(2),v]))},{merge:true}).catch(e=>console.warn("translit",e))}
 /* The site sends the gender at the start of the complaint ("[ذكر] ..."), and a follow-up patient sends only the phone (name "متابع"). */
 function bookReqParse(r){const m=/^\[(ذكر|أنثى)\]\s*/.exec(r.complaint||"");const x={...r};if(m){x.gender=m[1];x.complaint=(r.complaint||"").slice(m[0].length)}
-  if(x.kind==="old"){const fp=phoneTaken(x.phone);x.name=fp?.name||"متابع"}else{const t=nameToAr(x.name,x.gender);x.nameAr=t.ar;x.nameOk=t.ok}return x}
+  if(x.kind==="old"){const fp=phoneTaken(x.phone),ty=(r.name&&r.name!=="متابع")?r.name.trim():"";x.typed=ty;x.name=fp?.name||ty||"متابع"}else{const t=nameToAr(x.name,x.gender);x.nameAr=t.ar;x.nameOk=t.ok}return x}
 function bookReqs(){return Object.values(S.bookreq||{}).map(bookReqParse).sort((a,b)=>(a.at||0)-(b.at||0))}
 function bookReqPanel(){if(!isAdmin())return "";const L=bookReqs();if(!L.length)return "";
   return `<div class="panel" style="border-color:var(--accent)"><h2>طلبات حجز من الموقع (${L.length})</h2><div class="list">${L.map(r=>{const hm_=String(r.hour).padStart(2,"0")+":00",fr=bookDocsAt(r.date,r.hour).filter(s=>(bookLoad(r.date,r.hour)[s]||0)<BOOK_CAP);
     const fp=phoneTaken(r.phone),match=fp?`<span class="chip c-ok">ملفه: ${esc(fp.name)}</span>`:r.kind==="old"?`<span class="chip c-bad">الرقم مش متسجل عندنا</span>`:"";
-    const nm=r.kind==="new"&&r.nameAr&&r.nameAr!==r.name?`${esc(r.name)} ← <b>${esc(r.nameAr)}</b> <span class="chip ${r.nameOk?"c-ok":"c-warn"}">${r.nameOk?"✓ الاسم بالعربي":"راجعي الاسم بالعربي"}</span>`:esc(r.name);
+    const nm=r.kind==="old"?(fp?`<b>${esc(fp.name)}</b>${r.typed&&r.typed!==fp.name?` <span class="sub">(كتب: ${esc(r.typed)})</span>`:""}`:esc(r.typed||"متابع")):r.kind==="new"&&r.nameAr&&r.nameAr!==r.name?`${esc(r.name)} ← <b>${esc(r.nameAr)}</b> <span class="chip ${r.nameOk?"c-ok":"c-warn"}">${r.nameOk?"✓ الاسم بالعربي":"راجعي الاسم بالعربي"}</span>`:esc(r.name);
     return `<div class="row stack" style="cursor:default"><span class="t">${nm} · <span class="chip ${r.kind==="new"?"c-warn":"c-ok"}">${r.kind==="new"?"جديد (كشف)":"متابع"}</span>${r.gender?` <span class="chip">${esc(r.gender)}</span>`:""} ${match}</span><span class="end"><a class="btn sm" href="tel:${esc(r.phone)}">📞 ${esc(r.phone)}</a></span>
     <span class="m">${esc(dayShort(r.date))} · ${esc(tShow(hm_))}${r.complaint?` · ${esc(r.complaint)}`:""}${r.source?` · عرفنا من ${esc(r.source)}`:""} · ${fr.length?`فاضي مع: ${fr.map(s=>esc(staffName(s))).join("، ")}`:`<b style="color:var(--bad)">الساعة دي اتملت</b>`}</span>
     ${r.altDate&&!bookOnlyWish(r)?`<span class="m" style="grid-column:1/-1"><span class="chip c-warn">أنسب ليه لو ينفع</span> ${esc(dayShort(r.altDate))} · ${esc(tShow(String(r.altHour).padStart(2,"0")+":00"))}</span>`:""}${bookOnlyWish(r)?`<span class="m" style="grid-column:1/-1"><span class="chip c-bad">مكانش في مواعيد فاضية، ده الميعاد اللي يناسبه</span></span>`:""}

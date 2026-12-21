@@ -88,7 +88,7 @@ async function book(env, d) {
   const name = String(d.name || "").replace(/https?:\S+|www\.\S+/gi, "").replace(/[<>]/g, "").trim().slice(0, 40) || "—";
   let alt = "";
   if (/^\d{4}-\d{2}-\d{2}$/.test(String(d.altDate || "")) && Number(d.altHour) >= 0) alt = ` · أو ${dayShort(d.altDate)} ${Number(d.altHour)}:00`;
-  const body = `${kind === "old" ? "متابع" : name} · ${kind === "new" ? "كشف جديد" : "متابع"} · ${dayShort(date)} ${hour}:00${alt} · ${phone}`;
+  const body = `${name} · ${kind === "new" ? "كشف جديد" : "متابع"} · ${dayShort(date)} ${hour}:00${alt} · ${phone}`;
   const saved = JSON.parse(await env.KV.get("bk") || "{}"), list = [];
   for (const [sid, subs] of Object.entries(saved)) for (const [k, s] of Object.entries(subs)) list.push([sid, k, s]);
   const v = await vapid(env);
