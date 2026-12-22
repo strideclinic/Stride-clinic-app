@@ -11,7 +11,7 @@ let CFG=window.STRIDE_FIREBASE_CONFIG||{};
 const DOMAIN="users.stride-clinic.app";
 const USER_RE=/^[a-z0-9._\-]{3,30}$/;
 const LOG_KEEP_DAYS=60;
-const APP_VERSION="22 ديسمبر · 214";
+const APP_VERSION="22 ديسمبر · 215";
 /* ---------- state ---------- */
 const S={db:null,auth:null,uid:null,profile:null,role:null,mySid:null,settingUp:false,setupDone:null,
   staff:{},types:[],prices:{},pdir:{},patients:{},log:{},config:null,users:{},usernames:{},myUsername:"",
@@ -775,8 +775,14 @@ function whoName(sid){if(sid==="owner")return "د. محي · الإدارة";con
 function meName(){return S.mySid?whoName(S.mySid):S.role==="owner"?"د. محي · الإدارة":"—"}
 function fmtAt(t){if(!t)return "";const d=new Date(t),ds=d.toISOString().slice(0,10);return `${dmy(ds)} ${d.toLocaleTimeString("ar-EG-u-nu-latn",{hour:"numeric",minute:"2-digit"})}`}
 function pfBlank(){return{sel:{},goals:["","","",""],notes:[],dx:"",other:"",custom:[]}}
-async function sheetPlan(pid,name){openSheet("البرنامج",`<div class="empty"><b>بيحمّل…</b></div>`);
-  let d={};try{const x=await S.db.doc("plans/"+pid).get();d=x.exists?x.data():{}}catch(e){d={}}
+/* open from the phone's copy at once (a server read can hang for many seconds on a weak connection), then refresh from the server if nothing was touched yet */
+async function sheetPlan(pid,name,fromServer){if(!fromServer)openSheet("البرنامج",`<div class="empty"><b>بيحمّل…</b></div>`);
+  let d=null;const ref=S.db.doc("plans/"+pid);
+  if(fromServer)d=fromServer;else{try{const x=await ref.get({source:"cache"});d=x.exists?x.data():null}catch(e){d=null}
+    const srv=Promise.race([ref.get({source:"server"}).then(x=>x.exists?x.data():{}),new Promise((_,rej)=>setTimeout(()=>rej("timeout"),12000))]);
+    if(d){srv.then(nd=>{if(PL?.pid!==pid||!document.getElementById("pf_body"))return;if(pfDiff(PL.orig,PL.s).length)return;if(JSON.stringify(nd)!==JSON.stringify(PL.d))sheetPlan(pid,name,nd)}).catch(()=>{})}
+    else{try{d=await srv}catch(e){try{const x=await ref.get();d=x.exists?x.data():{}}catch(e2){d={}}}}}
+  d=d||{};
   const s={...pfBlank(),...JSON.parse(JSON.stringify({sel:d.sel||{},goals:d.goals||["","","",""],notes:d.notes||[],dx:d.dx||d.goal||"",other:d.other||d.note||"",custom:d.custom||[],hep:d.hep||{items:{},sex:"",note:""}}))};
   if(!s.hep.sex)s.hep.sex=hepSexDefault(pid);
   const has=Object.values(s.sel).some(v=>v.on);
@@ -791,6 +797,13 @@ function pfCustOf(k){return (PL?.s?.custom||[]).find(x=>(x.c==="ag"?`ag.${x.n}`:
 function pfPend(k){return !!pfCustOf(k)?.pending}
 function pfOn(k){return !!PL.s.sel[k]?.on&&!pfPend(k)}
 function pfDose(v){return [v.sets&&v.reps?`${v.sets}×${v.reps}`:v.sets?`${v.sets} sets`:v.reps?`${v.reps} reps`:"",v.kg?`${v.kg} kg`:""].filter(Boolean).join(" · ")}
+function pfKeyOf(x){return x.c==="ag"?`ag.${x.n}`:x.c==="ex"?`${x.r}.ex.Other.${x.n}`:`${x.r}.${x.c}.${x.n}`}
+function pfPendBox(){if(S.role!=="owner")return "";const P=(PL.s.custom||[]).filter(x=>x.pending);if(!P.length)return "";
+  return `<div class="card" style="border:1px solid #f59e0b;background:rgba(245,158,11,.08);padding:10px 12px;margin:6px 0"><div class="sec-title" style="margin:0 0 6px"><h2 style="font-size:15px">مستني موافقتك (${P.length})</h2>${P.length>1?`<button class="btn sm teal" data-act="pfOkAll">وافق على الكل</button>`:""}</div>
+  ${P.map(x=>{const k=pfKeyOf(x);return `<div class="row" style="cursor:default;grid-template-columns:1fr auto;align-items:center"><span class="t" dir="ltr" style="text-align:left">${pfE(x.n)} <span class="sub" dir="rtl">· ${pfE(x.byName||"")}</span></span><span style="display:flex;gap:6px"><button class="btn sm teal" data-act="pfOk" data-id="${pfE(k)}">وافق</button><button class="btn sm" data-act="pfNo" data-id="${pfE(k)}">ارفض</button></span></div>`}).join("")}</div>`}
+async function pfOkAll(){const P=(PL.s.custom||[]).filter(x=>x.pending);if(!P.length)return;const custom=(PL.s.custom||[]).map(x=>x.pending?{...x,pending:false,okAt:Date.now()}:x);PL.s.custom=custom;
+  await S.db.doc("plans/"+PL.pid).set({custom,pendN:0},{merge:true});PL.orig.custom=JSON.parse(JSON.stringify(custom));
+  audit("settings","وافق على كل الجديد في البرنامج",{target:PL.name,info:P.map(x=>x.n).join("، ")});toast(`اتضافوا للبرنامج (${P.length})`);drawPlan()}
 function pfPendTag(k){const c=pfCustOf(k);if(!c?.pending)return "";return S.role==="owner"?`<span class="pp-pend">جديدة من ${pfE(c.byName||"")}: <button class="btn sm teal" data-act="pfOk" data-id="${pfE(k)}">وافق</button><button class="btn sm" data-act="pfNo" data-id="${pfE(k)}">ارفض</button></span>`:`<span class="pp-pend">مستنية موافقة د. محي</span>`}
 function ppItem(k,n,m,cu){const v=PL.s.sel[k]||{},on=!!v.on;
   return `<div class="pp-it ${on?"on":""} ${pfPend(k)?"pend":""}"><label><input type="checkbox" data-pf="on" data-k="${pfE(k)}" ${on?"checked":""}><span>${pfE(n)}</span></label>${pfPendTag(k)}
@@ -891,6 +904,7 @@ function drawPlan(){const d=PL.d,s=PL.s,cm=d.comments||[],ch=(d.changes||[]).sli
 .pf h4{margin:12px 0 4px;padding:4px 8px;background:var(--line,#e6ebf3);border-radius:6px;font-size:14px}.pf .pf-g{font-weight:700;margin:6px 0 2px;color:var(--acc,#2b3f86)}.pf-grid{display:grid;gap:4px}.pf-it{border:1px solid var(--line,#e2e8f0);border-radius:8px;padding:6px 8px}.pf-it.on{border-color:var(--acc,#2b3f86);background:rgba(43,63,134,.06)}.pf-it label{display:flex;gap:8px;align-items:center;cursor:pointer;font-weight:600}.pf-it input[type=checkbox]{width:18px;height:18px}.pf-sub{margin-top:6px}.pf-prog{display:grid;grid-template-columns:repeat(4,1fr);gap:4px}.pf-prog input,.pf-sub{min-width:0;font-size:16px;padding:6px}.pf-ul{margin:0;padding-inline-start:18px}.pf-tbl{overflow-x:auto}.pf-tbl table{border-collapse:collapse;width:100%;font-size:13px}.pf-tbl td,.pf-tbl th{border:1px solid var(--line,#d5dbe5);padding:4px 6px;text-align:start}.pf-goals{display:grid;grid-template-columns:1fr 1fr;gap:6px}.pf-add{display:flex;gap:6px;margin-top:6px}.pf-add input{flex:1;min-width:0;font-size:16px;padding:6px}.pf-note{border:1px solid var(--line,#e2e8f0);border-radius:8px;padding:8px;margin-bottom:6px;display:grid;gap:6px}@media(max-width:420px){.pf-prog{grid-template-columns:1fr 1fr}}</style>
   ${d.updatedAt?`<p class="sub" style="margin:0">آخر تعديل: ${esc(d.updatedName||"")} · ${esc(fmtAt(d.updatedAt))}</p>`:""}
   <button class="btn sm" data-act="patFile" data-id="${PL.pid}" data-name="${pfE(PL.name)}" style="margin:4px 0;gap:6px">${ico("folder")}ملف العيان الكامل</button>
+  ${pfPendBox()}
   <label class="f">Diagnosis<input id="pl_dx" dir="ltr" value="${pfE(s.dx)}" ${PL.edit?"":"readonly"} placeholder="مثلًا Lt knee OA"></label>
   <div class="seg" style="margin:6px 0;flex-wrap:wrap">${tabs.map(([k,l])=>`<button class="btn sm ${tab===k?"primary":""}" data-act="pfTab" data-id="${k}">${l}</button>`).join("")}</div>
   ${tab==="up"||tab==="low"?`<div class="seg pp-mode"><button class="btn sm ${PL.edit?"primary":""}" data-act="pfEdit">الورقة كاملة (علّم)</button><button class="btn sm ${!PL.edit?"primary":""}" data-act="pfView">الورقة النهائية</button></div>`:""}
@@ -915,7 +929,7 @@ function pfDiff(a,b){const out=[],keys=new Set([...Object.keys(a.sel),...Object.
   return out}
 async function planSave(){const s=PL.s;s.notes=s.notes.filter(r=>r.date||r.note||(r.g||[]).some(Boolean));const diff=pfDiff(PL.orig,s);
   if(!diff.length&&JSON.stringify(PL.orig)!==JSON.stringify(s))diff.push(JSON.stringify(PL.orig.custom||[])!==JSON.stringify(s.custom||[])?"عدّل الإضافات":"تعديلات في البرنامج");
-  if(!diff.length)return setErr("مفيش حاجة اتغيرت من آخر حفظ");
+  if(!diff.length){const pn=(s.custom||[]).filter(x=>x.pending).length;return setErr(pn&&S.role==="owner"?`مفيش تعديل جديد. فيه ${pn} حاجة مستنية موافقتك فوق، دوس «وافق».`:"مفيش حاجة اتغيرت من آخر حفظ")}
   const me=meName(),at=Date.now(),ch={by:S.mySid||S.role,name:me,at,what:diff.slice(0,12).join(" · ")+(diff.length>12?` · و${diff.length-12} كمان`:"")};
   const pendN=(s.custom||[]).filter(x=>x.pending).length,newPend=(s.custom||[]).filter(x=>x.pending&&!(PL.orig.custom||[]).some(o=>o.n===x.n&&o.c===x.c&&o.r===x.r));
   if(newPend.length)alertOwner(`${me} عايز يضيف للبرنامج`,`${PL.name}: ${newPend.map(x=>x.n).join("، ")} · مستني موافقتك`,4);
@@ -5091,7 +5105,7 @@ document.addEventListener("change",e=>{
   if(id==="auWho"||id==="auKind"||id==="seeDoc"||id==="noteDoc"){S.ui[id]=e.target.value;e.target.blur();render()}
   if(e.target.dataset.act==="srcScope"){S.ui.srcAll=e.target.value==="all";e.target.blur();render()}
 });
-const OWNER_ACTS=new Set(["pfOk","pfNo","todayMoney","earlyInOk","acctSync","restorePay","restorePaySave","earlyOk","toggleLate","lateEntries","extMarkPaid","editShift","saveShift","shiftCopy","sessCount","expAna","dailyRev","dailyRevPdf","dailyRevWa","dayRep","dayRepWa","dayWa","dayCopy","openDay","waCompare","askReview","reviewLinkSave","rentEdit","rentSave","rentOk","setGeo","toggleGeo","saveCfg","backup","setupAlerts","toggleAlerts","testAlert","setBackfill","stopBackfill","delStaff","lockMonth","unlockMonth","mStat","tagPack","reviewCounts","rvFix","rvPack","lymphFix","mennaFix","mennaMove","mennaAdd","mennaClose","hadeerSave","extMerge","preComm","pcRead","pcSave","attTo10","dropDeduct","newInst","saveInst","payInst","unpayInst","delInst","extUnpayPeriod","octReset","addBonus","saveBonus","delBonus","monthReport","setAdjust","clearAdjust","addFixed","delFixed","pubPay","bkLater","restoreMerge","restoreExact","drawerOpen","okDup","delDupAppt","doImport","hideImport","moveOwner","absence","saveLeave","warnings","saveWarning","delWarning","newExt","editExt","saveExt","extUnpay","addRate","rmRate","extManual","saveExtManual","delExtManual","settleExtManual","extPaste","saveExtPaste"]);
+const OWNER_ACTS=new Set(["pfOk","pfNo","pfOkAll","todayMoney","earlyInOk","acctSync","restorePay","restorePaySave","earlyOk","toggleLate","lateEntries","extMarkPaid","editShift","saveShift","shiftCopy","sessCount","expAna","dailyRev","dailyRevPdf","dailyRevWa","dayRep","dayRepWa","dayWa","dayCopy","openDay","waCompare","askReview","reviewLinkSave","rentEdit","rentSave","rentOk","setGeo","toggleGeo","saveCfg","backup","setupAlerts","toggleAlerts","testAlert","setBackfill","stopBackfill","delStaff","lockMonth","unlockMonth","mStat","tagPack","reviewCounts","rvFix","rvPack","lymphFix","mennaFix","mennaMove","mennaAdd","mennaClose","hadeerSave","extMerge","preComm","pcRead","pcSave","attTo10","dropDeduct","newInst","saveInst","payInst","unpayInst","delInst","extUnpayPeriod","octReset","addBonus","saveBonus","delBonus","monthReport","setAdjust","clearAdjust","addFixed","delFixed","pubPay","bkLater","restoreMerge","restoreExact","drawerOpen","okDup","delDupAppt","doImport","hideImport","moveOwner","absence","saveLeave","warnings","saveWarning","delWarning","newExt","editExt","saveExt","extUnpay","addRate","rmRate","extManual","saveExtManual","delExtManual","settleExtManual","extPaste","saveExtPaste"]);
 const ATT_ACTS=new Set(["editAtt","saveAtt","delAtt"]);
 const ADMIN_ACTS=new Set(["acctDisc","pendToPack","savePendToPack","rvOk","rvPreOk","rvPreOkAll","rvPre","rmPkDisc","rvPaper","rvCnt","pastCame","pastToggle","search","sGo","sMore","dGo","finRep","finRepGo","newCall","editCall","saveCall","delCall","callSeg","fixCall","delCallLog","lateExempt","saveLateExempt","rvExam","payerMove","impPaper","impSave","lost","lostRemind","lostBook","lostOff","debts","debtSort","debtRemind","acctLink","acctFix","pendList","pendOpen","quickArrive","quickCancel","doCancel","openSession","saveSession","newWalkin","saveWalkin","newAppt","editAppt","saveAppt","apptConfirm","saveApptConfirm","apptArrive","apptFinish","apptNoShow","apptCancel","sellPack","saveSellPack","cancelPack","doCancelPack","refundPack","saveRefund","discount","saveDiscount","quickAdd","saveQuick","pasteList","savePaste","newPackType","editPackType","savePackType","delPackType","newVisit","editVisit","saveVisit","delVisit","newPay","payFor","payPack","statList","newPayerType","editPayerType","savePayerType","payerPay","savePayerPay","payerBill","payerPreview","payerIssue","payerOldBill","remind","newRate","editRate","saveRate","delRate","editPackUse","savePackUse","newInvoice","newReport","openReport","rpSave","rpDel","extPeriod","extPay","extPayAll","editPay","savePay","delPay","review","reviewDone","approve","reject","newPatient","openPatient","savePatient","delPatient","newExp","editExp","saveExp","delExp","newStaff","editStaff","saveStaff","makeLogin","saveLogin","newType","editType","saveType","delType"]);
 document.addEventListener("click",async e=>{
@@ -5380,6 +5394,7 @@ document.addEventListener("click",async e=>{
       PL.s.custom=[...(PL.s.custom||[]),{r:r||null,c,n,...(S.role==="owner"?{}:{pending:true,by:S.mySid||S.role,byName:meName(),at:Date.now()})}];PL.s.sel[k]={on:true};
       if(S.role!=="owner")toast("اتضافت، ومستنية موافقة د. محي بعد ما تحفظ");drawPlan();break}
     case "pfOk":case "pfNo":guard(t,()=>pfDecide(id,a==="pfOk"));break;
+    case "pfOkAll":guard(t,pfOkAll);break;
     case "planFinalPdf":planFinalPdf(t);break;
     case "pfZoom":{PL.zoom=Math.min(1.6,Math.max(.4,Math.round(((PL.zoom||pfZoomFit())+(+t.dataset.v)*.1)*10)/10));drawPlan();break}
     case "pfStep":{const v=PL.s.sel[id]=PL.s.sel[id]||{on:true},f=t.dataset.f,step=f==="kg"?0.5:1;v[f]=String(Math.max(0,Math.round(((+v[f]||0)+(+t.dataset.v)*step)*10)/10)||"");drawPlan();break}
