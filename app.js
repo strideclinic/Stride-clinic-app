@@ -10,8 +10,8 @@ const ROLE_NAMES={doctor:"دكتور",secretary:"استقبال",owner:"صاحب
 let CFG=window.STRIDE_FIREBASE_CONFIG||{};
 const DOMAIN="users.stride-clinic.app";
 const USER_RE=/^[a-z0-9._\-]{3,30}$/;
-const LOG_KEEP_DAYS=60;
-const APP_VERSION="22 ديسمبر · 215";
+const LOG_KEEP_DAYS=60,LOG_LIVE_DAYS=14;
+const APP_VERSION="22 ديسمبر · 216";
 /* ---------- state ---------- */
 const S={db:null,auth:null,uid:null,profile:null,role:null,mySid:null,settingUp:false,setupDone:null,
   staff:{},types:[],prices:{},pdir:{},patients:{},log:{},config:null,users:{},usernames:{},myUsername:"",
@@ -127,7 +127,9 @@ function setupRoleSubs(){
   r.push(sub(c("pdir"),o=>S.pdir=o));
   r.push(c("usernames").where("uid","==",S.uid).onSnapshot(s=>{S.myUsername=s.docs[0]?.id||"";sched()},()=>{}));
   if(isAdmin()){
-    r.push(sub(c("log"),o=>{S.log=o;pruneLog()}));
+    { // fewer reads: entries of the last LOG_LIVE_DAYS, plus every one still waiting review (reviewed ones are already saved as visits)
+      let A={},P={};const put=()=>{S.log={...A,...P};pruneLog()};const from=addDays(today(),-LOG_LIVE_DAYS);
+      r.push(sub(c("log").where("date",">=",from),o=>{A=o;put()}));r.push(sub(c("log").where("status","==","pending"),o=>{P=o;put()})); }
     r.push(sub(c("appts").where("date",">=",winStart()),o=>{S.live.appts=o;merge();pruneAppts();bookPublishSoon()}));
     r.push(sub(c("bookreq"),o=>{S.bookreq=o;bookReqNotify(o)}));
     if(S.role==="owner")r.push(sub(c("att").where("date",">=",winStart()),setLive("att")));
@@ -164,7 +166,7 @@ function setupRoleSubs(){
   if(S.role==="owner"){r.push(sub(c("priv"),o=>{S.privMeta=o.meta||{};S.rvShared=o.rvdaily||null;S.rent=o.rent||null;S.reviewUrl=o.review?.url||"";const cl={};for(const [k,v] of Object.entries(o))if(k.startsWith("close_"))cl[k.slice(6)]=v;S.closes=cl}));r.push(sub(c("audit").where("t",">=",Date.now()-AUDIT_LIVE_DAYS*864e5),o=>{S.auditLive=o;S.audit={...(S.auditOld||{}),...o}}));r.push(subDoc("priv/config",d=>S.config=d||{}));r.push(subDoc("priv/leaves",d=>S.leaves=d?.list||[]));r.push(subDoc("priv/warnings",d=>S.warnings=d?.list||[]));r.push(subDoc("priv/precomm",d=>S.precomm=d?.list||[]));r.push(subDoc("priv/installments",d=>S.inst=d?.list||[]));r.push(subDoc("priv/bonuses",d=>S.bonuses=d?.list||[]));r.push(subDoc("priv/adjust",d=>S.adjust=d||{}))}
 }
 /* Fewer reads: the owner's audit log keeps only the last AUDIT_LIVE_DAYS live; older entries (up to 90 days) load once, when a screen needs them */
-const AUDIT_LIVE_DAYS=14;let AUDIT_OLD_P=null;
+const AUDIT_LIVE_DAYS=3;let AUDIT_OLD_P=null;
 function ensureAuditOld(){if(S.role!=="owner"||!S.db)return Promise.resolve();if(AUDIT_OLD_P)return AUDIT_OLD_P;
   const now=Date.now();AUDIT_OLD_P=S.db.collection("audit").where("t",">=",now-90*864e5).where("t","<",now-AUDIT_LIVE_DAYS*864e5).get()
     .then(q=>{S.auditOld=toObj(q);S.audit={...S.auditOld,...(S.auditLive||{})};sched()}).catch(e=>{console.warn("audit old",e);AUDIT_OLD_P=null});return AUDIT_OLD_P}
@@ -175,10 +177,9 @@ function pruneAppts(){ // finished appointments older than 4 months: the visit i
   S.db.collection("appts").where("date","<",cut).limit(400).get().then(q=>{if(q.empty)return;const b=S.db.batch();q.docs.forEach(d=>b.delete(d.ref));return b.commit()}).catch(()=>{});
 }
 let pruned=false;
-function pruneLog(){ // reviewed entries older than LOG_KEEP_DAYS are already saved as visits
+function pruneLog(){ // reviewed entries older than LOG_KEEP_DAYS are already saved as visits (now outside the live window, so ask for a few once per session)
   if(pruned||!isAdmin())return;pruned=true;
-  const cut=Date.now()-LOG_KEEP_DAYS*864e5;const old=Object.values(S.log).filter(e=>e.status!=="pending"&&(e.review?.at||0)<cut).slice(0,400);
-  if(!old.length)return;const b=S.db.batch();old.forEach(e=>b.delete(S.db.doc("log/"+e.id)));b.commit().catch(()=>{});
+  S.db.collection("log").where("date","<",addDays(today(),-LOG_KEEP_DAYS)).limit(60).get().then(q=>{const old=q.docs.filter(d=>d.data().status!=="pending");if(!old.length)return;const b=S.db.batch();old.forEach(d=>b.delete(d.ref));return b.commit()}).catch(()=>{});
 }
 async function ensureMonth(m){ // months outside the live window load once, on demand
   if(!isAdmin()||m>=winMonth()||S.loadedMonths[m])return;S.loadedMonths[m]="loading";
@@ -2882,7 +2883,8 @@ async function sheetPushTest(){let reg=null,sub=null,info=[];
   <button class="btn primary" data-act="bkReg">سجّل موبايلات حجز الموقع دلوقتي</button>${S.role==="owner"?pushTeamHtml():""}`)}
 function pushTeamHtml(){const md=meDoc(),who=[{id:"owner",name:whoName("owner")},...(md?[{id:md.id,name:whoName(md.id)}]:[]),...activeStaff().filter(s=>!s.me).map(s=>({id:s.id,name:s.name,role:s.role}))];
   return `<h3 style="font-size:15px;margin:14px 0 6px">الإشعارات عند الفريق</h3><div class="dlist">${who.map(w=>{const d=S.pushAll?.[w.id],n=d?.subs?Object.keys(d.subs).length:0,devs=n?Object.values(d.dev||{}).join("، "):"";
-    return `<div class="drow"><span class="dav ${n?"g":"a"}">${ico(n?"in":"bell")}</span><span class="grow"><b>${esc(w.name)}</b><small>${n?`شغّالة على ${n} جهاز${devs?" ("+esc(devs)+")":""}`:"لسه ما فعّلش"}</small></span>${n?`<button class="btn sm" data-act="pushPing" data-id="${w.id}">جرّب</button>`:""}</div>`}).join("")}</div>
+    const mine=w.id===S.mySid&&n?`<div style="padding:0 0 8px 0">${Object.keys(d.subs).sort((x,y)=>((d.at||{})[y]||0)-((d.at||{})[x]||0)).map(k=>{const me=k===localStorage.getItem("pushKey");return `<div class="drow" style="padding:4px 0"><span class="grow"><small>${esc((d.dev||{})[k]||"جهاز")}${me?" · <b>الجهاز ده</b>":""} · آخر فتح: ${(d.at||{})[k]?esc(new Date(d.at[k]).toLocaleString("ar-EG",{day:"numeric",month:"numeric",hour:"numeric",minute:"2-digit"})):"—"}</small></span>${me?"":`<button class="btn sm" data-act="pushDrop" data-id="${esc(k)}">شيله</button>`}</div>`}).join("")}</div>`:"";
+    return `<div class="drow"><span class="dav ${n?"g":"a"}">${ico(n?"in":"bell")}</span><span class="grow"><b>${esc(w.name)}</b><small>${n?`شغّالة على ${n} جهاز${devs?" ("+esc(devs)+")":""}`:"لسه ما فعّلش"}</small></span>${n?`<button class="btn sm" data-act="pushPing" data-id="${w.id}">جرّب</button>`:""}</div>${mine}`}).join("")}</div>
   <p class="sub" style="margin:0">اللي «لسه ما فعّلش» يفتح الأبلكيشن من أيقونته ويدوس «فعّل» في الشريط اللي فوق. و«جرّب» بتبعتله إشعار تجربة دلوقتي.</p>`}
 /* ---------- الاستقبال ↔ الدكتور: وصل، مستني، جاي ---------- */
 function recSid(){return (Object.values(S.staff).find(s=>s.role==="secretary"&&s.active!==false&&!s.me)||{}).id||null}
@@ -5136,6 +5138,7 @@ document.addEventListener("click",async e=>{
     case "pushOn":pushEnable().catch(e=>{console.warn(e);toast("ما اتفعّلتش: "+(e?.message||e))});break;
     case "pushTest":sheetPushTest();break;
     case "bkReg":bookRegNow();break;
+    case "pushDrop":guard(t,async()=>{const del=firebase.firestore.FieldValue.delete();await S.db.doc("push/"+S.mySid).update({["subs."+id]:del,["at."+id]:del,["dev."+id]:del});await bookPushSync(true);toast("اتشال الجهاز ده من الإشعارات");sheetPushTest()});break;
     case "nudgeDoc":guard(t,()=>nudgeDoc(id));break;
     case "docReply":guard(t,()=>docReply(id,t.dataset.t));break;
     case "schedSend":if(isAdmin())schedSend(id);break;
