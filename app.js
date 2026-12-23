@@ -11,7 +11,7 @@ let CFG=window.STRIDE_FIREBASE_CONFIG||{};
 const DOMAIN="users.stride-clinic.app";
 const USER_RE=/^[a-z0-9._\-]{3,30}$/;
 const LOG_KEEP_DAYS=60,LOG_LIVE_DAYS=14;
-const APP_VERSION="23 ديسمبر · 217";
+const APP_VERSION="24 ديسمبر · 218";
 /* ---------- state ---------- */
 const S={db:null,auth:null,uid:null,profile:null,role:null,mySid:null,settingUp:false,setupDone:null,
   staff:{},types:[],prices:{},pdir:{},patients:{},log:{},config:null,users:{},usernames:{},myUsername:"",
@@ -20,7 +20,9 @@ const S={db:null,auth:null,uid:null,profile:null,role:null,mySid:null,settingUp:
   tab:null,ui:{date:today(),month:today().slice(0,7),q:"",attDate:today(),srcAll:false},
   roleSubs:[]};
 /* ---------- utils ---------- */
-function today(){return new Date().toLocaleDateString("en-CA")}
+/* the clinic's day: work runs noon → midnight, so anything done before 5 in the morning belongs to the day before (a session or payment entered at 12:30 at night counts for that night) */
+function today(){const d=new Date();if(d.getHours()<5)d.setDate(d.getDate()-1);return d.toLocaleDateString("en-CA")}
+function calToday(){return new Date().toLocaleDateString("en-CA")}
 function nowHM(){return new Date().toTimeString().slice(0,5)}
 function addDays(d,n){const x=new Date(d+"T12:00:00");x.setDate(x.getDate()+n);return x.toLocaleDateString("en-CA")}
 function esc(s){return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
@@ -2054,7 +2056,7 @@ async function finRepGo(pid){const p=S.patients[pid];if(!p)return;const mode=rad
   if(plan&&(!PN||PN<1))return setErr("اكتب عدد الجلسات المقترحة");if(plan&&mode!=="rep"&&!PP)return setErr("اكتب سعر الجلسة");
   const R=plan?[{label:"جلسات علاج طبيعي",mid:String(PN),date:today(),price:PN*PP,exam:false}]:frRows(),sess=plan?Array(PN).fill(0):R.filter(r=>!r.exam);
   if(mode!=="rep"&&!R.length)return setErr("علّم على جلسة واحدة على الأقل");
-  const t={diag:val("fr_diag").trim(),find:val("fr_find").trim(),plan:val("fr_plan").trim(),title:plan?("عرض سعر جلسات علاج طبيعي"+(cash?" (الدفع نقدًا)":"")):(val("fr_title").trim()||"بيان أسعار جلسات علاج طبيعي"),font:val("fr_font")||"px",fs:val("fr_fs")||"1"};
+  const t={diag:val("fr_diag").trim(),find:val("fr_find").trim(),plan:val("fr_plan").trim(),title:plan?("عرض سعر جلسات علاج طبيعي"+(cash?" - الدفع نقدًا":"")):(val("fr_title").trim()||"بيان أسعار جلسات علاج طبيعي"),font:val("fr_font")||"px",fs:val("fr_fs")||"1"};
   const endLine=plan?`وبناءً على ما سبق، نقترح عمل ${PN} جلسة علاج طبيعي`:`وبناءً على ما سبق، تم عمل ${sess.length} جلسة علاج طبيعي`;
   if(mode!=="bill"&&!t.diag&&!t.find)return setErr("اكتب التشخيص");
   const total=R.reduce((s,r)=>s+r.price,0);let no="";
@@ -2936,7 +2938,7 @@ function bookDocsAt(date,h){const dow=new Date(date+"T12:00").getDay(),out=[];
     if(leavesOf(s.id)[date])continue;const sh=shiftOf(s.id,dow,date);if(!sh)continue;let a=mins(sh.from),b=mins(sh.to);if(a==null||b==null)continue;if(b<=a)b+=1440;if(h*60>=a&&(h+1)*60<=b)out.push(s.id)}
   return out}
 function bookLoad(date,h){const n={};for(const a of Object.values(S.appts)){if(a.date!==date||["cancelled","noshow"].includes(a.status)||!a.time)continue;if(+a.time.slice(0,2)!==h)continue;for(const d of apptDocs(a))n[d]=(n[d]||0)+1}return n}
-function bookCompute(){const days={},t=today(),ex=new Set(examDocIds());
+function bookCompute(){const days={},t=calToday(),ex=new Set(examDocIds());
   // Lead time: same day at least 1 hour ahead. Friday: always open 4-9 pm (with the exam doctors if nobody is on shift), booked a day ahead at least.
   // (the site checks the lead time again with its own clock)
   const now=Date.now(),lead=(d,h)=>wday(d)===5?d>t:new Date(d+"T"+String(h).padStart(2,"0")+":00:00").getTime()-now>=3600e3;
