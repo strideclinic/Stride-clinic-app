@@ -11,7 +11,7 @@ let CFG=window.STRIDE_FIREBASE_CONFIG||{};
 const DOMAIN="users.stride-clinic.app";
 const USER_RE=/^[a-z0-9._\-]{3,30}$/;
 const LOG_KEEP_DAYS=60,LOG_LIVE_DAYS=14;
-const APP_VERSION="24 ديسمبر · 218";
+const APP_VERSION="24 ديسمبر · 219";
 /* ---------- state ---------- */
 const S={db:null,auth:null,uid:null,profile:null,role:null,mySid:null,settingUp:false,setupDone:null,
   staff:{},types:[],prices:{},pdir:{},patients:{},log:{},config:null,users:{},usernames:{},myUsername:"",
@@ -4004,9 +4004,9 @@ function statSheet(k){
   else if(k==="no"){title="محضروش أو كنسلوا";const list=appts.filter(a=>["noshow","cancelled"].includes(a.status));
     body=list.length?`<div class="list">${list.map(a=>row(esc(a.patientName),`<span class="chip ${a.status==="noshow"?"c-warn":"c-bad"}">${a.status==="noshow"?"محضرش":"اتلغى"}</span>`,esc([`ميعاده ${hour12(a.time)}`,docs(a),a.cancelReason||""].filter(Boolean).join(" · ")))).join("")}</div>`:`<div class="empty"><b>مفيش</b></div>`}
   else if(k==="paid"){title="اتحصّل النهارده";const items=[];
-    for(const v of Object.values(S.visits))if(v.date===d&&(v.paid||0))items.push({n:v.patientName,a:v.paid,m:v.method,w:`جلسة ${v.typeName||""}`});
-    for(const p of Object.values(S.payments))if(p.date===d&&!noCash(p)&&(p.amount||0))items.push({n:p.patientName||p.payerName,a:p.amount,m:p.method,w:p.kind==="payer"?"دفعة من جهة":p.packId?`على ${packTitle(packOf(p.patientId,p.packId)||{name:"باكدج"})}`:"دفعة"});
-    items.sort((a,b)=>b.a-a.a);body=items.length?`<div class="list">${items.map(x=>row(esc(x.n),`<span class="money">${money(x.a)}</span>`,esc(`${METHODS[x.m]||"كاش"} · ${x.w}`))).join("")}</div>`:`<div class="empty"><b>متحصّلش حاجة لسه</b></div>`}
+    for(const v of Object.values(S.visits))if(v.date===d&&(v.paid||0))items.push({n:v.patientName,a:v.paid,m:v.method,w:`جلسة ${v.typeName||""}`,act:"editVisit",id:v.id});
+    for(const p of Object.values(S.payments))if(p.date===d&&!noCash(p)&&(p.amount||0))items.push({n:p.patientName||p.payerName,a:p.amount,m:p.method,w:p.kind==="payer"?"دفعة من جهة":p.packId?`على ${packTitle(packOf(p.patientId,p.packId)||{name:"باكدج"})}`:"دفعة",act:"editPay",id:p.id});
+    items.sort((a,b)=>b.a-a.a);body=items.length?`<p class="sub" style="margin:0 0 6px">دوس على أي واحدة تفتحها وتعدّل فيها (التاريخ، المبلغ…).</p><div class="list">${items.map(x=>`<button class="row" data-act="${x.act}" data-id="${esc(x.id)}"><span class="t">${esc(x.n)}</span><span class="end"><span class="money">${money(x.a)}</span></span><span class="m">${esc(`${METHODS[x.m]||"كاش"} · ${x.w}`)}</span><span></span></button>`).join("")}</div>`:`<div class="empty"><b>متحصّلش حاجة لسه</b></div>`}
   else if(k==="owe"){title="عليهم فلوس من اللي جم";const ids=[...new Set([...appts.filter(a=>!["noshow","cancelled"].includes(a.status)).map(a=>a.patientId),...loose.map(v=>v.patientId)])];
     const list=ids.map(id=>S.patients[id]).filter(p=>p&&(p.charged||0)-(p.paid||0)>0).sort((a,b)=>((b.charged-b.paid)-(a.charged-a.paid)));
     body=list.length?`<div class="list">${list.map(p=>`<button class="row" data-act="openPatient" data-id="${p.id}"><span class="t">${esc(p.name)}</span><span class="end"><span class="chip c-bad">عليه ${money(p.charged-p.paid)}</span></span><span class="m">${esc((p.packs||[]).filter(x=>packOwed(x)>0).map(x=>`${packTitle(x)}: ${money(packOwed(x))}`).join(" · ")||"حسابه كله")}</span><span></span></button>`).join("")}</div>`:`<div class="empty"><b>محدش عليه فلوس</b></div>`}
