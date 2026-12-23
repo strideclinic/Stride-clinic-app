@@ -11,7 +11,7 @@ let CFG=window.STRIDE_FIREBASE_CONFIG||{};
 const DOMAIN="users.stride-clinic.app";
 const USER_RE=/^[a-z0-9._\-]{3,30}$/;
 const LOG_KEEP_DAYS=60,LOG_LIVE_DAYS=14;
-const APP_VERSION="24 ديسمبر · 220";
+const APP_VERSION="24 ديسمبر · 221";
 /* ---------- state ---------- */
 const S={db:null,auth:null,uid:null,profile:null,role:null,mySid:null,settingUp:false,setupDone:null,
   staff:{},types:[],prices:{},pdir:{},patients:{},log:{},config:null,users:{},usernames:{},myUsername:"",
@@ -1982,7 +1982,7 @@ async function sheetFinRep(pid){const p=S.patients[pid];if(!p)return;openSheet(`
   openSheet(`تقرير حسابي · ${p.name}`,`
   <span class="f" style="font-size:13px;color:var(--muted)">يطلع فيه إيه</span>
   <div class="seg"><label><input type="radio" name="fr_mode" value="both" checked> التقرير + البيان</label><label><input type="radio" name="fr_mode" value="bill"> البيان بس (فاتورة)</label><label><input type="radio" name="fr_mode" value="rep"> التقرير بس</label></div>
-  <div class="seg"><label><input type="radio" name="fr_kind" value="done" checked> جلسات اتعملت</label><label><input type="radio" name="fr_kind" value="plan"> عرض سعر (خطة مقترحة)</label></div>
+  <div class="seg"><label><input type="radio" name="fr_kind" value="done" ${FR.rows.some(r=>!r.exam)?"checked":""}> جلسات اتعملت</label><label><input type="radio" name="fr_kind" value="plan" ${FR.rows.some(r=>!r.exam)?"":"checked"}> عرض سعر (خطة مقترحة)</label></div>
   <div id="fr_planbox" class="note" style="display:grid;gap:8px" hidden><b>عرض السعر</b><span class="sub">من غير تواريخ ومن غير «تم عمل». مش بيتسجل فلوس.</span>
     <div class="grid2"><label class="f">عدد الجلسات المقترحة<input id="fr_pn" inputmode="numeric" value="12"></label><label class="f">سعر الجلسة<input id="fr_pp" inputmode="decimal" value="400"></label></div>
     <label class="row" style="grid-template-columns:auto 1fr;align-items:center;cursor:pointer"><input type="checkbox" id="fr_cash" checked style="width:auto"><span class="t">مكتوب «الدفع نقدًا»</span></label>
@@ -2041,7 +2041,7 @@ async function frPdf(F){await loadScript("vendor/jspdf.umd.min.js");const {jsPDF
     lab("الاسم:",F.name);
     const sec=(h,v)=>{line(words(h),R,y,true,12);y+=7;if(v){y+=para(v,R-6,y,W-6,false,12,6.5)}y+=3};
     sec("التشخيص بعد الفحص:",F.t.diag);sec("بعد الفحص الإكلينيكي والأشعة تبيّن وجود:",F.t.find);sec("الخطة العلاجية:",F.t.plan);
-    y+=1;para(F.endLine||`وبناءً على ما سبق، تم عمل ${F.count} جلسة علاج طبيعي`,R,y,W,false,12,6.5)}
+    y+=1;const el=F.endLine!=null?F.endLine:(F.count?`وبناءً على ما سبق، تم عمل ${F.count} جلسة علاج طبيعي`:"");if(el)para(el,R,y,W,false,12,6.5)}
   if(F.mode!=="rep"){deco();font(true,14);para(F.t.title,PW/2+ww(F.t.title,true,14)/2,26,W,true,14,7);
     let y=36;
     font(false,10.5);line(words(`الاسم: ${F.name}`),R,y,false,10.5);y+=4;
@@ -2058,7 +2058,7 @@ async function finRepGo(pid){const p=S.patients[pid];if(!p)return;const mode=rad
   const R=plan?[{label:"جلسات علاج طبيعي",mid:String(PN),date:today(),price:PN*PP,exam:false}]:frRows(),sess=plan?Array(PN).fill(0):R.filter(r=>!r.exam);
   if(mode!=="rep"&&!R.length)return setErr("علّم على جلسة واحدة على الأقل");
   const t={diag:val("fr_diag").trim(),find:val("fr_find").trim(),plan:val("fr_plan").trim(),title:plan?("عرض سعر جلسات علاج طبيعي"+(cash?" - الدفع نقدًا":"")):(val("fr_title").trim()||"بيان أسعار جلسات علاج طبيعي"),font:val("fr_font")||"px",fs:val("fr_fs")||"1"};
-  const endLine=plan?`وبناءً على ما سبق، نقترح عمل ${PN} جلسة علاج طبيعي`:`وبناءً على ما سبق، تم عمل ${sess.length} جلسة علاج طبيعي`;
+  const endLine=plan?`وبناءً على ما سبق، نقترح عمل ${PN} جلسة علاج طبيعي`:sess.length?`وبناءً على ما سبق، تم عمل ${sess.length} جلسة علاج طبيعي`:"";
   if(mode!=="bill"&&!t.diag&&!t.find)return setErr("اكتب التشخيص");
   const total=R.reduce((s,r)=>s+r.price,0);let no="";
   try{no=await S.db.runTransaction(async tx=>{const ref=S.db.doc("cfg/finrep"),d=await tx.get(ref),n=(d.exists?d.data().last||0:0)+1;tx.set(ref,{last:n},{merge:true});return n})}catch(e){no=""}
@@ -2069,7 +2069,7 @@ async function finRepGo(pid){const p=S.patients[pid];if(!p)return;const mode=rad
   const line=(l,x)=>x?`<div class="rf" style="margin-top:10px"><b>${l}</b></div><div class="rf" style="padding-inline-start:16px;white-space:pre-wrap">${esc(x)}</div>`:`<div class="rf" style="margin-top:10px"><b>${l}</b></div>`;
   const rep=frPage(`<div class="rh">Stride Clinic</div><div class="rhead" style="font-size:15px;line-height:1.9;margin-top:8mm">
     <div class="rf"><b>الاسم:</b> ${esc(p.name)}</div>${line("التشخيص بعد الفحص:",t.diag)}${line("بعد الفحص الإكلينيكي والأشعة تبيّن وجود:",t.find)}${line("الخطة العلاجية:",t.plan)}
-    <div class="rf" style="margin-top:10px">${endLine}</div></div>`,marks,t);
+    ${endLine?`<div class="rf" style="margin-top:10px">${endLine}</div>`:""}</div>`,marks,t);
   const bill=frPage(`<div class="rtitle" style="text-decoration:none;font-size:1.15em;margin-top:6mm">${esc(t.title)}</div>
     <div class="rhead" style="font-size:13px;margin-bottom:4px"><b>الاسم:</b> ${esc(p.name)}</div>
     ${plan?`<table class="rt"><thead><tr><th>البند</th><th>عدد الجلسات</th><th>سعر الجلسة</th></tr></thead><tbody><tr><td>جلسات علاج طبيعي</td><td>${PN}</td><td>${PP}</td></tr>`:`<table class="rt"><thead><tr><th>رقم الجلسة</th><th>تاريخ الجلسة</th><th>سعر الجلسة</th></tr></thead><tbody>
