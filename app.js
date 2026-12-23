@@ -11,7 +11,7 @@ let CFG=window.STRIDE_FIREBASE_CONFIG||{};
 const DOMAIN="users.stride-clinic.app";
 const USER_RE=/^[a-z0-9._\-]{3,30}$/;
 const LOG_KEEP_DAYS=60,LOG_LIVE_DAYS=14;
-const APP_VERSION="24 ديسمبر · 219";
+const APP_VERSION="24 ديسمبر · 220";
 /* ---------- state ---------- */
 const S={db:null,auth:null,uid:null,profile:null,role:null,mySid:null,settingUp:false,setupDone:null,
   staff:{},types:[],prices:{},pdir:{},patients:{},log:{},config:null,users:{},usernames:{},myUsername:"",
@@ -902,6 +902,7 @@ function drawPlan(){const d=PL.d,s=PL.s,cm=d.comments||[],ch=(d.changes||[]).sli
 .fp-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px}.fp-box{border:1px solid #c9d2e3;border-radius:8px;padding:8px 10px}.fp-box b{color:#2A4288;font-size:13.5px}.fp-box b span{font-weight:400;color:#667;font-size:12px}
 .fp-box ul{margin:4px 0 0;padding-inline-start:18px}.fp-box li{margin:1px 0}.fp-box i{color:#556;font-size:12px}
 .fp-sec{margin:12px 0 4px;background:#e2e7f1;padding:3px 8px;font-weight:700;border-radius:4px}
+.fp-page,.fp-page *{color-scheme:light}.fp-page .fp-tbl td{background:#fff!important;color:#14213D!important}.fp-page .fp-tbl th{background:#eef1f7!important;color:#14213D!important}.fp-page .fp-tbl tr{background:#fff!important}
 .fp-tbl{width:100%;border-collapse:collapse}.fp-tbl th,.fp-tbl td{border:1px solid #9aa6bd;padding:4px 6px;font-size:13px;background:transparent;color:#14213D;text-align:center;white-space:normal}.fp-tbl td:first-child,.fp-tbl th:first-child{text-align:start}.fp-tbl th{background:#eef1f7}.fp-tbl small{color:#667}
 .fp-goals{display:flex;flex-wrap:wrap;gap:4px 16px}.fp-notes{white-space:pre-wrap}
 .pf h4{margin:12px 0 4px;padding:4px 8px;background:var(--line,#e6ebf3);border-radius:6px;font-size:14px}.pf .pf-g{font-weight:700;margin:6px 0 2px;color:var(--acc,#2b3f86)}.pf-grid{display:grid;gap:4px}.pf-it{border:1px solid var(--line,#e2e8f0);border-radius:8px;padding:6px 8px}.pf-it.on{border-color:var(--acc,#2b3f86);background:rgba(43,63,134,.06)}.pf-it label{display:flex;gap:8px;align-items:center;cursor:pointer;font-weight:600}.pf-it input[type=checkbox]{width:18px;height:18px}.pf-sub{margin-top:6px}.pf-prog{display:grid;grid-template-columns:repeat(4,1fr);gap:4px}.pf-prog input,.pf-sub{min-width:0;font-size:16px;padding:6px}.pf-ul{margin:0;padding-inline-start:18px}.pf-tbl{overflow-x:auto}.pf-tbl table{border-collapse:collapse;width:100%;font-size:13px}.pf-tbl td,.pf-tbl th{border:1px solid var(--line,#d5dbe5);padding:4px 6px;text-align:start}.pf-goals{display:grid;grid-template-columns:1fr 1fr;gap:6px}.pf-add{display:flex;gap:6px;margin-top:6px}.pf-add input{flex:1;min-width:0;font-size:16px;padding:6px}.pf-note{border:1px solid var(--line,#e2e8f0);border-radius:8px;padding:8px;margin-bottom:6px;display:grid;gap:6px}@media(max-width:420px){.pf-prog{grid-template-columns:1fr 1fr}}</style>
@@ -932,7 +933,7 @@ function pfDiff(a,b){const out=[],keys=new Set([...Object.keys(a.sel),...Object.
   return out}
 async function planSave(){const s=PL.s;s.notes=s.notes.filter(r=>r.date||r.note||(r.g||[]).some(Boolean));const diff=pfDiff(PL.orig,s);
   if(!diff.length&&JSON.stringify(PL.orig)!==JSON.stringify(s))diff.push(JSON.stringify(PL.orig.custom||[])!==JSON.stringify(s.custom||[])?"عدّل الإضافات":"تعديلات في البرنامج");
-  if(!diff.length){const pn=(s.custom||[]).filter(x=>x.pending).length;return setErr(pn&&S.role==="owner"?`مفيش تعديل جديد. فيه ${pn} حاجة مستنية موافقتك فوق، دوس «وافق».`:"مفيش حاجة اتغيرت من آخر حفظ")}
+  if(!diff.length){const pn=(s.custom||[]).filter(x=>x.pending).length;if(pn&&S.role==="owner")return setErr(`فيه ${pn} حاجة مستنية موافقتك فوق، دوس «وافق».`);return toast("✓ محفوظ، كل حاجة متسجّلة")}
   const me=meName(),at=Date.now(),ch={by:S.mySid||S.role,name:me,at,what:diff.slice(0,12).join(" · ")+(diff.length>12?` · و${diff.length-12} كمان`:"")};
   const pendN=(s.custom||[]).filter(x=>x.pending).length,newPend=(s.custom||[]).filter(x=>x.pending&&!(PL.orig.custom||[]).some(o=>o.n===x.n&&o.c===x.c&&o.r===x.r));
   if(newPend.length)alertOwner(`${me} عايز يضيف للبرنامج`,`${PL.name}: ${newPend.map(x=>x.n).join("، ")} · مستني موافقتك`,4);
