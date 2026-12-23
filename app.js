@@ -11,7 +11,7 @@ let CFG=window.STRIDE_FIREBASE_CONFIG||{};
 const DOMAIN="users.stride-clinic.app";
 const USER_RE=/^[a-z0-9._\-]{3,30}$/;
 const LOG_KEEP_DAYS=60,LOG_LIVE_DAYS=14;
-const APP_VERSION="24 ديسمبر · 221";
+const APP_VERSION="24 ديسمبر · 222";
 /* ---------- state ---------- */
 const S={db:null,auth:null,uid:null,profile:null,role:null,mySid:null,settingUp:false,setupDone:null,
   staff:{},types:[],prices:{},pdir:{},patients:{},log:{},config:null,users:{},usernames:{},myUsername:"",
@@ -1994,6 +1994,7 @@ async function sheetFinRep(pid){const p=S.patients[pid];if(!p)return;openSheet(`
     <label class="f">التشخيص بعد الفحص<textarea id="fr_diag" rows="2">${esc(txt.diag||"")}</textarea></label>
     <label class="f">بعد الفحص الإكلينيكي والأشعة تبيّن وجود<textarea id="fr_find" rows="2">${esc(txt.find||"")}</textarea></label>
     <label class="f">الخطة العلاجية<textarea id="fr_plan" rows="2">${esc(txt.plan||"")}</textarea></label>
+    <label class="row" style="grid-template-columns:auto 1fr;align-items:center;cursor:pointer"><input type="checkbox" id="fr_endon" checked style="width:auto"><span class="t">اكتب سطر «وبناءً على ما سبق…» في الآخر</span></label>
     <span class="sub" id="fr_endnote">«وبناءً على ما سبق، تم عمل <b id="fr_n">0</b> جلسة علاج طبيعي»: العدد من الجلسات اللي متعلّم عليها تحت.</span></div>
   <div id="fr_billbox" class="note" style="display:grid;gap:8px"><b>البيان</b>
     <label class="f">العنوان<input id="fr_title" value="${esc(txt.title||"بيان أسعار جلسات علاج طبيعي")}"></label>
@@ -2058,7 +2059,8 @@ async function finRepGo(pid){const p=S.patients[pid];if(!p)return;const mode=rad
   const R=plan?[{label:"جلسات علاج طبيعي",mid:String(PN),date:today(),price:PN*PP,exam:false}]:frRows(),sess=plan?Array(PN).fill(0):R.filter(r=>!r.exam);
   if(mode!=="rep"&&!R.length)return setErr("علّم على جلسة واحدة على الأقل");
   const t={diag:val("fr_diag").trim(),find:val("fr_find").trim(),plan:val("fr_plan").trim(),title:plan?("عرض سعر جلسات علاج طبيعي"+(cash?" - الدفع نقدًا":"")):(val("fr_title").trim()||"بيان أسعار جلسات علاج طبيعي"),font:val("fr_font")||"px",fs:val("fr_fs")||"1"};
-  const endLine=plan?`وبناءً على ما سبق، نقترح عمل ${PN} جلسة علاج طبيعي`:sess.length?`وبناءً على ما سبق، تم عمل ${sess.length} جلسة علاج طبيعي`:"";
+  const endOn=document.getElementById("fr_endon")?.checked!==false;
+  const endLine=!endOn?"":plan?`وبناءً على ما سبق، نقترح عمل ${PN} جلسة علاج طبيعي`:sess.length?`وبناءً على ما سبق، تم عمل ${sess.length} جلسة علاج طبيعي`:"";
   if(mode!=="bill"&&!t.diag&&!t.find)return setErr("اكتب التشخيص");
   const total=R.reduce((s,r)=>s+r.price,0);let no="";
   try{no=await S.db.runTransaction(async tx=>{const ref=S.db.doc("cfg/finrep"),d=await tx.get(ref),n=(d.exists?d.data().last||0:0)+1;tx.set(ref,{last:n},{merge:true});return n})}catch(e){no=""}
