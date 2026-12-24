@@ -12,7 +12,7 @@ let CFG=window.STRIDE_FIREBASE_CONFIG||{};
 const DOMAIN="users.stride-clinic.app";
 const USER_RE=/^[a-z0-9._\-]{3,30}$/;
 const LOG_KEEP_DAYS=60,LOG_LIVE_DAYS=14;
-const APP_VERSION="25 ديسمبر · 225";
+const APP_VERSION="25 ديسمبر · 226";
 /* ---------- state ---------- */
 const S={db:null,auth:null,uid:null,profile:null,role:null,mySid:null,settingUp:false,setupDone:null,
   staff:{},types:[],prices:{},pdir:{},patients:{},log:{},config:null,users:{},usernames:{},myUsername:"",
@@ -238,22 +238,23 @@ function render(){
   main.innerHTML=(fn?pushNag()+msgBanner()+rulesNag()+backupNag()+drawerNag()+rentNag():"")+(fn?fn():"");
   if(S.tab==="patients")renderPatientList();enhanceTimes(main);
 }
-/* time pickers: hour 1–12, minutes, ص / م (the phone's own picker can show 24 h). The real <input type="time"> stays hidden underneath
+/* time pickers: hour with its ص / م, minutes (the phone's own picker can show 24 h). The real <input type="time"> stays hidden underneath
    and keeps a 24 h value, so everything that reads or writes it works as before */
 const _tv=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value");
 function enhanceTimes(root){(root||document).querySelectorAll('input[type="time"]:not([data-t12])').forEach(inp=>{
   inp.dataset.t12="1";const w=document.createElement("span");w.style.cssText="display:flex;gap:4px;align-items:center";
   const mk=h=>{const x=document.createElement("select");x.style.cssText="flex:1 1 0;min-width:0;padding-inline:6px";x.innerHTML=h;return x};
-  const H=mk(`<option value="">--</option>`+[12,1,2,3,4,5,6,7,8,9,10,11].map(h=>`<option value="${h}">${h}</option>`).join("")),
-    M=mk(`<option value="">--</option>`+Array.from({length:12},(_,i)=>String(i*5).padStart(2,"0")).map(m=>`<option value="${m}">${m}</option>`).join("")),
-    P=mk(`<option value="م">م</option><option value="ص">ص</option>`);
-  H.setAttribute("aria-label","الساعة");M.setAttribute("aria-label","الدقايق");P.setAttribute("aria-label","صباحاً أو مساءً");
-  const sep=document.createElement("b");sep.textContent=":";w.append(H,sep,M,P);inp.style.display="none";inp.after(w);
-  const show=()=>{const m=(_tv.get.call(inp)||"").match(/^(\d{1,2}):(\d{2})/);[H,M,P].forEach(x=>x.disabled=inp.disabled);
-    if(!m){H.value="";M.value="";P.value="م";return}const h=+m[1];H.value=String(h%12||12);if(![...M.options].some(o=>o.value===m[2]))M.add(new Option(m[2],m[2]));M.value=m[2];P.value=h<12?"ص":"م"};
-  const write=()=>{if(!H.value)_tv.set.call(inp,"");else{if(!M.value)M.value="00";const h=(+H.value%12)+(P.value==="م"?12:0);_tv.set.call(inp,`${String(h).padStart(2,"0")}:${M.value}`)}
+  // hours in the clinic's own order, 10 ص … 10 م, each with its ص / م; the rest of the day sits at the end for the odd early or late case
+  const lab=h=>`${h%12||12} ${h<12?"ص":"م"}`,opt=h=>`<option value="${h}">${lab(h)}</option>`,DAY=[10,11,12,13,14,15,16,17,18,19,20,21,22];
+  const H=mk(`<option value="">--</option>`+DAY.map(opt).join("")+`<optgroup label="بره مواعيد المركز">${[23,0,1,2,3,4,5,6,7,8,9].map(opt).join("")}</optgroup>`),
+    M=mk(`<option value="">--</option>`+Array.from({length:12},(_,i)=>String(i*5).padStart(2,"0")).map(m=>`<option value="${m}">${m}</option>`).join(""));
+  H.style.flex="1.4 1 0";H.setAttribute("aria-label","الساعة");M.setAttribute("aria-label","الدقايق");
+  const sep=document.createElement("b");sep.textContent=":";w.append(H,sep,M);inp.style.display="none";inp.after(w);
+  const show=()=>{const m=(_tv.get.call(inp)||"").match(/^(\d{1,2}):(\d{2})/);[H,M].forEach(x=>x.disabled=inp.disabled);
+    if(!m){H.value="";M.value="";return}H.value=String(+m[1]);if(![...M.options].some(o=>o.value===m[2]))M.add(new Option(m[2],m[2]));M.value=m[2]};
+  const write=()=>{if(!H.value)_tv.set.call(inp,"");else{if(!M.value)M.value="00";_tv.set.call(inp,`${H.value.padStart(2,"0")}:${M.value}`)}
     inp.dispatchEvent(new Event("input",{bubbles:true}));inp.dispatchEvent(new Event("change",{bubbles:true}))};
-  [H,M,P].forEach(x=>x.addEventListener("change",write));
+  [H,M].forEach(x=>x.addEventListener("change",write));
   Object.defineProperty(inp,"value",{configurable:true,get(){return _tv.get.call(this)},set(v){_tv.set.call(this,v);show()}});show()})}
 /* ---------- setup & login ---------- */
 function vSetup(){
@@ -3435,7 +3436,7 @@ function packMismatch(a){ // has packages, but none of this session's type (and 
   return `<span class="chip c-warn">معاه ${esc(all.map(k=>k.typeId?typeName(k.typeId):packTitle(k)).join(" و"))} بس، ونوع الجلسة ${esc(typeName(a.typeId))}</span>`}
 /* WhatsApp reminder: one tap opens WhatsApp with the message ready */
 function waNumber(phone){let d=nd(phone||"").replace(/\D/g,"");if(d.startsWith("00"))d=d.slice(2);if(/^0\d{10}$/.test(d))d="2"+d;else if(/^1\d{9}$/.test(d))d="20"+d;return d.length>=11?d:""}
-function hour12(t){const [h,m]=(t||"").split(":").map(Number);if(isNaN(h))return "";return `${h%12||12}${m?":"+String(m).padStart(2,"0"):""}`}
+function hour12(t){const [h,m]=(t||"").split(":").map(Number);if(isNaN(h))return "";return `${h%12||12}${m?":"+String(m).padStart(2,"0"):""} ${h<12?"ص":"م"}`}
 function remindText(a){
   const d=a.date,when=d===today()?"النهارده":d===dstr(dnum(today())+1)?"بكره":`يوم ${dayLabel(d)}`;
   return `أهلاً يا فندم، بنفكّرك بميعاد ${a.kind==="exam"?"الكشف":"الجلسة"} بتاع ${when} الساعة ${hour12(a.time)}`}
