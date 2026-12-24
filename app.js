@@ -11,7 +11,7 @@ let CFG=window.STRIDE_FIREBASE_CONFIG||{};
 const DOMAIN="users.stride-clinic.app";
 const USER_RE=/^[a-z0-9._\-]{3,30}$/;
 const LOG_KEEP_DAYS=60,LOG_LIVE_DAYS=14;
-const APP_VERSION="24 ديسمبر · 222";
+const APP_VERSION="24 ديسمبر · 223";
 /* ---------- state ---------- */
 const S={db:null,auth:null,uid:null,profile:null,role:null,mySid:null,settingUp:false,setupDone:null,
   staff:{},types:[],prices:{},pdir:{},patients:{},log:{},config:null,users:{},usernames:{},myUsername:"",
@@ -2628,7 +2628,7 @@ function lockBlock(...dates){ // true = stop; the owner is asked once, everyone 
   if(!dates.some(isLocked))return false;const say=m=>{if(document.getElementById("formErr"))setErr(m);else toast(m)};
   if(S.role==="owner"){if(lockOk)return false;lockOk=true;say(`شهر ${monthLabel(dates.find(isLocked).slice(0,7))} مقفول. لو متأكد إنك عايز تعدّل فيه دوس تاني، والتعديل هيتسجل في سجل التعديلات.`);return true}
   say(`شهر ${monthLabel(dates.find(isLocked).slice(0,7))} مقفول، مينفعش يتعدّل فيه. لو فيه حاجة اتنست، سجلها بتاريخ النهارده واكتب ملاحظة، أو كلم د. محي.`);return true}
-function openSheet(title,body,mount){patWarned=false;lockOk=false;CALLBOOK=null;BOOKREQ=null;
+function openSheet(title,body,mount){patWarned=false;lockOk=false;CALLBOOK=null;
   const root=document.getElementById("sheetRoot");
   root.innerHTML=`<div class="sheet-bg" data-act="bgClose"><div class="sheet" dir="rtl" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="sheet-h"><h2>${esc(title)}</h2><button class="btn ghost" data-act="close" aria-label="إغلاق">✕</button></div>${body}</div></div>`;
   enhanceTimes(root);mount&&mount(root.querySelector(".sheet"));enhanceTimes(root);
@@ -3009,14 +3009,17 @@ function bookReqPanel(){if(!isAdmin())return "";const L=bookReqs();if(!L.length)
     return `<div class="row stack" style="cursor:default"><span class="t">${nm} · <span class="chip ${r.kind==="new"?"c-warn":"c-ok"}">${r.kind==="new"?"جديد (كشف)":"متابع"}</span>${r.gender?` <span class="chip">${esc(r.gender)}</span>`:""} ${match}</span><span class="end"><a class="btn sm" href="tel:${esc(r.phone)}">📞 ${esc(r.phone)}</a></span>
     <span class="m">${esc(dayShort(r.date))} · ${esc(tShow(hm_))}${r.complaint?` · ${esc(r.complaint)}`:""}${r.source?` · عرفنا من ${esc(r.source)}`:""} · ${fr.length?`فاضي مع: ${fr.map(s=>esc(staffName(s))).join("، ")}`:`<b style="color:var(--bad)">الساعة دي اتملت</b>`}</span>
     ${r.altDate&&!bookOnlyWish(r)?`<span class="m" style="grid-column:1/-1"><span class="chip c-warn">أنسب ليه لو ينفع</span> ${esc(dayShort(r.altDate))} · ${esc(tShow(String(r.altHour).padStart(2,"0")+":00"))}</span>`:""}${bookOnlyWish(r)?`<span class="m" style="grid-column:1/-1"><span class="chip c-bad">مكانش في مواعيد فاضية، ده الميعاد اللي يناسبه</span></span>`:""}
-    <span class="bar" style="grid-column:1/-1"><button class="btn sm teal" data-act="bkOk" data-id="${esc(r.id)}">أكّد واحجزله</button><button class="btn sm" data-act="bkNo" data-id="${esc(r.id)}" data-confirm="ترفض الطلب ده؟ هيتشال من القايمة.">ارفض</button>${r.altDate&&!bookOnlyWish(r)?`<button class="btn sm" data-act="bkOkAlt" data-id="${esc(r.id)}">احجزله الأنسب</button>`:""}</span></div>`}).join("")}</div></div>`}
+    <span class="bar" style="grid-column:1/-1"><button class="btn sm teal" data-act="bkOk" data-id="${esc(r.id)}">أكّد واحجزله</button><button class="btn sm" data-act="bkDone" data-id="${esc(r.id)}" data-confirm="اتحجزله خلاص؟ الطلب هيتشال من القايمة.">اتحجز ✓</button><button class="btn sm" data-act="bkNo" data-id="${esc(r.id)}" data-confirm="ترفض الطلب ده؟ هيتشال من القايمة.">ارفض</button>${r.altDate&&!bookOnlyWish(r)?`<button class="btn sm" data-act="bkOkAlt" data-id="${esc(r.id)}">احجزله الأنسب</button>`:""}</span></div>`}).join("")}</div></div>`}
 let BOOKREQ=null;
 function bookReqOk(id,alt){let r=S.bookreq?.[id];if(!r)return;r=bookReqParse(r);if(alt&&r.altDate)r={...r,date:r.altDate,hour:r.altHour};BOOKREQ=r;const pat=r.pid?S.patients[r.pid]:phoneTaken(r.phone);S.ui.date=r.date;
   const fr=bookDocsAt(r.date,r.hour).filter(s=>(bookLoad(r.date,r.hour)[s]||0)<BOOK_CAP),ex=examDocIds(),doc=(r.kind==="new"?fr.find(s=>ex.includes(s)):null)||fr[0];
   sheetAppt(null,pat?.id||null,{time:String(r.hour).padStart(2,"0")+":00",doc});const keep=BOOKREQ;setTimeout(()=>{BOOKREQ=keep;
     if(!pat){const i=document.getElementById("ap_pat");if(i){i.value=r.kind==="new"&&r.nameAr?r.nameAr:r.name;i.dispatchEvent(new Event("input"))}setTimeout(()=>{const ph=document.getElementById("ap_phone");if(ph)ph.value=r.phone;const sr=document.getElementById("ap_src");if(sr&&r.source)sr.value=SOURCES.find(x=>x===r.source)||sr.value},100)}
     if(r.kind==="new"){const k=document.querySelector('input[name="ap_kind"][value="exam"]');if(k){k.checked=true;k.dispatchEvent(new Event("change",{bubbles:true}))}}},60)}
-async function bookReqHook(pat,date,time){const r=BOOKREQ;if(!r)return;BOOKREQ=null;
+async function bookReqHook(pat,date,time){const r=BOOKREQ;if(!r)return;
+  // only the booking made for this request clears it: same phone, same patient, or a new patient named as in the request
+  const dg=x=>String(x||"").replace(/\D/g,"").slice(-10),same=(pat?.id&&r.pid&&pat.id===r.pid)||[pat?.phone,pat?.phone2].some(p=>p&&dg(p)===dg(r.phone))||(pat?.name&&[r.name,r.nameAr].some(n=>n&&n.trim()===pat.name.trim()));
+  if(!same)return;BOOKREQ=null;
   try{await S.db.doc("bookreq/"+r.id).delete()}catch(e){}
   if(pat?.id&&r.kind==="new"&&/[a-zA-Z]/.test(r.name||"")){nameLearn(r.name,pat.name,r.gender)}
   if(pat?.id){const up={};if(r.gender&&!pat.gender)up.gender=r.gender;if(r.kind==="new"&&/[a-zA-Z]/.test(r.name||"")&&!pat.nameEn)up.nameEn=r.name;if(r.kind==="new"&&r.complaint&&!pat.complaint)up.complaint=r.complaint;
@@ -5415,6 +5418,7 @@ document.addEventListener("click",async e=>{
       if(S.role!=="owner")toast("اتضافت، ومستنية موافقة د. محي بعد ما تحفظ");drawPlan();break}
     case "pfOk":case "pfNo":guard(t,()=>pfDecide(id,a==="pfOk"));break;
     case "pfOkAll":guard(t,pfOkAll);break;
+    case "bkDone":guard(t,async()=>{const r=S.bookreq?.[id];await S.db.doc("bookreq/"+id).delete();audit("appt","شال طلب حجز من الموقع (اتحجز)",{target:r?.name||"",info:r?.phone||""});toast("اتشال من الطلبات")});break;
     case "planFinalPdf":planFinalPdf(t);break;
     case "pfZoom":{PL.zoom=Math.min(1.6,Math.max(.4,Math.round(((PL.zoom||pfZoomFit())+(+t.dataset.v)*.1)*10)/10));drawPlan();break}
     case "pfStep":{const v=PL.s.sel[id]=PL.s.sel[id]||{on:true},f=t.dataset.f,step=f==="kg"?0.5:1;v[f]=String(Math.max(0,Math.round(((+v[f]||0)+(+t.dataset.v)*step)*10)/10)||"");drawPlan();break}
