@@ -12,7 +12,7 @@ let CFG=window.STRIDE_FIREBASE_CONFIG||{};
 const DOMAIN="users.stride-clinic.app";
 const USER_RE=/^[a-z0-9._\-]{3,30}$/;
 const LOG_KEEP_DAYS=60,LOG_LIVE_DAYS=14;
-const APP_VERSION="25 ديسمبر · 227";
+const APP_VERSION="25 ديسمبر · 228";
 /* ---------- state ---------- */
 const S={db:null,auth:null,uid:null,profile:null,role:null,mySid:null,settingUp:false,setupDone:null,
   staff:{},types:[],prices:{},pdir:{},patients:{},log:{},config:null,users:{},usernames:{},myUsername:"",
@@ -5172,12 +5172,14 @@ function lpItems(a){const nm=esc(a.patientName||""),I=[],add=(act,ic,l,c="",id=a
 function lpClose(){document.getElementById("lpMenu")?.remove();document.querySelectorAll(".lp-on").forEach(x=>x.classList.remove("lp-on"))}
 function lpOpen(h){lpClose();const I=lpItems(h.a);if(!I.length)return;const q=h.r.getBoundingClientRect(),m=document.createElement("div");m.id="lpMenu";m.innerHTML=`<div class="lp-box" role="menu"><b>${esc(h.a.patientName||"")} · ${esc(tShow(h.a.time))}</b><div>${I.join("")}</div></div>`;
   document.body.append(m);h.r.classList.add("lp-on");const b=m.firstChild,H=b.offsetHeight,W=b.offsetWidth;b.style.top=Math.max(8,q.top-H-8>8?q.top-H-8:Math.min(innerHeight-H-8,q.bottom+8))+"px";b.style.left=Math.max(8,Math.min(innerWidth-W-8,q.left+q.width/2-W/2))+"px";
-  if(LPDOWN)LPHELD=true;try{navigator.vibrate?.(15)}catch(e){}}
+  if(LPDOWN)LPHELD=true;try{getSelection().removeAllRanges()}catch(e){}try{navigator.vibrate?.(15)}catch(e){}}
 {const st=document.createElement("style");st.textContent=`#lpMenu{position:fixed;inset:0;z-index:9999;background:rgba(15,25,45,.28)}.lp-box{position:absolute;background:var(--surface,#fff);color:var(--ink,#16203a);border-radius:18px;padding:10px 12px;box-shadow:0 12px 34px rgba(10,20,45,.32);text-align:center;max-width:calc(100vw - 16px)}.lp-box>b{display:block;font-size:13px;margin-bottom:8px}.lp-box>div{display:flex;gap:6px;justify-content:center}.lp-box button{all:unset;cursor:pointer;min-width:78px;display:grid;justify-items:center;gap:5px;font-size:13px;font-weight:600;padding:4px 2px;border-radius:12px}.lp-box button span{width:50px;height:50px;border-radius:50%;display:grid;place-items:center;background:rgba(43,99,170,.13)}.lp-box button.bad span{background:rgba(200,50,50,.13);color:#c23b3b}.lp-box button:focus-visible{outline:2px solid currentColor}.lp-box .ico{width:24px;height:24px}.lp-on{position:relative;box-shadow:0 0 0 2px var(--accent,#2b63aa);border-radius:10px}
-@media (pointer:coarse){.bappt,:is(.row,.drow):is(${LPACT}),:is(.row,.drow):has(${LPACT}){-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}}`;document.head.append(st)}
-document.addEventListener("pointerdown",e=>{if(e.button>0||e.target.closest("#lpMenu"))return;LPDOWN=true;LPHELD=false;clearTimeout(LP?.t);const h=lpAppt(e.target);LP=h?{x:e.clientX,y:e.clientY,t:setTimeout(()=>lpOpen((!h.r.isConnected&&lpAppt(document.elementFromPoint(e.clientX,e.clientY)))||h),480)}:null},true);
+#lpMenu,#lpMenu *,.lp-hold body,.lp-hold body *{-webkit-user-select:none!important;user-select:none!important;-webkit-touch-callout:none!important}
+@media (pointer:coarse){.bappt *,:is(.row,.drow):has(${LPACT}) *{-webkit-user-select:none!important;user-select:none!important;-webkit-touch-callout:none}.bappt,:is(.row,.drow):is(${LPACT}),:is(.row,.drow):has(${LPACT}){-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}}`;document.head.append(st)}
+document.addEventListener("pointerdown",e=>{if(e.button>0||e.target.closest("#lpMenu"))return;LPDOWN=true;LPHELD=false;clearTimeout(LP?.t);const h=lpAppt(e.target);if(h&&e.pointerType!=="mouse")document.documentElement.classList.add("lp-hold");LP=h?{x:e.clientX,y:e.clientY,t:setTimeout(()=>lpOpen((!h.r.isConnected&&lpAppt(document.elementFromPoint(e.clientX,e.clientY)))||h),480)}:null},true);
 document.addEventListener("pointermove",e=>{if(LP&&Math.hypot(e.clientX-LP.x,e.clientY-LP.y)>10){clearTimeout(LP.t);LP=null}},true);
-["pointerup","pointercancel"].forEach(k=>document.addEventListener(k,()=>{clearTimeout(LP?.t);LP=null;LPDOWN=false;if(LPHELD){LPHELD=false;LPSWAL=Date.now()+350}},true));
+["pointerup","pointercancel"].forEach(k=>document.addEventListener(k,()=>{clearTimeout(LP?.t);LP=null;LPDOWN=false;setTimeout(()=>{if(!LPDOWN)document.documentElement.classList.remove("lp-hold")},400);if(LPHELD){LPHELD=false;LPSWAL=Date.now()+350}},true));
+document.addEventListener("selectstart",e=>{if(LPHELD||document.getElementById("lpMenu")||document.documentElement.classList.contains("lp-hold"))e.preventDefault()},true); // the phone was selecting the patient's name to copy it
 document.addEventListener("contextmenu",e=>{const h=lpAppt(e.target);if(!h&&!e.target.closest("#lpMenu"))return;e.preventDefault();if(h&&!document.getElementById("lpMenu"))lpOpen(h)},true);
 document.addEventListener("click",e=>{if(Date.now()<LPSWAL){LPSWAL=0;e.preventDefault();e.stopPropagation();return}const m=document.getElementById("lpMenu");if(!m)return;if(e.target.closest("#lpMenu button"))setTimeout(lpClose,0);else if(!e.target.closest(".lp-box")){e.stopPropagation();lpClose()}},true);
 document.addEventListener("keydown",e=>{if(e.key==="Escape")lpClose()});
