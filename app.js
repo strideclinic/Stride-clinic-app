@@ -12,7 +12,7 @@ let CFG=window.STRIDE_FIREBASE_CONFIG||{};
 const DOMAIN="users.stride-clinic.app";
 const USER_RE=/^[a-z0-9._\-]{3,30}$/;
 const LOG_KEEP_DAYS=60,LOG_LIVE_DAYS=14;
-const APP_VERSION="25 ديسمبر · 228";
+const APP_VERSION="25 ديسمبر · 229";
 /* ---------- state ---------- */
 const S={db:null,auth:null,uid:null,profile:null,role:null,mySid:null,settingUp:false,setupDone:null,
   staff:{},types:[],prices:{},pdir:{},patients:{},log:{},config:null,users:{},usernames:{},myUsername:"",
@@ -3420,11 +3420,11 @@ function provisionalCredit(a){ // who gets the session until Reham confirms
 function creditLabel(c){return c.mode==="split"?`نص ونص: ${staffName(c.a)} و${staffName(c.b)}`:`حالة كاملة لـ ${staffName(c.a)}`}
 function sessionInfo(pid,kind,excludeId,date,time,typeId){ // "جلسة 4 من 10 · باكدج علاج طبيعي" from the package of that type, "جلسة رقم 7" otherwise
   if(kind==="exam")return{label:"كشف",packId:null};
-  const pack=packsFor(pid,typeId)[0];
+  const sing=S.appts[excludeId]?.bill==="single",pack=sing?null:packsFor(pid,typeId)[0];
   const before=Object.values(S.appts).filter(x=>x.id!==excludeId&&x.patientId===pid&&x.kind!=="exam"&&!x.confirmed&&!S.visits[x.id]&&!["cancelled","noshow"].includes(x.status)&&shownAppt(x)&&(x.date||"")>=today()&&(((x.date||"")+(x.time||""))<(date+time)||(((x.date||"")+(x.time||""))===(date+time)&&String(x.id)<String(excludeId||"")))&&(!pack||x.packId===pack.id)).length; /* two sessions at the same hour (e.g. two people on one package) get 11 and 12, not 11 twice */
   if(pack){const n=(pack.used||0)+before+1;return{label:`جلسة ${Math.min(n,pack.sessions)} من ${pack.sessions} · ${packTitle(pack)}`,packId:pack.id,left:Math.max(0,pack.sessions-n)}}
   const rate=typeId?S.patients[pid]?.rates?.[typeId]:null;
-  if(packPatient(pid,typeId)){const n=afterPack(pid,typeId,date,excludeId).length+before+1,pr=pendPrice(pid,typeId);
+  if(!sing&&packPatient(pid,typeId)){const n=afterPack(pid,typeId,date,excludeId).length+before+1,pr=pendPrice(pid,typeId);
     return{label:`جلسة ${n} بعد ما الباكدج خلص · مستنية التجديد${pr?` (يجدد أو ${money(pr)})`:""}`,packId:null,pend:true}}
   return{label:`جلسة رقم ${(S.patients[pid]?.count||0)+before+1}${typeId?` · ${typeName(typeId)} ${rate!=null?"بالجلسة":"منفردة"}`:""}`,packId:null};
 }
@@ -3440,7 +3440,7 @@ function syncLabels(list){ // write the live session number back to the booking,
   if(!isAdmin())return;for(const a of list){if(a.kind==="exam"||labelSyncing.has(a.id))continue;
     if(!a.typeId&&!S.visits[a.id]&&!a.confirmed&&!["cancelled","noshow"].includes(a.status)&&!isLocked(a.date)){const t=defType(apptDocs(a)[0],"");if(t){a.typeId=t;a.typeName=typeName(t);labelSyncing.add(a.id);S.db.doc("appts/"+a.id).update({typeId:t,typeName:typeName(t)}).catch(()=>{}).finally(()=>setTimeout(()=>labelSyncing.delete(a.id),5000));continue}}
     const l=kindOf(a);
-    if(l&&l!==a.kindLabel&&!S.visits[a.id]&&!a.confirmed){labelSyncing.add(a.id);const pk=packsFor(a.patientId,a.typeId)[0];
+    if(l&&l!==a.kindLabel&&!S.visits[a.id]&&!a.confirmed){labelSyncing.add(a.id);const pk=a.bill==="single"?null:packsFor(a.patientId,a.typeId)[0];
       S.db.doc("appts/"+a.id).update({kindLabel:l,packId:pk?.id||null}).catch(()=>{}).finally(()=>setTimeout(()=>labelSyncing.delete(a.id),5000))}}}
 function packMismatch(a){ // has packages, but none of this session's type (and no per-session rate for it)
   if(a.kind==="exam"||!isAdmin()||S.visits[a.id]||!a.typeId)return "";const all=activePacks(a.patientId);if(!all.length||packsFor(a.patientId,a.typeId).length||S.patients[a.patientId]?.rates?.[a.typeId]!=null)return "";
@@ -3468,10 +3468,10 @@ function cancelledList(list,view){ // cancelled / no-show at the end, so the day
 function apptRow(a,view,showDoc){
   const noNote=!(a.docNote||"").trim()&&!["cancelled","noshow"].includes(a.status)&&a.date<=today();
   const doctorBtns=(a.patientId?`<button class="btn sm" data-act="plan" data-id="${a.patientId}" data-name="${esc(a.patientName||"")}">البرنامج</button><button class="btn sm" data-act="patFile" data-id="${a.patientId}" data-name="${esc(a.patientName||"")}">الملف</button>${trendChip(a)}`:"")+(!a.confirmed&&a.status==="started"?`<button class="btn sm teal" data-act="apptEnd" data-id="${a.id}">خلصت</button>`:!a.confirmed&&["booked","arrived"].includes(a.status)&&a.date===today()?`${a.status==="arrived"&&S.role==="doctor"?["جاي حالاً","دقيقتين","5 دقايق"].map(x=>`<button class="btn sm" data-act="docReply" data-id="${a.id}" data-t="${x}">${x}</button>`).join(""):""}<button class="btn sm primary" data-act="apptStart" data-id="${a.id}">بدأت</button>`:noNote&&(a.confirmed||a.status==="done"||a.date<today())?`<button class="btn sm teal" data-act="apptEnd" data-id="${a.id}">اكتب الكومنت والقياس</button>`:"");
-  const adminBtns=remindBtn(a)+`<button class="btn sm" data-act="editAppt" data-id="${a.id}">تعديل</button>`+(a.patientId&&S.patients[a.patientId]?`<button class="btn sm" data-act="openPatient" data-id="${a.patientId}">الملف</button>`:"");
+  const adminBtns=remindBtn(a)+`<button class="btn sm" data-act="editAppt" data-id="${a.id}">تعديل</button>`;
   const docs=apptDocs(a).map(staffName).join(" + ");
   const credit=a.confirmed&&a.credit?creditLabel(a.credit):a.status==="done"?`لحد التأكيد: ${creditLabel(provisionalCredit(a))}`:"";
-  return `<div class="row stack" style="cursor:default"><span class="t">${esc(tShow(a.time))} · ${view==="doctor"?esc(a.patientName):patLink(a)} ${apptChip(a)} ${waitChip(a)} <span class="chip c-teal">${esc(view==="doctor"?docLabel(kindOf(a)):kindOf(a))}</span> ${view==="doctor"?"":packMismatch(a)} ${view==="doctor"?"":renewChip(a)} ${trendChip(a)} ${a.confirmed?`<span class="chip c-ok">ريهام أكدت</span>`:""}</span>
+  return `<div class="row stack" data-appt="${a.id}" style="cursor:default"><span class="t">${esc(tShow(a.time))} · ${view==="doctor"?esc(a.patientName):patLink(a)} ${apptChip(a)} ${waitChip(a)} <span class="chip c-teal">${esc(view==="doctor"?docLabel(kindOf(a)):kindOf(a))}</span> ${view==="doctor"?"":packMismatch(a)} ${view==="doctor"?"":renewChip(a)} ${trendChip(a)} ${a.confirmed?`<span class="chip c-ok">ريهام أكدت</span>`:""}</span>
   <span class="end bar">${view==="doctor"?doctorBtns:adminBtns}</span>
   <span class="m">${[showDoc?docs:"",a.typeName||"",a.note||"",credit].filter(Boolean).map(esc).join(" · ")}</span><span class="end m">${esc(apptTimes(a))}</span></div>`;
 }
@@ -3935,7 +3935,7 @@ function sheetApptConfirm(id){
   ${moneyFields("c",{price:price??"",paid:price??"",method:"cash"})}
   <div class="err" id="formErr"></div>
   <button class="btn primary" data-act="saveApptConfirm" data-id="${id}">تأكيد وتسجيل الجلسة</button>`,
-  ()=>{wireMoney("c","c_type");wirePack("c",a.kind==="exam"?{packId:null,exam:true}:null,"c_type")});
+  ()=>{wireMoney("c","c_type");wirePack("c",a.kind==="exam"?{packId:null,exam:true}:a.bill==="single"?{packId:null}:null,"c_type")});
 }
 async function saveApptConfirm(id){
   const a=S.appts[id];if(!a)return;const cv=radio("c_credit")||"";const [mode,x,y]=cv.split(":");
@@ -3969,8 +3969,8 @@ function lastParts(pid,tid){const v=Object.values(S.visits).filter(x=>x.patientI
    (his own price per session, or by body parts like his last single session), less his standing discount; null = price not known */
 function expectDue(a){
   const pid=a.patientId,tid=a.typeId,p=S.patients[pid];if(!p||a.kind==="exam")return null;
-  if(packsFor(pid,tid)[0])return {amt:0,pack:true};
-  if(packPatient(pid,tid))return {amt:0,pend:true};
+  const sing=a.bill==="single";if(!sing&&packsFor(pid,tid)[0])return {amt:0,pack:true};
+  if(!sing&&packPatient(pid,tid))return {amt:0,pend:true};
   let price=tid?p.rates?.[tid]:null,parts=null;
   if(price==null&&tid){if(partsType(tid)){parts=lastParts(pid,tid);price=partsPrice(tid,parts)}else price=singleDefault(tid)}
   if(price==null)return null;const d=Math.min(price,num(rDisc(pid,tid)?.amt));
@@ -4053,14 +4053,11 @@ function sessionRow(a){
   const v=S.visits[a.id];const docs=v?visitDocs(v):apptDocs(a).map(staffName).join(" + ");
   const dup=false; // pending duplicates are hidden and handled in the owner's panel
   if(isLocked(a.date)&&S.role!=="owner")return `<div class="row stack" style="cursor:default"><span class="t">${esc(tShow(a.time))} · ${esc(a.patientName)} ${apptChip(a)} ${payChip(a)}</span><span class="end"></span><span class="m">${esc([kindOf(a),docs].filter(Boolean).join(" · "))}</span><span class="end m">${esc(apptTimes(a))}</span></div>`;
-  const quick=(dup?`<button class="btn sm danger" data-act="delDupAppt" data-id="${a.id}" data-confirm>امسح المكرر</button>`:"")+(a.status==="booked"&&!dup?`<button class="btn sm" data-act="quickArrive" data-id="${a.id}">وصل</button>`:"")
-    +(a.status==="arrived"&&a.date===today()?`<button class="btn sm" data-act="nudgeDoc" data-id="${a.id}">${ico("bell")}ذكّر الدكتور</button>`:"")
-    +(["booked","arrived"].includes(a.status)&&a.date===today()?`<button class="btn sm teal" data-act="deskStart" data-id="${a.id}">دخل</button>`:"")
-    +(a.status==="started"&&a.date===today()?`<button class="btn sm" data-act="deskEnd" data-id="${a.id}">خرج</button>`:"")
-    +(["booked","arrived"].includes(a.status)?`<button class="btn sm danger" data-act="quickCancel" data-id="${a.id}">لغى</button>`:"")
-    +`<button class="btn sm ${needsRecord(a)?"teal":""}" data-act="openSession" data-id="${a.id}">${needsRecord(a)?"أكّد":"فتح"}</button>`
-    +(a.patientId&&S.patients[a.patientId]?`<button class="btn sm" data-act="openPatient" data-id="${a.patientId}">الملف</button>`:"");
-  return `<div class="row stack" style="cursor:default"><span class="t">${esc(tShow(a.time))} · ${patLink(a)} ${dup?`<span class="chip c-bad">حجز مكرر</span>`:""} ${apptChip(a)} ${waitChip(a)} ${lateChip(a)} ${payChip(a)}</span>
+  const quick=(dup?`<button class="btn sm danger" data-act="delDupAppt" data-id="${a.id}" data-confirm>امسح المكرر</button>`:"")+(a.status==="booked"&&!dup?`<button class="btn sm" data-act="quickArrive" data-id="${a.id}">${ico("wait")}وصل</button>`:"")
+    +(["booked","arrived"].includes(a.status)&&a.date===today()?`<button class="btn sm teal" data-act="deskStart" data-id="${a.id}">${ico("in")}دخل</button>`:"")
+    +(a.status==="started"&&a.date===today()?`<button class="btn sm" data-act="deskEnd" data-id="${a.id}">${ico("out")}خرج</button>`:"")
+    +(needsRecord(a)?`<button class="btn sm teal" data-act="openSession" data-id="${a.id}">أكّد</button>`:""); // cancel, open, move, file: long press
+  return `<div class="row stack srow" data-appt="${a.id}" style="cursor:default"><span class="t">${esc(tShow(a.time))} · ${patLink(a)} ${dup?`<span class="chip c-bad">حجز مكرر</span>`:""} ${apptChip(a)} ${waitChip(a)} ${lateChip(a)} ${payChip(a)}</span>
   <span class="end bar">${quick}</span>
   <span class="m">${packMismatch(a)} ${[kindOf(a),docs,a.status==="cancelled"&&a.cancelReason?a.cancelReason:""].filter(Boolean).map(esc).join(" · ")}${a.status==="done"&&!(a.docNote||"").trim()&&!v?` <span class="chip c-warn">الدكتور مكتبش كومنت</span>`:""}</span><span class="end m">${esc(apptTimes(a))}</span>
   ${renewChip(a)||trendChip(a)?`<span class="m" style="grid-column:1/-1">${renewChip(a)} ${trendChip(a)}</span>`:""}</div>`;
@@ -4089,6 +4086,7 @@ function vSessions(){
     <button class="stat tap" data-act="statList" data-k="paid"><div class="k">اتحصّل للمركز (كاش · InstaPay · فيزا) ›</div><div class="v money">${money(cash+insta+visa)}</div><div class="sub">${money(cash)} · ${money(insta)} · ${money(visa)}</div></button>
     <button class="stat tap" data-act="statList" data-k="owe"><div class="k">لسه على اللي جم (حسابهم كله) ›</div><div class="v money" style="color:${remain?"var(--bad)":"inherit"}">${money(remain)}</div></button>
   </div>
+  ${appts.length?`<p class="sub" style="margin:0 0 6px">دوس مطوّل على الجلسة: تغيير، إلغاء، فتح، والملف.</p>`:""}
   ${appts.length||loose.length?`<div class="list">${appts.map(sessionRow).join("")}${loose.map(v=>`<button class="row" data-act="editVisit" data-id="${v.id}"><span class="t">${esc(tShow(v.time))} · ${esc(v.patientName)} ${v.completion==="half"&&!v.doctor2Id?`<span class="chip c-warn">نص</span>`:""}</span><span class="end">${v.packId?`<span class="chip c-teal">من الباكدج</span>`:v.pendRenew?`<span class="chip c-warn">مستنية التجديد · أو ${money(pendPrice(v.patientId,v.typeId)||0)}</span>`:(v.net||0)-(v.paid||0)>0?`<span class="chip c-bad">عليه ${money((v.net||0)-(v.paid||0))}</span>`:`<span class="chip c-ok">مدفوعة</span>`}</span><span class="m">${esc(visitDocs(v))} · ${esc(v.typeName||"")}</span><span></span></button>`).join("")}</div>`
   :`<div class="empty"><b>مفيش جلسات اليوم ده</b>المواعيد اللي اتحجزت لليوم ده بتظهر هنا لوحدها، والحالة اللي جت من غير ميعاد ضيفها من «+ جلسة من غير ميعاد».</div>`}
   ${ps.length?`<div class="panel"><h2>دفعات وخصومات اليوم ده</h2><div class="list">${ps.map(p=>`<button class="row" data-act="editPay" data-id="${p.id}"><span class="t">${esc(p.patientName)} ${p.kind==="discount"?`<span class="chip c-acc">خصم</span>`:""}</span><span class="end money">${money(p.amount)}</span><span class="m">${p.kind==="discount"?esc(p.reason||""):(METHODS[p.method]||"")}${p.kind!=="discount"&&p.note?" · "+esc(p.note):p.kind!=="discount"&&p.packId?" · على "+esc(packTitle((S.patients[p.patientId]?.packs||[]).find(k=>k.id===p.packId)||{name:"باكدج"})):""}</span><span></span></button>`).join("")}</div></div>`:""}`;
@@ -4131,7 +4129,7 @@ function sheetSession(id){
   <p class="sub" style="margin:0">الفلوس تقدر تسجلها في أي وقت، قبل الجلسة أو بعدها، وتعدّلها لما يدفع الباقي.</p></div>
   <div class="err" id="formErr"></div>
   <button class="btn primary" data-act="saveSession" data-id="${id}">حفظ</button>`,
-  ()=>{wireMoney("s","s_type");wirePack("s",a.kind==="exam"?{packId:v?.packId||null,exam:true}:v?{packId:v.packId}:null,"s_type");
+  ()=>{wireMoney("s","s_type");wirePack("s",a.kind==="exam"?{packId:v?.packId||null,exam:true}:v?{packId:v.packId}:a.bill==="single"?{packId:null}:null,"s_type");
     const st=document.getElementById("s_status");const cw=wireCancelWhen("sc",a,()=>st.value==="cancelled"?val("s_creason"):st.value==="noshow"?"محضرش من غير ما يبلغ":"");document.getElementById("s_creason").addEventListener("change",cw);
     const sync=()=>{const x=st.value;document.getElementById("s_cancelbox").hidden=x!=="cancelled";document.getElementById("s_body").hidden=["noshow","cancelled"].includes(x);cw()};
     st.addEventListener("change",()=>{const x=st.value,set=(i)=>{const el=document.getElementById(i);if(!el.value&&S.ui.date===today())el.value=nowHM()};
@@ -4212,7 +4210,7 @@ function wireCancelWhen(pfx,a,getReason){const box=document.getElementById(pfx+"
 /* a late cancel / no-show counted against him (when switched on): a session on his package, or the single price, or waiting for his renewal. No doctor gets anything for it */
 function chargeVisit(b,acc,a){const p=S.patients[a.patientId];if(!p||!lateOn()||a.lateExempt||payerOf(a.patientId))return null;const tid=a.typeId||"";
   const base={date:a.date,time:a.time||"",patientId:a.patientId,patientName:a.patientName,doctorId:null,doctor2Id:null,typeId:tid,typeName:tid?typeName(tid):"جلسة",apptId:a.id,kind:"session",charge:true,chargeReviewed:false,status:a.status,by:S.mySid,createdAt:Date.now()};
-  const k=packsFor(a.patientId,tid)[0];let vis;
+  const k=a.bill==="single"?null:packsFor(a.patientId,tid)[0];let vis;
   if(k)vis={...base,packId:k.id,packName:k.name,packValue:Math.round((k.price||0)/(k.sessions||1)),price:0,discount:0,net:0,paid:0,method:"",discountReason:""};
   else if(packPatient(a.patientId,tid))vis={...base,pendRenew:true,price:0,discount:0,net:0,paid:0,method:"",discountReason:""};
   else{const pr=pendPrice(a.patientId,tid)||singleDefault(tid)||0;vis={...base,price:pr,discount:0,net:pr,paid:0,method:"",discountReason:"",parts:partsType(tid)?lastParts(a.patientId,tid):null}}
@@ -4499,6 +4497,54 @@ async function saveSellPack(pid){
   await b.commit();audit("money",old?"سجّل باكدج قديم":"باع باكدج",{target:p.name,info:`${packTitle(pack)} · ${money(pack.price)}${m.discount?` · خصم ${money(m.discount)} (${m.discountReason})`:""}${prePaid?` · دفع قبل كده ${money(prePaid)}`:""}${mPaid?` · دفع ${money(mPaid)}`:""}${linkAmt?` · اتربط عليه ${money(linkAmt)} كانت مدفوعة قبل كده`:""}${moves.length?` · اتنقل عليه ${moves.length} جلسة من السيستم`:""}`,discount:m.discount});
   toast("الباكدج اتسجل");reopenPatient(pid);
 }
+/* ---------- منفردة ↔ باكدج, one screen: a session becomes single or goes on a package, old single sessions move onto a package with their money, a package grows (6 → 12) and only the difference is due ---------- */
+let CV=null;
+function convLoose(pid,tid){const from=addDays(today(),-90);return Object.values(S.visits).filter(v=>v.patientId===pid&&!v.packId&&!v.payerId&&!v.charge&&!isExamVisit(v)&&(!tid||!v.typeId||v.typeId===tid)&&(v.date||"")>=from).sort((a,b)=>(a.date||"").localeCompare(b.date||""))}
+function convSingle(pid,tid){const p=S.patients[pid];let price=p?.rates?.[tid]??null,parts=null;if(price==null){if(partsType(tid)){parts=lastParts(pid,tid);price=partsPrice(tid,parts)}else price=singleDefault(tid)}if(price==null)return null;const d=Math.min(price,num(rDisc(pid,tid)?.amt));return{price:Math.round(price),disc:d,net:Math.max(0,Math.round(price-d)),parts}}
+function convBtn(pid){const p=S.patients[pid];if(!p||!isAdmin())return "";const L=convLoose(pid,"");if(!L.length)return "";const c={};L.forEach(v=>c[v.typeId||""]=(c[v.typeId||""]||0)+1);
+  return Object.entries(c).map(([t,n])=>`<button class="btn teal" data-act="conv" data-pid="${pid}" data-k="${esc(t)}" style="width:100%;justify-content:center;margin:6px 0">${ico("pkg")}دخّل القديم في باكدج (${n} ${n===1?"جلسة منفردة":"جلسات منفردة"}${Object.keys(c).length>1?" "+esc(typeName(t)):""})</button>`).join("")}
+function sheetConv(aid,pid,tid){const a=aid?S.appts[aid]:null;pid=a?a.patientId:pid;const p=S.patients[pid];if(!p)return;const v=aid?S.visits[aid]:null;tid=v?.typeId||a?.typeId||tid||"";
+  if(v?.payerId)return toast("الجلسة دي على حساب جهة، مش باكدج");
+  const K=v?.packId?(p.packs||[]).find(k=>k.id===v.packId):packsFor(pid,tid)[0]||null,L=convLoose(pid,tid),d0=K?K.date||"":lastPackDay(pid,tid);if(!tid)tid=K?.typeId||"";
+  const T=(S.packTypes||[]).filter(t=>(!tid||!t.typeId||t.typeId===tid)&&!(K&&t.sessions===K.sessions)&&t.sessions>=(K?.used||0)).sort((x,y)=>x.sessions-y.sessions),sg=convSingle(pid,tid),isS=v?!v.packId:a?.bill==="single"||!K;
+  CV={aid,pid,tid,K,v};const def=aid?(isS?"single":"keep"):K?"keep":T[0]?.id||"";
+  const o=(val_,b,m)=>`<label class="btn cvo"><input type="radio" name="cv_to" value="${val_}" ${val_===def?"checked":""}><b>${b}</b><small>${m}</small></label>`,disc=num(K?K.discount:p.pkdisc?.amt);
+  openSheet(p.name,`<style>.cvg{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.cvo{display:grid;justify-items:center;gap:2px;padding:12px 6px;white-space:normal;text-align:center}.cvo input{position:absolute;opacity:0;width:1px}.cvo:has(:checked){background:var(--accent,#2A4288);color:#fff;border-color:transparent}.cvo:has(:focus-visible){outline:2px solid var(--accent)}[data-theme=dark] .cvo:has(:checked){color:#0c1730}</style>
+  <p class="sub" style="margin:0">${K?`${esc(packTitle(K))} · خلص ${K.used||0} من ${K.sessions} · دفع ${money(K.paid||0)}`:"مفيش معاه باكدج"}${a?` · جلسة ${esc(dayShort(a.date))} ${esc(tShow(a.time))}`:""}</p>
+  ${L.length?`<div class="note" id="cv_list" style="display:grid;gap:6px"><b>جلساته المنفردة: علّم اللي يدخل الباكدج</b>${L.map(x=>`<label style="display:flex;gap:8px;align-items:center"><input type="checkbox" name="cv_v" value="${x.id}" style="width:auto" ${x.id===aid||((x.date||"")>=d0&&(!aid||!K))?"checked":""}><span style="flex:1">${esc(dmy(x.date))}</span><b>${x.paid?`دفع ${money(x.paid)}`:x.net?`عليه ${money(x.net)}`:"من غير فلوس"}</b></label>`).join("")}</div>`:""}
+  <div class="cvg">${aid?o("single","منفردة",sg?money(sg.net):"سعرها بيتكتب في الجلسة"):""}${K?o("keep",esc(packTitle(K)),"اللي معاه"):""}${T.map(t=>o(t.id,esc(packTitle(t)),money(t.price))).join("")}</div>
+  ${!T.length&&!K?`<p class="sub" style="margin:0">مفيش باكدجات متسجلة للنوع ده في الإعدادات.</p>`:""}
+  ${disc>0?`<label id="cv_dbox"><input type="checkbox" id="cv_disc" style="width:auto" checked> يفضل له الخصم ${money(disc)}</label>`:""}
+  <div class="note" id="cv_sum"></div>
+  <div class="grid2" id="cv_pay"><label class="f">دفع دلوقتي (لو دفع)<input id="cv_paid" inputmode="decimal" placeholder="0"></label><label class="f">طريقة الدفع<select id="cv_meth"><option value="cash">كاش</option><option value="instapay">InstaPay</option><option value="visa">فيزا</option></select></label></div>
+  <div class="err" id="formErr"></div><button class="btn primary" data-act="convSave">حفظ</button>`,root=>{const f=()=>{const c=convCalc(),e=id=>document.getElementById(id),pk=c.to!=="single";if(e("cv_list"))e("cv_list").hidden=!pk;if(e("cv_dbox"))e("cv_dbox").hidden=!c.t;e("cv_pay").hidden=!pk;
+    e("cv_sum").innerHTML=!pk?(v?.packId?`الجلسة تطلع من الباكدج وتتحسب عليه <b>${sg?money(sg.net):"—"}</b>.`:`الجلسة منفردة${sg?` بـ <b>${money(sg.net)}</b>`:""}.`)
+      :!c.to?"اختار الباكدج":`<div style="display:flex;justify-content:space-between"><span>سعر الباكدج</span><b>${money(c.price)}</b></div><div style="display:flex;justify-content:space-between"><span>دفع قبل كده${c.mp?` (منهم ${money(c.mp)} في المنفردة)`:""}</span><b>${money(c.had)}</b></div>${c.now?`<div style="display:flex;justify-content:space-between"><span>دفع دلوقتي</span><b>${money(c.now)}</b></div>`:""}<div style="display:flex;justify-content:space-between;font-size:18px"><b>${c.rest<0?"ليه زيادة":"باقي يدفع"}</b><b>${money(Math.abs(c.rest))}</b></div><span class="sub">خلص ${c.used} · فاضل ${c.n-c.used}</span>`};root.querySelectorAll("input,select").forEach(x=>{x.addEventListener("change",f);x.addEventListener("input",f)});f()})}
+function convCalc(){const {pid,K,tid}=CV,p=S.patients[pid],to=radio("cv_to")||"",t=(S.packTypes||[]).find(x=>x.id===to)||null,mv=to==="single"?[]:[...document.querySelectorAll('input[name="cv_v"]:checked')].map(x=>S.visits[x.value]).filter(v=>v&&!v.packId);
+  const D=t&&document.getElementById("cv_disc")?.checked?Math.min(num(t.price),num(K?K.discount:p.pkdisc?.amt)):0,price=t?Math.round(num(t.price)-D):Math.round(K?.price||0),mp=mv.reduce((x,v)=>x+(v.paid||0),0),had=(K?.paid||0)+mp,now=num(val("cv_paid")),n=t?t.sessions:K?.sessions||0;
+  return{to,t,mv,D,price,mp,had,now,n,used:(K?.used||0)+mv.length,rest:price-had-now}}
+async function convSave(){const {aid,pid,tid,K,v}=CV,p=S.patients[pid],a=aid?S.appts[aid]:null,c=convCalc(),b=S.db.batch();if(!c.to)return setErr("اختار منفردة ولا باكدج");
+  const patchV=(x,ch)=>{b.update(S.db.doc("visits/"+x.id),ch);S.visits[x.id]={...x,...ch};if(S.old?.visits?.[x.id])S.old.visits[x.id]={...S.old.visits[x.id],...ch}};
+  if(c.to==="single"){if(lockBlock(a.date))return;
+    if(!v){await S.db.doc("appts/"+aid).update({bill:"single",packId:null});audit("session","خلّى الجلسة منفردة",{target:p.name,date:a.date});closeSheet();return toast("الجلسة بقت منفردة ✓")}
+    if(!v.packId){closeSheet();return toast("هي منفردة أصلاً")}
+    const sg=convSingle(pid,tid);if(!sg)return setErr("سعر الجلسة المنفردة مش متسجل للنوع ده في الإعدادات");
+    const ch={packId:null,packName:"",packValue:0,price:sg.price,discount:sg.disc,net:sg.net,discountReason:sg.disc?(rDisc(pid,tid)?.reason||"خصم ثابت"):"",paid:0,pendRenew:false,...(sg.parts?{parts:sg.parts}:{})},acc={};visitEffect(acc,v,-1);visitEffect(acc,{...v,...ch},1);flushPatients(b,acc);
+    b.update(S.db.doc("appts/"+aid),{bill:"single",packId:null,kindLabel:`جلسة منفردة${v.typeName?" · "+v.typeName:""}`});patchV(v,ch);await b.commit();audit("money","طلّع جلسة من الباكدج وخلّاها منفردة",{target:p.name,date:v.date,info:`${packTitle(K||{name:v.packName||""})} · ${money(sg.net)}`});closeSheet();return toast("الجلسة بقت منفردة ✓")}
+  if(!K&&!c.t)return setErr("اختار الباكدج");if(c.used>c.n)return setErr(`الجلسات (${c.used}) أكتر من عدد الباكدج (${c.n}). شيل علامة من شوية جلسات أو اختار باكدج أكبر.`);if(c.now<0)return setErr("المبلغ مش مظبوط");
+  if(!c.t&&!c.mv.length&&!c.now&&!(a&&a.bill==="single")){closeSheet();return toast("مفيش حاجة اتغيرت")}
+  if(lockBlock(...(c.now||c.t?[today()]:[]),...c.mv.map(x=>x.date)))return;
+  const at=Date.now(),t=c.t,op=Math.round(K?.price||0),nm=t?t.name:K.name;
+  const pack=K?{...K,...(t?{name:nm,typeId:t.typeId||K.typeId||null,typeName:t.typeId?typeName(t.typeId):(K.typeName||""),listPrice:t.price,packTypeId:t.id,sessions:t.sessions,price:c.price,changeHist:[...(K.changeHist||[]),{from:{name:K.name,typeId:K.typeId||null,sessions:K.sessions,price:K.price||0},to:{name:nm,typeId:t.typeId||K.typeId||null,sessions:t.sessions,price:c.price},at,by:S.mySid}],...(c.price!==op?{priceHist:[...(K.priceHist||[]),{from:op,to:c.price,sessions:[K.sessions,t.sessions],at,by:S.mySid}]}:{})}:{}),used:c.used,paid:c.had+c.now}
+    :{id:randId(),name:nm,typeId:t.typeId||tid,typeName:typeName(t.typeId||tid),sessions:t.sessions,listPrice:t.price,saleDiscount:c.D,discount:c.D,price:c.price,paid:c.had+c.now,ext:defPackExt(pid,t.typeId||tid),prePaid:0,reason:c.D?(p.pkdisc?.reason||"خصم ثابت"):"",date:today(),used:c.used,preUsed:0,old:false,by:S.mySid,discHist:[],packTypeId:t.id};
+  let i=K?.used||0;for(const x of c.mv){i++;const ch={packId:pack.id,packName:pack.name,packValue:Math.round((pack.price||0)/(pack.sessions||1)),price:0,discount:0,net:0,discountReason:"",pendRenew:false};
+    if(x.paid>0){b.set(S.db.collection("payments").doc(),{patientId:pid,patientName:p.name,amount:x.paid,method:x.method||"cash",date:x.date,packId:pack.id,note:`فلوس جلسة ${dmy(x.date)} اتحطت على ${packTitle(pack)}`,createdAt:at,by:S.mySid});ch.paid=0} // stays in its own day's income
+    if(S.appts[x.id])b.update(S.db.doc("appts/"+x.id),{bill:null,packId:pack.id,kindLabel:`جلسة ${i} من ${pack.sessions} · ${packTitle(pack)}`});c.net=(c.net||0)+(x.net||0);patchV(x,ch)}
+  if(a&&!v&&a.bill)b.update(S.db.doc("appts/"+aid),{bill:null});
+  if(c.now)b.set(S.db.collection("payments").doc(),{patientId:pid,patientName:p.name,amount:c.now,method:val("cv_meth")||"cash",date:today(),packId:pack.id,note:packTitle(pack),createdAt:at,by:S.mySid});
+  b.update(S.db.doc("patients/"+pid),{packs:K?p.packs.map(k=>k.id===K.id?pack:k):[...(p.packs||[]),pack],charged:inc((t?c.price-op:0)-(c.net||0)),paid:inc(c.now)});
+  await b.commit();audit("money",K&&t?"غيّر الباكدج":K?"حط جلسات على الباكدج":"باع باكدج",{target:p.name,...(K&&t?{before:`${packTitle(K)} · ${K.sessions} جلسة بـ ${money(op)}`,after:`${packTitle(pack)} · ${pack.sessions} جلسة بـ ${money(c.price)}`}:{}),info:`${packTitle(pack)} · ${money(pack.price)}${c.mv.length?` · دخل فيه ${c.mv.length} جلسة منفردة${c.mp?` ومعاهم ${money(c.mp)}`:""}`:""}${c.now?` · دفع ${money(c.now)}`:""}`,discount:!K?c.D:0});
+  closeSheet();toast(`${packTitle(pack)} · خلص ${c.used} · فاضل ${c.n-c.used} ✓`)}
 /* cancel a package entered by mistake: undo its price, its payments (or keep them as credit) and move its sessions */
 let CP=null;
 async function sheetCancelPack(pid,kid){
@@ -4725,7 +4771,7 @@ function sheetPatient(id){
   ${p.opening?`<div class="note">رصيد قديم من قبل السيستم: ${p.opening>0?`عليه ${money(p.opening)}`:`ليه ${money(-p.opening)}`}</div>`:""}
   <button class="btn" data-act="patFile" data-id="${id}" data-name="${esc(p.name||"")}" style="width:100%;display:flex;justify-content:space-between"><span style="display:flex;gap:10px;align-items:center">${ico("folder")}ملف العيان: البرنامج والأيام اللي جه فيها والتحسن</span><b>›</b></button>
   <button class="btn" data-act="plan" data-id="${id}" style="width:100%;display:flex;justify-content:space-between"><span style="display:flex;gap:10px;align-items:center">${ico("program")}البرنامج العلاجي</span><b>›</b></button>
-  ${isAdmin()?payerHint(p)+`<div id="pt_acct"></div>`:""}${packsHtml(id)}${pendHtml(id)}${ratesHtml(id)}${reportsHtml(id)}`:""}
+  ${isAdmin()?payerHint(p)+`<div id="pt_acct"></div>`:""}${convBtn(id)}${packsHtml(id)}${pendHtml(id)}${ratesHtml(id)}${reportsHtml(id)}`:""}
   <div class="grid2">${F("name","الاسم")}${F("phone","الموبايل","input",'inputmode="tel"')}${F("phone2","موبايل تاني (اختياري)","input",'inputmode="tel"')}${F("age","السن","input",'inputmode="numeric"')}
   <label class="f">النوع<select id="pt_gender"><option value="">—</option><option ${p.gender==="ذكر"?"selected":""}>ذكر</option><option ${p.gender==="أنثى"?"selected":""}>أنثى</option></select></label>
   <label class="f">عرف المركز منين<select id="pt_source">${sourceOptions(p.source)}</select></label>
@@ -5157,23 +5203,23 @@ document.addEventListener("change",e=>{
 });
 const OWNER_ACTS=new Set(["dList","dAtt","dAttAll","dToday","pfOk","pfNo","pfOkAll","todayMoney","earlyInOk","acctSync","restorePay","restorePaySave","earlyOk","toggleLate","lateEntries","extMarkPaid","editShift","saveShift","shiftCopy","sessCount","expAna","dailyRev","dailyRevPdf","dailyRevWa","dayRep","dayRepWa","dayWa","dayCopy","openDay","waCompare","askReview","reviewLinkSave","rentEdit","rentSave","rentOk","setGeo","toggleGeo","saveCfg","backup","setupAlerts","toggleAlerts","testAlert","setBackfill","stopBackfill","delStaff","lockMonth","unlockMonth","mStat","tagPack","reviewCounts","rvFix","rvPack","lymphFix","mennaFix","mennaMove","mennaAdd","mennaClose","hadeerSave","extMerge","preComm","pcRead","pcSave","attTo10","dropDeduct","newInst","saveInst","payInst","unpayInst","delInst","extUnpayPeriod","octReset","addBonus","saveBonus","delBonus","monthReport","setAdjust","clearAdjust","addFixed","delFixed","pubPay","bkLater","restoreMerge","restoreExact","drawerOpen","okDup","delDupAppt","doImport","hideImport","moveOwner","absence","saveLeave","warnings","saveWarning","delWarning","newExt","editExt","saveExt","extUnpay","addRate","rmRate","extManual","saveExtManual","delExtManual","settleExtManual","extPaste","saveExtPaste"]);
 const ATT_ACTS=new Set(["editAtt","saveAtt","delAtt"]);
-const ADMIN_ACTS=new Set(["acctDisc","pendToPack","savePendToPack","rvOk","rvPreOk","rvPreOkAll","rvPre","rmPkDisc","rvPaper","rvCnt","pastCame","pastToggle","search","sGo","sMore","dGo","finRep","finRepGo","newCall","editCall","saveCall","delCall","callSeg","fixCall","delCallLog","lateExempt","saveLateExempt","rvExam","payerMove","impPaper","impSave","lost","lostRemind","lostBook","lostOff","debts","debtSort","debtRemind","acctLink","acctFix","pendList","pendOpen","quickArrive","quickCancel","doCancel","openSession","saveSession","newWalkin","saveWalkin","newAppt","editAppt","saveAppt","apptConfirm","saveApptConfirm","apptArrive","apptFinish","apptNoShow","apptCancel","sellPack","saveSellPack","cancelPack","doCancelPack","refundPack","saveRefund","discount","saveDiscount","quickAdd","saveQuick","pasteList","savePaste","newPackType","editPackType","savePackType","delPackType","newVisit","editVisit","saveVisit","delVisit","newPay","payFor","payPack","statList","newPayerType","editPayerType","savePayerType","payerPay","savePayerPay","payerBill","payerPreview","payerIssue","payerOldBill","remind","newRate","editRate","saveRate","delRate","editPackUse","savePackUse","newInvoice","newReport","openReport","rpSave","rpDel","extPeriod","extPay","extPayAll","editPay","savePay","delPay","review","reviewDone","approve","reject","newPatient","openPatient","savePatient","delPatient","newExp","editExp","saveExp","delExp","newStaff","editStaff","saveStaff","makeLogin","saveLogin","newType","editType","saveType","delType"]);
+const ADMIN_ACTS=new Set(["conv","convSave","acctDisc","pendToPack","savePendToPack","rvOk","rvPreOk","rvPreOkAll","rvPre","rmPkDisc","rvPaper","rvCnt","pastCame","pastToggle","search","sGo","sMore","dGo","finRep","finRepGo","newCall","editCall","saveCall","delCall","callSeg","fixCall","delCallLog","lateExempt","saveLateExempt","rvExam","payerMove","impPaper","impSave","lost","lostRemind","lostBook","lostOff","debts","debtSort","debtRemind","acctLink","acctFix","pendList","pendOpen","quickArrive","quickCancel","doCancel","openSession","saveSession","newWalkin","saveWalkin","newAppt","editAppt","saveAppt","apptConfirm","saveApptConfirm","apptArrive","apptFinish","apptNoShow","apptCancel","sellPack","saveSellPack","cancelPack","doCancelPack","refundPack","saveRefund","discount","saveDiscount","quickAdd","saveQuick","pasteList","savePaste","newPackType","editPackType","savePackType","delPackType","newVisit","editVisit","saveVisit","delVisit","newPay","payFor","payPack","statList","newPayerType","editPayerType","savePayerType","payerPay","savePayerPay","payerBill","payerPreview","payerIssue","payerOldBill","remind","newRate","editRate","saveRate","delRate","editPackUse","savePackUse","newInvoice","newReport","openReport","rpSave","rpDel","extPeriod","extPay","extPayAll","editPay","savePay","delPay","review","reviewDone","approve","reject","newPatient","openPatient","savePatient","delPatient","newExp","editExp","saveExp","delExp","newStaff","editStaff","saveStaff","makeLogin","saveLogin","newType","editType","saveType","delType"]);
 /* ---------- long press (or right click) on any session: three quick icons over it; a tap outside leaves it as it is ---------- */
 let LP=null,LPDOWN=false,LPHELD=false,LPSWAL=0;
-const LPROW='.bappt,.row,.drow',LPACT='[data-act="editAppt"],[data-act="openSession"],[data-act="apptStart"],[data-act="apptEnd"]';
+const LPROW='.bappt,.row,.drow',LPACT='[data-appt],[data-act="editAppt"],[data-act="openSession"],[data-act="apptStart"],[data-act="apptEnd"]';
 const LPI={edit:'<path d="M4 20h4l10.5 -10.5a2.8 2.8 0 0 0 -4 -4l-10.5 10.5v4"/><path d="M13.5 6.5l4 4"/>',x:'<path d="M18 6l-12 12"/><path d="M6 6l12 12"/>',play:'<path d="M7 4v16l13 -8z"/>',ok:'<path d="M5 12l5 5l10 -10"/>'};
-function lpAppt(el){const r=el?.closest?.(LPROW);if(!r)return null;const b=r.matches(LPACT)?r:r.querySelector(LPACT),a=b&&S.appts[b.dataset.id];return a?{r,a}:null}
+function lpAppt(el){const r=el?.closest?.(LPROW);if(!r)return null;const b=r.matches(LPACT)?r:r.querySelector(LPACT),a=b&&S.appts[b.dataset.appt||b.dataset.id];return a?{r,a}:null}
 function lpItems(a){const nm=esc(a.patientName||""),I=[],add=(act,ic,l,c="",id=a.id)=>I.push(`<button data-act="${act}" data-id="${esc(id)}" data-name="${nm}" class="${c}"><span>${LPI[ic]?`<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${LPI[ic]}</svg>`:ico(ic)}</span>${l}</button>`);
   const open=["booked","arrived"].includes(a.status)&&!a.confirmed;
   if(isAdmin()){if(isLocked(a.date)&&S.role!=="owner"){if(S.patients[a.patientId])add("openPatient","folder","الملف","",a.patientId);return I}
-    add("editAppt","edit",open?"غيّر الميعاد":"تعديل");if(open)add("quickCancel","x","الغيها","bad");add("openSession","sessions","افتحها");if(!open&&S.patients[a.patientId])add("openPatient","folder","الملف","",a.patientId);return I}
+    add("editAppt","edit",open?"غيّر الميعاد":"تعديل");if(open)add("quickCancel","x","الغيها","bad");add("openSession","sessions","افتحها");if(typeof sheetConv==="function"&&a.kind!=="exam"&&S.patients[a.patientId]&&!["cancelled","noshow"].includes(a.status))add("conv","pkg","منفردة / باكدج");if(S.patients[a.patientId])add("openPatient","folder","الملف","",a.patientId);if(a.status==="arrived"&&a.date===today())add("nudgeDoc","bell","ذكّر الدكتور");return I}
   if(!a.confirmed&&a.status==="started")add("apptEnd","ok","خلصت");else if(open&&a.date===today())add("apptStart","play","بدأت");else if(a.date<=today()&&!["cancelled","noshow"].includes(a.status)&&(a.confirmed||a.status==="done"||a.date<today()))add("apptEnd","review","الكومنت");
   if(a.patientId){add("plan","program","البرنامج","",a.patientId);add("patFile","folder","الملف","",a.patientId)}return I}
 function lpClose(){document.getElementById("lpMenu")?.remove();document.querySelectorAll(".lp-on").forEach(x=>x.classList.remove("lp-on"))}
 function lpOpen(h){lpClose();const I=lpItems(h.a);if(!I.length)return;const q=h.r.getBoundingClientRect(),m=document.createElement("div");m.id="lpMenu";m.innerHTML=`<div class="lp-box" role="menu"><b>${esc(h.a.patientName||"")} · ${esc(tShow(h.a.time))}</b><div>${I.join("")}</div></div>`;
   document.body.append(m);h.r.classList.add("lp-on");const b=m.firstChild,H=b.offsetHeight,W=b.offsetWidth;b.style.top=Math.max(8,q.top-H-8>8?q.top-H-8:Math.min(innerHeight-H-8,q.bottom+8))+"px";b.style.left=Math.max(8,Math.min(innerWidth-W-8,q.left+q.width/2-W/2))+"px";
   if(LPDOWN)LPHELD=true;try{getSelection().removeAllRanges()}catch(e){}try{navigator.vibrate?.(15)}catch(e){}}
-{const st=document.createElement("style");st.textContent=`#lpMenu{position:fixed;inset:0;z-index:9999;background:rgba(15,25,45,.28)}.lp-box{position:absolute;background:var(--surface,#fff);color:var(--ink,#16203a);border-radius:18px;padding:10px 12px;box-shadow:0 12px 34px rgba(10,20,45,.32);text-align:center;max-width:calc(100vw - 16px)}.lp-box>b{display:block;font-size:13px;margin-bottom:8px}.lp-box>div{display:flex;gap:6px;justify-content:center}.lp-box button{all:unset;cursor:pointer;min-width:78px;display:grid;justify-items:center;gap:5px;font-size:13px;font-weight:600;padding:4px 2px;border-radius:12px}.lp-box button span{width:50px;height:50px;border-radius:50%;display:grid;place-items:center;background:rgba(43,99,170,.13)}.lp-box button.bad span{background:rgba(200,50,50,.13);color:#c23b3b}.lp-box button:focus-visible{outline:2px solid currentColor}.lp-box .ico{width:24px;height:24px}.lp-on{position:relative;box-shadow:0 0 0 2px var(--accent,#2b63aa);border-radius:10px}
+{const st=document.createElement("style");st.textContent=`#lpMenu{position:fixed;inset:0;z-index:9999;background:rgba(15,25,45,.28)}.lp-box{position:absolute;background:var(--surface,#fff);color:var(--ink,#16203a);border-radius:18px;padding:10px 12px;box-shadow:0 12px 34px rgba(10,20,45,.32);text-align:center;max-width:calc(100vw - 16px)}.lp-box>b{display:block;font-size:13px;margin-bottom:8px}.lp-box>div{display:grid;grid-template-columns:repeat(3,minmax(84px,1fr));gap:10px 6px;justify-items:center}.srow .btn .ico{width:19px;height:19px}.srow .btn{gap:6px;border-radius:999px;padding-inline:14px}.lp-box button{all:unset;cursor:pointer;min-width:78px;display:grid;justify-items:center;gap:5px;font-size:13px;font-weight:600;padding:4px 2px;border-radius:12px}.lp-box button span{width:50px;height:50px;border-radius:50%;display:grid;place-items:center;background:rgba(43,99,170,.13)}.lp-box button.bad span{background:rgba(200,50,50,.13);color:#c23b3b}.lp-box button:focus-visible{outline:2px solid currentColor}.lp-box .ico{width:24px;height:24px}.lp-on{position:relative;box-shadow:0 0 0 2px var(--accent,#2b63aa);border-radius:10px}
 #lpMenu,#lpMenu *,.lp-hold body,.lp-hold body *{-webkit-user-select:none!important;user-select:none!important;-webkit-touch-callout:none!important}
 @media (pointer:coarse){.bappt *,:is(.row,.drow):has(${LPACT}) *{-webkit-user-select:none!important;user-select:none!important;-webkit-touch-callout:none}.bappt,:is(.row,.drow):is(${LPACT}),:is(.row,.drow):has(${LPACT}){-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}}`;document.head.append(st)}
 document.addEventListener("pointerdown",e=>{if(e.button>0||e.target.closest("#lpMenu"))return;LPDOWN=true;LPHELD=false;clearTimeout(LP?.t);const h=lpAppt(e.target);if(h&&e.pointerType!=="mouse")document.documentElement.classList.add("lp-hold");LP=h?{x:e.clientX,y:e.clientY,t:setTimeout(()=>lpOpen((!h.r.isConnected&&lpAppt(document.elementFromPoint(e.clientX,e.clientY)))||h),480)}:null},true);
@@ -5368,6 +5414,8 @@ document.addEventListener("click",async e=>{
     case "makeLogin":sheetLogin(id);break;
     case "saveLogin":guard(t,()=>createLogin(id,normUser(val("lg_user"))));break;
     case "sellPack":sheetSellPack(id);break;
+    case "conv":sheetConv(id||null,t.dataset.pid,t.dataset.k);break;
+    case "convSave":guard(t,convSave);break;
     case "newRate":sheetRate(id,null);break;
     case "editPackUse":sheetPackUse(id,t.dataset.k);break;
     case "savePackUse":guard(t,()=>savePackUse(id,t.dataset.k));break;
