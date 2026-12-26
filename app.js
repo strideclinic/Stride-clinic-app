@@ -12,7 +12,7 @@ let CFG=window.STRIDE_FIREBASE_CONFIG||{};
 const DOMAIN="users.stride-clinic.app";
 const USER_RE=/^[a-z0-9._\-]{3,30}$/;
 const LOG_KEEP_DAYS=60,LOG_LIVE_DAYS=14;
-const APP_VERSION="25 ديسمبر · 229";
+const APP_VERSION="26 ديسمبر · 230";
 /* ---------- state ---------- */
 const S={db:null,auth:null,uid:null,profile:null,role:null,mySid:null,settingUp:false,setupDone:null,
   staff:{},types:[],prices:{},pdir:{},patients:{},log:{},config:null,users:{},usernames:{},myUsername:"",
@@ -950,14 +950,16 @@ function pfDiff(a,b){const out=[],keys=new Set([...Object.keys(a.sel),...Object.
   return out}
 async function planSave(){const s=PL.s;s.notes=s.notes.filter(r=>r.date||r.note||(r.g||[]).some(Boolean));const diff=pfDiff(PL.orig,s);
   if(!diff.length&&JSON.stringify(PL.orig)!==JSON.stringify(s))diff.push(JSON.stringify(PL.orig.custom||[])!==JSON.stringify(s.custom||[])?"عدّل الإضافات":"تعديلات في البرنامج");
-  if(!diff.length){const pn=(s.custom||[]).filter(x=>x.pending).length;if(pn&&S.role==="owner")return setErr(`فيه ${pn} حاجة مستنية موافقتك فوق، دوس «وافق».`);return toast("✓ محفوظ، كل حاجة متسجّلة")}
+  if(!diff.length){const pn=(s.custom||[]).filter(x=>x.pending).length;if(pn&&S.role==="owner")return setErr(`فيه ${pn} حاجة مستنية موافقتك فوق، دوس «وافق».`);toast("✓ محفوظ، كل حاجة متسجّلة");return planDone()}
   const me=meName(),at=Date.now(),ch={by:S.mySid||S.role,name:me,at,what:diff.slice(0,12).join(" · ")+(diff.length>12?` · و${diff.length-12} كمان`:"")};
   const pendN=(s.custom||[]).filter(x=>x.pending).length,newPend=(s.custom||[]).filter(x=>x.pending&&!(PL.orig.custom||[]).some(o=>o.n===x.n&&o.c===x.c&&o.r===x.r));
   if(newPend.length)alertOwner(`${me} عايز يضيف للبرنامج`,`${PL.name}: ${newPend.map(x=>x.n).join("، ")} · مستني موافقتك`,4);
   const PB={pid:PL.pid,name:PL.name,sel:s.sel,goals:s.goals,notes:s.notes,dx:s.dx,other:s.other,custom:s.custom||[],hep:s.hep,pendN,updatedAt:at,updatedBy:S.mySid||S.role,updatedName:me,...(PL.d.createdAt?{}:{createdAt:at,createdName:me}),changes:firebase.firestore.FieldValue.arrayUnion(ch)};
   await S.db.doc("plans/"+PL.pid).set(PB,{mergeFields:Object.keys(PB)}); // whole fields: with a deep merge a removed exercise came back
   if(S.role!=="owner")alertOwner(`${me} عدّل البرنامج`,`${PL.name}: ${diff.length} تعديل`,3);
-  toast("البرنامج اتحفظ ✓");if(S.role==="doctor"){closeSheet();S.tab=defaultTab();render();window.scrollTo(0,0)}else sheetPlan(PL.pid,PL.name)}
+  toast("البرنامج اتحفظ ✓");planDone()}
+/* حفظ = save and close the program, for everyone */
+function planDone(){closeSheet();if(S.role==="doctor"){S.tab=defaultTab();render();window.scrollTo(0,0)}else render()}
 async function planComment(){const text=val("pl_c").trim();if(!text)return setErr("اكتب الكومنت الأول");const me=meName();
   await S.db.doc("plans/"+PL.pid).set({pid:PL.pid,name:PL.name,comments:firebase.firestore.FieldValue.arrayUnion({id:randId(),by:S.mySid||S.role,name:me,at:Date.now(),text}),lastCommentAt:Date.now()},{merge:true});
   if(S.role!=="owner")alertOwner(`كومنت جديد من ${me}`,`على برنامج ${PL.name}`,3);toast("الكومنت اتبعت ✓");if(S.role==="doctor"){closeSheet();S.tab=defaultTab();render();window.scrollTo(0,0)}else await sheetPlan(PL.pid,PL.name)}
