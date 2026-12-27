@@ -56,7 +56,7 @@ function build(jsPDF,spec,A){
   const furniture=()=>{
     if(A.wm){const disk=489.6,s=disk/(A.wmDisk||A.wm.w),w=A.wm.w*s,h=A.wm.h*s,cx=PW/2,cy=PH/2-10;
       const ox=((A.wmCx??A.wm.w/2)-A.wm.w/2)*s,oy=((A.wmCy??A.wm.h/2)-A.wm.h/2)*s;
-      d.addImage(A.wm.d,"PNG",cx-w/2-ox,cy-h/2-oy,w,h,"wm","FAST")}
+      const gs=d.GState?new d.GState({opacity:.35}):null;if(gs)d.setGState(gs);d.addImage(A.wm.d,"PNG",cx-w/2-ox,cy-h/2-oy,w,h,"wm","FAST");if(gs)d.setGState(new d.GState({opacity:1}))}
     if(A.head){const w=147.2,h=w*A.head.h/A.head.w;d.addImage(A.head.d,"PNG",(PW-w)/2,46.5,w,h,"hd","FAST")}
     if(A.foot){const w=173.5,h=w*A.foot.h/A.foot.w;d.addImage(A.foot.d,"PNG",(PW-w)/2,PH-74.6,w,h,"ft","FAST")}
     d.setDrawColor(0);d.setLineWidth(1.8);d.rect(12,12,PW-24,PH-24);d.setLineWidth(0.7);d.rect(16.5,16.5,PW-33,PH-33);

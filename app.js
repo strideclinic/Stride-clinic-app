@@ -12,7 +12,7 @@ let CFG=window.STRIDE_FIREBASE_CONFIG||{};
 const DOMAIN="users.stride-clinic.app";
 const USER_RE=/^[a-z0-9._\-]{3,30}$/;
 const LOG_KEEP_DAYS=60,LOG_LIVE_DAYS=14;
-const APP_VERSION="27 ديسمبر · 231";
+const APP_VERSION="27 ديسمبر · 232";
 /* ---------- state ---------- */
 const S={db:null,auth:null,uid:null,profile:null,role:null,mySid:null,settingUp:false,setupDone:null,
   staff:{},types:[],prices:{},pdir:{},patients:{},log:{},config:null,users:{},usernames:{},myUsername:"",
@@ -632,7 +632,7 @@ function dailyRevText(m){const L=dailyRows(m),E=extCenter(m),R=revenue(m),n=v=>M
 async function dailyRevPdf(m,btn){const label=btn?.textContent;if(btn){btn.disabled=true;btn.textContent="بيجهّز…"}
   try{await loadScript("vendor/jspdf.umd.min.js");const {jsPDF}=window.jspdf;const d=new jsPDF({unit:"mm",format:"a4"});const [fr,fb]=await Promise.all([b64("fonts/Amiri-Regular.ttf"),b64("fonts/Amiri-Bold.ttf")]);
     d.addFileToVFS("ar.ttf",fr);d.addFont("ar.ttf","ar","normal");d.addFileToVFS("arb.ttf",fb);d.addFont("arb.ttf","ar","bold");let wm=null;try{wm=await imgData("icons/watermark.png")}catch(e){}
-    const deco=()=>{if(wm){const w=110,h=w*wm.h/wm.w;d.addImage(wm.d,"PNG",(210-w)/2,(297-h)/2,w,h,undefined,"FAST")}};deco();
+    const deco=()=>{if(wm){const w=110,h=w*wm.h/wm.w;try{d.setGState(new d.GState({opacity:.3}))}catch(e){}d.addImage(wm.d,"PNG",(210-w)/2,(297-h)/2,w,h,undefined,"FAST");try{d.setGState(new d.GState({opacity:1}))}catch(e){}}};deco();
     const L=dailyRows(m),E=extCenter(m),R=revenue(m),n=v=>Math.round(v||0).toLocaleString("en-US");const X=[196,140,108,76,44];
     d.setFont("ar","bold");d.setFontSize(16);d.text(`تقرير الإيراد اليومي · ${monthLabel(m)}`,196,18,{align:"right"});
     let y=30;const row=(c,b,fill)=>{if(y>280){d.addPage();deco();y=20}if(fill){d.setFillColor(232,236,244);d.rect(14,y-5,182,7.5,"F")}d.setFont("ar",b?"bold":"normal");d.setFontSize(11);c.forEach((t,i)=>d.text(String(t),X[i],y,{align:"right"}));d.setDrawColor(220);d.line(14,y+2.5,196,y+2.5);y+=7.5};
@@ -974,7 +974,7 @@ async function pfPdf(){await loadScript("vendor/jspdf.umd.min.js");const {jsPDF}
   const [fr,fb]=await Promise.all([b64("fonts/Amiri-Regular.ttf"),b64("fonts/Amiri-Bold.ttf")]);d.addFileToVFS("ar.ttf",fr);d.addFont("ar.ttf","ar","normal");d.addFileToVFS("arb.ttf",fb);d.addFont("arb.ttf","ar","bold");
   let wm=null;try{wm=await imgData("icons/watermark.png")}catch(e){}
   const PW=297,PH=210,L=8,R=PW-8,W=R-L,s=PL.s,sel=s.sel;let pg=0;
-  const deco=()=>{if(pg++)d.addPage();if(wm){const w=95,h=w*wm.h/wm.w;d.addImage(wm.d,"PNG",(PW-w)/2,(PH-h)/2,w,h,undefined,"FAST")}};
+  const deco=()=>{if(pg++)d.addPage();if(wm){const w=95,h=w*wm.h/wm.w;try{d.setGState(new d.GState({opacity:.3}))}catch(e){}d.addImage(wm.d,"PNG",(PW-w)/2,(PH-h)/2,w,h,undefined,"FAST");try{d.setGState(new d.GState({opacity:1}))}catch(e){}}};
   const box=(x,y,on)=>{d.setDrawColor(40);d.setLineWidth(0.25);d.rect(x,y-2.4,2.6,2.6);if(on){d.setLineWidth(0.5);d.line(x+0.4,y-1.1,x+1.1,y-0.2);d.line(x+1.1,y-0.2,x+2.4,y-2.2);d.setLineWidth(0.25)}};
   const txt=(t,x,y,o={})=>{d.setFont("helvetica",o.b?"bold":"normal");d.setFontSize(o.s||7.5);d.text(String(t),x,y,o.al?{align:o.al}:undefined)};
   const head=(title)=>{deco();d.setFont("ar","bold");d.setFontSize(12);d.text(`الاسم: ${PL.name}`,R,9,{align:"right"});txt(`•  ${title}`,L+2,9,{b:1,s:10});
@@ -1009,9 +1009,27 @@ async function pfPdf(){await loadScript("vendor/jspdf.umd.min.js");const {jsPDF}
       const ar=/[؀-ۿ]/.test(c);const ls=d.splitTextToSize(c,cols[j]-2).slice(0,Math.max(1,Math.floor(rh/3.4)));
       if(ar){d.setFont("ar","normal");d.setFontSize(8.5);ls.forEach((l,k)=>d.text(l,x+cols[j]-1,yy+4+k*3.4,{align:"right"}))}else ls.forEach((l,k)=>txt(l,j===0?x+cols[j]/2:x+1,yy+4+k*3.4,{b:j===0,s:j===0?9:7.5,al:j===0?"center":undefined}));x+=cols[j]});yy+=rh}
   return d}
-async function shareBlob(blob,name){const file=new File([blob],name,{type:"application/pdf"});
-  if(navigator.canShare&&navigator.canShare({files:[file]})){try{await navigator.share({files:[file],title:name});return}catch(e){if(e&&e.name==="AbortError")return}}
-  const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},3000);toast("الـ PDF اتحفظ")}
+/* every PDF ends here: a screen with the file and buttons. The phone only lets share/open run straight from a tap,
+   and making the file takes a few seconds, so sharing at the end of the work did nothing on the iPhone */
+let PDFR=null;
+function shareBlob(blob,name){pdfReady(blob,name)}
+function pdfReady(blob,name,mime="application/pdf"){const isPdf=mime==="application/pdf";name=String(name||"file").replace(/[\\/:*?"<>|#&']/g,"").trim()||"file";if(isPdf&&!/\.pdf$/i.test(name))name+=".pdf";
+  if(PDFR?.url)URL.revokeObjectURL(PDFR.url);const pb=new Blob([blob],{type:mime}),url=URL.createObjectURL(pb);PDFR={blob:pb,name,url,file:new File([pb],name,{type:mime})};
+  let root=document.getElementById("pdfReady");if(!root){root=document.createElement("div");root.id="pdfReady";document.body.appendChild(root)}
+  const canShare=!!(navigator.canShare&&navigator.canShare({files:[PDFR.file]}));
+  root.innerHTML=`<style>#pdfReady{position:fixed;inset:0;z-index:9999;background:rgba(10,20,45,.72);display:flex;flex-direction:column;padding:calc(env(safe-area-inset-top) + 10px) 10px calc(env(safe-area-inset-bottom) + 10px)}
+  #pdfReady .pr-box{background:var(--card,#fff);color:var(--ink,#14213D);border-radius:16px;display:flex;flex-direction:column;flex:1;min-height:0;overflow:hidden}
+  #pdfReady .pr-top{display:flex;align-items:center;gap:8px;padding:12px 14px;border-bottom:1px solid rgba(0,0,0,.08)}#pdfReady .pr-top b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #pdfReady iframe{flex:1;width:100%;border:0;background:#e9edf3;min-height:0}#pdfReady .pr-bar{display:flex;flex-wrap:wrap;gap:8px;padding:10px 12px}#pdfReady .pr-bar .btn{flex:1 1 30%;justify-content:center}</style>
+  <div class="pr-box"><div class="pr-top"><b>✓ ${isPdf?"الـ PDF جاهز":"الملف جاهز"} · ${esc(name)}</b><button class="btn sm" data-act="pdfClose">قفل</button></div>
+  ${isPdf?`<iframe src="${url}#view=FitH" title="PDF"></iframe>`:`<p class="sub" style="flex:1;padding:16px">دوس «شارك» واختار Files أو Google Drive عشان تحفظ النسخة.</p>`}
+  <div class="pr-bar">${canShare?`<button class="btn primary" data-act="pdfShare">شارك / اطبع / واتساب</button>`:""}${isPdf?`<button class="btn ${canShare?"":"primary"}" data-act="pdfOpen">افتحه</button>`:""}<button class="btn" data-act="pdfSave">نزّله</button></div></div>`;
+  root.hidden=false}
+async function pdfAct(a){const P=PDFR;if(!P)return;
+  if(a==="pdfShare"){try{await navigator.share({files:[P.file],title:P.name})}catch(e){if(e?.name!=="AbortError")toast("المشاركة ما اشتغلتش، جرّب «افتحه»")}}
+  else if(a==="pdfOpen"){const w=window.open(P.url,"_blank");if(!w)location.assign(P.url)}
+  else if(a==="pdfSave"){const x=document.createElement("a");x.href=P.url;x.download=P.name;document.body.appendChild(x);x.click();x.remove();toast("اتنزّل")}
+  else if(a==="pdfClose"){const r=document.getElementById("pdfReady");if(r){r.hidden=true;r.innerHTML=""}URL.revokeObjectURL(P.url);PDFR=null}}
 async function planPdf(btn){const label=btn?.textContent;if(btn){btn.disabled=true;btn.textContent="بيجهّز…"}
   try{const d=await pfPdf();await shareBlob(d.output("blob"),`Program - ${PL.name}.pdf`)}catch(e){console.warn("pdf",e);toast("مقدرتش أعمل الـ PDF، جرب تاني.")}
   finally{if(btn){btn.disabled=false;btn.textContent=label}}}
@@ -1067,7 +1085,7 @@ async function hepSend(){const h=PL.s.hep;if(!h.sex)return toast("اختار ا�
 async function hepPdf(btn){const h=PL.s.hep;if(!h.sex)return toast("اختار الفيديوهات راجل ولا ست الأول");const label=btn?.textContent;if(btn){btn.disabled=true;btn.textContent="بيجهّز…"}
   try{await loadScript("vendor/jspdf.umd.min.js");const {jsPDF}=window.jspdf;const d=new jsPDF({unit:"mm",format:"a4"});
     const [fr,fb]=await Promise.all([b64("fonts/Amiri-Regular.ttf"),b64("fonts/Amiri-Bold.ttf")]);d.addFileToVFS("ar.ttf",fr);d.addFont("ar.ttf","ar","normal");d.addFileToVFS("arb.ttf",fb);d.addFont("arb.ttf","ar","bold");
-    let wm=null;try{wm=await imgData("icons/watermark.png")}catch(e){}const deco=()=>{if(wm){const w=110,hh=w*wm.h/wm.w;d.addImage(wm.d,"PNG",(210-w)/2,(297-hh)/2,w,hh,undefined,"FAST")}};deco();
+    let wm=null;try{wm=await imgData("icons/watermark.png")}catch(e){}const deco=()=>{if(wm){const w=110,hh=w*wm.h/wm.w;try{d.setGState(new d.GState({opacity:.3}))}catch(e){}d.addImage(wm.d,"PNG",(210-w)/2,(297-hh)/2,w,hh,undefined,"FAST");try{d.setGState(new d.GState({opacity:1}))}catch(e){}}};deco();
     d.setFont("ar","bold");d.setFontSize(16);d.text("تمارين البيت",200,18,{align:"right"});d.setFont("ar","normal");d.setFontSize(12);d.text(`${PL.name}  ·  ${dmy(today())}`,200,26,{align:"right"});
     d.setFontSize(10);d.text("دوس على الكلمة الزرقا جنب كل تمرين وهيفتحلك الفيديو بتاعه",200,33,{align:"right"});let y=44;const L=HEP_LIB.flatMap(([,x])=>x).filter(([id])=>h.items[id]?.on);
     L.forEach(([id,n],i)=>{if(y>270){d.addPage();deco();y=20}d.setDrawColor(200);d.roundedRect(10,y-6,190,14,2,2);d.setFont("helvetica","bold");d.setFontSize(12);d.text(`${i+1}. ${n}`,14,y);
@@ -1425,7 +1443,7 @@ async function specPdf(sp){ // jsPDF shapes the Arabic and orders right-to-left 
   const [fr,fb]=await Promise.all([b64("fonts/Amiri-Regular.ttf"),b64("fonts/Amiri-Bold.ttf")]);d.addFileToVFS("ar.ttf",fr);d.addFont("ar.ttf","ar","normal");d.addFileToVFS("arb.ttf",fb);d.addFont("arb.ttf","ar","bold");
   let wm=null,sg=null;try{[wm,sg]=await Promise.all([imgData("icons/watermark.png"),imgData("icons/signature.png")])}catch(e){}
   const PW=210,PH=297,L=16,R=PW-16,W=R-L;let y=0,page=0;
-  const deco=()=>{if(wm){const w=110,h=w*wm.h/wm.w;d.addImage(wm.d,"PNG",(PW-w)/2,(PH-h)/2,w,h,undefined,"FAST")}
+  const deco=()=>{if(wm){const w=110,h=w*wm.h/wm.w;try{d.setGState(new d.GState({opacity:.3}))}catch(e){}d.addImage(wm.d,"PNG",(PW-w)/2,(PH-h)/2,w,h,undefined,"FAST");try{d.setGState(new d.GState({opacity:1}))}catch(e){}}
     d.setFont("ar","normal");d.setFontSize(9);d.setTextColor(90);d.text(`${CLINIC.name} · ${CLINIC.addr}`,PW/2,PH-12,{align:"center"});d.text(CLINIC.phones,PW/2,PH-7,{align:"center"});d.setTextColor(0)};
   const newPage=()=>{if(page++)d.addPage();deco();y=18};newPage();
   d.setFont("ar","bold");d.setFontSize(20);d.text("Stride Clinic",PW/2,y+4,{align:"center"});y+=13;d.setFontSize(15);d.text(sp.title,PW/2,y,{align:"center"});y+=8;
@@ -1902,9 +1920,7 @@ async function mrPdf(btn){const r=mrRead();
     const spec={lang:r.lang,name:r.pname,age:r.age,date:mrDate(r.date,true),referred:r.referred,therapist:r.therapist,
       en:{...r.en,name:r.en.name||r.pname,date:mrDate(r.date,true)},ar:{...r.ar,name:r.ar.name||r.pname,date:mrDate(r.date,false)}};
     const d=window.MedReport.build(jsPDF,spec,{ar,arb,wm,wmDisk:410,wmCx:335,wmCy:346,sg,head,foot});
-    const name=`تقرير ${(r.ar.name||r.pname||r.en.name||"").replace(/[\\/:*?"<>|#&']/g,"").trim()}.pdf`,blob=d.output("blob"),file=new File([blob],name,{type:"application/pdf"});
-    if(navigator.canShare&&navigator.canShare({files:[file]})){try{await navigator.share({files:[file],title:name});return}catch(e){if(e&&e.name==="AbortError")return}}
-    const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},3000);toast("الـ PDF اتحفظ")}
+    pdfReady(d.output("blob"),`تقرير ${r.ar.name||r.pname||r.en.name||""}.pdf`)}
   catch(e){console.warn("medpdf",e);toast("مقدرتش أعمل الـ PDF، جرب تاني.")}
   finally{if(btn){btn.disabled=false;btn.textContent=label}}}
 async function mrSave(){const r=mrRead();if(!r.pid)return setErr("اختار حالة من المرضى عشان التقرير يتحفظ في ملفها");
@@ -2101,21 +2117,15 @@ async function finRepGo(pid){const p=S.patients[pid];if(!p)return;const mode=rad
     head:plan?["البند","عدد الجلسات","سعر الجلسة"]:null,rows:plan?[{label:"جلسات علاج طبيعي",mid:String(PN),price:PP}]:R.map(r=>({label:r.exam?"الكشف":"الجلسة "+arOrd(++n),date:r.date,price:r.price}))}};
   closeSheet();showPrint(mode==="bill"?bill:mode==="rep"?rep:rep+bill)}
 async function pdfOut(btn,how){const sp=PRINTSPEC;if(!sp?.fr)return;const label=btn.textContent;btn.disabled=true;btn.textContent="بيجهّز…";
-  const w=how==="open"?window.open("","_blank"):null; // open the tab while the tap still counts, fill it when the file is ready
-  try{const d=await frPdf(sp.fr),blob=d.output("blob"),url=URL.createObjectURL(new Blob([blob],{type:"application/pdf"}));
-    if(how==="open"){if(w)w.location.href=url;else location.assign(url)}
-    else{const a=document.createElement("a");a.href=url;a.download=`${sp.file}.pdf`;document.body.appendChild(a);a.click();a.remove();toast("اتنزّل في الملفات")}
-    setTimeout(()=>URL.revokeObjectURL(url),60000)}
-  catch(e){console.warn(e);if(w)w.close();toast("مقدرتش أعمل الـ PDF، جرب تاني.")}
+  try{const d=await frPdf(sp.fr);pdfReady(d.output("blob"),`${sp.file}.pdf`)}
+  catch(e){console.warn(e);toast("مقدرتش أعمل الـ PDF، جرب تاني.")}
   finally{btn.disabled=false;btn.textContent=label}}
 function showPrint(html){let root=document.getElementById("printRoot");if(!root){root=document.createElement("div");root.id="printRoot";document.body.appendChild(root)}
   root.innerHTML=`<div class="ptool">${PRINTSPEC?.fr?`<button class="btn primary" data-act="rpOpen">افتح PDF</button><button class="btn" data-act="rpDl">نزّل</button><button class="btn" data-act="rpPdf">شارك / اطبع</button>`:PRINTSPEC?`<button class="btn primary" data-act="rpPdf">نزّل PDF</button><button class="btn" data-act="rpPrint">اطبع</button>`:`<button class="btn primary" data-act="rpPrint">اطبع / احفظ PDF</button>`}<button class="btn" data-act="rpClose">رجوع</button></div>${html}`;root.hidden=false;PRINTSPEC=PRINTSPEC}
 /* a real PDF file from the page on screen: works on the phone too, where printing from the installed app does nothing */
 function loadScript(src){return new Promise((res,rej)=>{const old=document.querySelector(`script[src="${src}"]`);if(old&&old.dataset.ok)return res();const sc=old||document.createElement("script");sc.src=src;sc.onload=()=>{sc.dataset.ok="1";res()};sc.onerror=()=>rej(new Error("load"));if(!old)document.head.appendChild(sc)})}
 async function savePdf(btn){const sp=PRINTSPEC;if(!sp){window.print();return}const label=btn?.textContent;if(btn){btn.disabled=true;btn.textContent="بيجهّز…"}
-  try{const d=sp.fr?await frPdf(sp.fr):await specPdf(sp);const name=`${sp.file}.pdf`,blob=d.output("blob"),file=new File([blob],name,{type:"application/pdf"});
-    if(navigator.canShare&&navigator.canShare({files:[file]})){try{await navigator.share({files:[file],title:sp.file});return}catch(e){if(e&&e.name==="AbortError")return}}
-    const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},3000);toast("الـ PDF اتحفظ")}
+  try{const d=sp.fr?await frPdf(sp.fr):await specPdf(sp);pdfReady(d.output("blob"),`${sp.file}.pdf`)}
   catch(e){console.warn("pdf",e);toast("مقدرتش أعمل الـ PDF، جرب تاني.")}
   finally{if(btn){btn.disabled=false;btn.textContent=label}}}
 function payerPreview(no){PB.from=val("pb_from");PB.to=val("pb_to");const rows=billRows();if(!rows.length)return setErr("مفيش جلسات في الفترة دي");showPrint(payerBillHtml(PB.P,rows,PB.from,PB.to,no))}
@@ -3855,7 +3865,7 @@ function drawPatFile(){const F=PFX;if(!F)return;const st=pfxStats(F.rows),pl=F.p
 async function patFilePdf(btn){const F=PFX;if(!F)return;const label=btn?.textContent;if(btn){btn.disabled=true;btn.textContent="بيجهّز…"}
   try{await loadScript("vendor/jspdf.umd.min.js");const {jsPDF}=window.jspdf;const d=new jsPDF({unit:"mm",format:"a4"});const [fr,fb]=await Promise.all([b64("fonts/Amiri-Regular.ttf"),b64("fonts/Amiri-Bold.ttf")]);
     d.addFileToVFS("ar.ttf",fr);d.addFont("ar.ttf","ar","normal");d.addFileToVFS("arb.ttf",fb);d.addFont("arb.ttf","ar","bold");let wm=null;try{wm=await imgData("icons/watermark.png")}catch(e){}
-    const deco=()=>{if(wm){const w=110,h=w*wm.h/wm.w;d.addImage(wm.d,"PNG",(210-w)/2,(297-h)/2,w,h,undefined,"FAST")}};deco();
+    const deco=()=>{if(wm){const w=110,h=w*wm.h/wm.w;try{d.setGState(new d.GState({opacity:.3}))}catch(e){}d.addImage(wm.d,"PNG",(210-w)/2,(297-h)/2,w,h,undefined,"FAST");try{d.setGState(new d.GState({opacity:1}))}catch(e){}}};deco();
     let y=18;const need=h=>{if(y+h>282){d.addPage();deco();y=18}};
     const line=(t,o={})=>{d.setFont(o.lat?"helvetica":"ar",o.b?"bold":"normal");d.setFontSize(o.s||11);const L=d.splitTextToSize(String(t),o.w||180);L.forEach(x=>{need(6);d.text(x,o.lat?14:196,y,{align:o.lat?"left":"right"});y+=o.s&&o.s>12?7:5.6})};
     const st=pfxStats(F.rows),pl=F.plan;
@@ -5164,9 +5174,7 @@ async function backup(){
   const name=`stride-backup-${today()}${withPhotos?"-photos":""}.json`,blob=new Blob([JSON.stringify(out)],{type:"application/json"}),file=new File([blob],name,{type:"application/json"});
   await S.db.doc("priv/meta").set({lastBackup:Date.now(),lastBackupSize:blob.size},{merge:true});
   const n=Object.values(out.collections).reduce((t,a)=>t+a.length,0);
-  if(navigator.canShare&&navigator.canShare({files:[file]})){try{await navigator.share({files:[file],title:name});say(`اتعملت (${n} سجل). احفظها في Files أو Google Drive.`);return}catch(e){if(e&&e.name==="AbortError"){say("اتعملت، بس متحفظتش. دوس تاني واحفظها.");return}}}
-  const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),5000);
-  say(`اتنزّلت (${n} سجل)${withPhotos?"":" من غير صور الكشف"}.`)}
+  pdfReady(blob,name,"application/json");say(`اتعملت (${n} سجل)${withPhotos?"":" من غير صور الكشف"}. احفظها من «شارك» أو «نزّله».`)}
 let RB=null,RSH=""; // the restore box survives the page redrawing while data comes back
 function setRS(html,add){RSH=add?RSH+html:html;const b=document.getElementById("rsBox");if(b)b.innerHTML=RSH}
 function bkCollections(data){if(data?.collections)return data.collections;const o={}; // older files (before November)
@@ -5576,6 +5584,7 @@ document.addEventListener("click",async e=>{
     case "medReports":sheetMedReport(null,null);break;
     case "mrOpen":sheetMedReport(id,t.dataset.k);break;
     case "mrPdf":mrPdf(t);break;
+    case "pdfShare":case "pdfOpen":case "pdfSave":case "pdfClose":pdfAct(a);break;
     case "mrSave":guard(t,()=>mrSave());break;
     case "mrDel":guard(t,()=>mrDel());break;
     case "mrSample":mrSample();break;
