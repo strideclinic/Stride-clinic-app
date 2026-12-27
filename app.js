@@ -1934,7 +1934,7 @@ async function sheetMedReport(pid,rid){
   <div class="seg" id="mr_show">${MR_SHOW.map(([k,l])=>`<label><input type="checkbox" data-k="${k}" ${r?.show?.[k]===false?"":"checked"}> ${l}</label>`).join("")}</div>
   <div class="seg"><label><input type="radio" name="mr_boxes" value="1" ${r?.boxes===false?"":"checked"}> في مربعات</label><label><input type="radio" name="mr_boxes" value="0" ${r?.boxes===false?"checked":""}> سطور من غير مربعات</label></div>
   <p class="sub" style="margin:0">الخانة الفاضية مش بتطلع في الورقة حتى لو متعلّم عليها.</p>
-  <details class="note"><summary style="cursor:pointer"><b>إزاي تكتب التقرير</b></summary><div style="margin-top:6px;display:grid;gap:3px;direction:rtl">
+  <details class="note"><summary style="cursor:pointer"><b>رموز «الكتابة المتقدمة» (مش لازمة)</b></summary><div style="margin-top:6px;display:grid;gap:3px;direction:rtl">
   <div>سطر آخره <b>:</b> ← عنوان أزرق متنمّر (1. 2. 3.)</div><div>سطر أوله <b>##</b> ← عنوان صغير (زي A. Soft tissue)</div><div>سطر أوله <b>-</b> ← نقطة (النقطة الفاضية مش بتطلع)</div>
   <div>سطر أوله <b>!</b> ← بوكس تحذير أحمر (لو أول سطر فيه آخره : يبقى عنوان البوكس)</div><div>سطور فيها <b>|</b> زي <span dir="ltr">| Phase | Focus |</span> ← جدول، أول سطر هو العناوين</div>
   <div>سطر أوله <b>&gt;</b> ← ملحوظة صغيرة رمادي</div><div>كلمة بين <b>**</b> و<b>**</b> ← تتكتب بولد</div>
