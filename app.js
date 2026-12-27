@@ -12,7 +12,7 @@ let CFG=window.STRIDE_FIREBASE_CONFIG||{};
 const DOMAIN="users.stride-clinic.app";
 const USER_RE=/^[a-z0-9._\-]{3,30}$/;
 const LOG_KEEP_DAYS=60,LOG_LIVE_DAYS=14;
-const APP_VERSION="26 ديسمبر · 230";
+const APP_VERSION="27 ديسمبر · 231";
 /* ---------- state ---------- */
 const S={db:null,auth:null,uid:null,profile:null,role:null,mySid:null,settingUp:false,setupDone:null,
   staff:{},types:[],prices:{},pdir:{},patients:{},log:{},config:null,users:{},usernames:{},myUsername:"",
@@ -2689,7 +2689,7 @@ function vDash(){
   S.dashTeam=team;const cnt=k=>team.filter(x=>x.st===k).length,late=team.filter(x=>x.st==="notyet"&&/متأخر/.test(x.pill)).length;
   const DM=dayMoney(x=>x===d),cash=DM.cash,insta=DM.insta,visa=DM.visa; // sessions paid at the desk + payments, same as the day's close
   const earlyIn=Object.values(S.att).filter(r=>r.date>=addDays(d,-14)&&earlyInPending(r)),early=Object.values(S.att).filter(earlyPending),calls=callsOpen().filter(c=>c.due<=d),unrec=Object.values(S.appts).filter(needsRecord).length;
-  const pplans=Object.values(S.pendPlans||{}).filter(x=>x.pendN>0),pend=early.length+earlyIn.length+calls.length+(unrec?1:0)+pplans.length;
+  const pplans=Object.values(S.pendPlans||{}).filter(x=>x.pendN>0),pend=early.length+earlyIn.length+pplans.length,fol=calls.length+(unrec?1:0); /* «مستني تأكيدك» = only what the owner himself must answer; calls and the desk's confirmations are «متابعة» */
   const tile=(ic,cls,n,l,act,extra="")=>`<button class="dtile" data-act="${act}" ${extra}><span class="dic ${cls}">${ico(ic)}</span><span><b>${n}</b><small>${l}</small></span></button>`;
   const av=s=>`<span class="dav">${esc((s.name||"").replace(/^د\.?\s*/,"").trim().slice(0,1))}</span>`;
   const pr=(ic,cls,t,m,pill,act="",id="")=>`<${act?`button data-act="${act}" data-id="${esc(id)}" data-k="${esc(id)}"`:"div"} class="drow"><span class="dav ${cls}">${ico(ic)}</span><span class="grow"><b>${t}</b><small>${m}</small></span>${pill||""}</${act?"button":"div"}>`;
@@ -2703,6 +2703,7 @@ function vDash(){
     ${tile("appts","p",live.length,"حجوزات النهارده","dToday","")}
     ${tile("cash","g",money(cash+insta+visa),`دخل النهارده${insta?` · InstaPay ${money(insta)}`:""}${visa?` · فيزا ${money(visa)}`:""}`,"todayMoney","")}
     ${tile("bell",pend?"a":"y",pend,"مستني تأكيدك","dGo",'data-k="dPend"')}
+    ${tile("calls",fol?"a":"y",fol,"متابعة","dGo",'data-k="dFollow"')}
   </div>
   <div class="panel" id="dTeam"><h2>الفريق دلوقتي</h2><div class="dlist">${team.map(x=>`<div class="drow" data-act="dAtt" data-sid="${x.s.id}" role="button" tabindex="0" style="cursor:pointer">${av(x.s)}<span class="grow"><b>${esc(x.s.name)}</b><small>${esc(x.txt)}</small></span>${x.pill}<button class="ibtn sm" data-act="msgNew" data-to="${x.s.id}" aria-label="ابعت ملحوظة لـ ${esc(x.s.name)}" title="ملحوظة">${ico("bell")}</button></div>`).join("")||`<p class="sub">مفيش فريق متسجل</p>`}</div></div>
   <div class="panel" id="dPat"><h2>العيانين دلوقتي</h2><div class="dlist">
@@ -2714,9 +2715,11 @@ function vDash(){
     ${early.map(r=>{const id=r.date+"_"+r.staffId;return `<div class="drow"><span class="dav a">${ico("out")}</span><span class="grow"><b>${esc(staffName(r.staffId))} مشي ${r.date===d?"":esc(dayShort(r.date))+" "}${esc(tShow(r.out))}</b><small>قال «المركز مشّاني» · كان لسه عنده ${casesLeft(r)} حالة</small><span class="bar" style="margin-top:6px"><button class="btn sm teal" data-act="earlyOk" data-id="${esc(id)}" data-v="1">أيوه أنا مشّيته</button><button class="btn sm" data-act="earlyOk" data-id="${esc(id)}" data-v="0">لأ، لحد ما مشي</button></span></span></div>`}).join("")}
     ${earlyIn.map(r=>{const id=r.date+"_"+r.staffId;return `<div class="drow"><span class="dav a">${ico("in")}</span><span class="grow"><b>${esc(staffName(r.staffId))} جه ${r.date===d?"":esc(dayShort(r.date))+" "}${esc(tShow(r.in))} بدري</b><small>الميعاد ${esc(tShow(fmtMin(shiftStart(r.staffId,r.date))))} ومفيش حالة قبلها</small><span class="bar" style="margin-top:6px"><button class="btn sm teal" data-act="earlyInOk" data-id="${esc(id)}" data-v="1">أنا قلتله ييجي بدري</button><button class="btn sm" data-act="earlyInOk" data-id="${esc(id)}" data-v="0">لأ، من ميعاده</button></span></span></div>`}).join("")}
     ${pplans.map(x=>{const L=(x.custom||[]).filter(c=>c.pending);return `<button class="drow" data-act="plan" data-id="${esc(x.pid||x.id)}" data-name="${esc(x.name||"")}"><span class="dav a">${ico("program")}</span><span class="grow"><b>إضافة في برنامج ${esc(x.name||"")}</b><small>${esc([...new Set(L.map(c=>c.byName||""))].join("، "))}: ${esc(L.map(c=>c.n).join("، "))}</small></span><span class="pill a">وافق ›</span></button>`}).join("")}
+    ${!pend?`<p class="sub" style="margin:0">مفيش حاجة مستنية تأكيدك.</p>`:""}</div></div>
+  <div class="panel" id="dFollow"><h2>متابعة</h2><div class="dlist">
     ${calls.length?pr("calls","a",`${calls.length} مكالمة متابعة النهارده`,esc(calls.slice(0,3).map(callWho).join("، ")),`<span class="pill a">›</span>`,"sGo","calls"):""}
-    ${unrec?pr("review","a",`${unrec} جلسة خلصت ومستنية التأكيد`,"عند ريهام في جلسات اليوم",`<span class="pill a">›</span>`,"sGo","sessions"):""}
-    ${!pend?`<p class="sub" style="margin:0">مفيش حاجة مستنياك.</p>`:""}</div></div>${msgSentPanel()}`;
+    ${unrec?pr("review","a",`${unrec} جلسة خلصت ولسه ريهام مأكدتهاش`,"عند ريهام في جلسات اليوم",`<span class="pill a">›</span>`,"sGo","sessions"):""}
+    ${!fol?`<p class="sub" style="margin:0">مفيش متابعة النهارده.</p>`:""}</div></div>${msgSentPanel()}`;
 }
 /* ---------- doctor's home: today, what needs a comment, this month, and his patients ---------- */
 const PERMS=[["senior","يوصله كل إشعارات الحالات","مين وصل، مين دخل مع مين، مين لغى، مين مستني، ومين خرج من غير كومنت"],["msgs","يبعت ملحوظات للدكاترة","ملحوظة لدكتور أو للدكاترة كلهم، من غير رد"],["appts","كل الحجوزات","جدول كل الدكاترة، من غير أسعار"],["files","كل ملفات العيانين","الملف والبرنامج والجلسات لأي عيان، من غير فلوس"],["notes","تقييمات وكومنتات الدكاترة","كل اللي الدكاترة كتبوه على كل العيانين"],["edits","تعديلات الدكاترة","مين عدّل إيه"]];
