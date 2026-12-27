@@ -118,9 +118,15 @@ function build(jsPDF,spec,A){
   /* ---------- blocks ---------- */
   function infoTable(lang){
     const T=L10N[lang],L=lang==="ar"?spec.ar:spec.en;
-    const rows=[[T.name,L.name||spec.name,T.date,L.date||spec.date],[T.age,spec.age,T.ref,spec.referred],[T.region,L.region,T.ther,spec.therapist]];
-    const cols=[79.4,175.7,73.7,164.4],pad=5,size=9.5,lead=12.5;
-    for(const r of rows){
+    /* each field shows only when it is ticked (spec.show) and has something in it; boxes:false = plain lines */
+    const on=k=>!spec.show||spec.show[k]!==false;
+    const pairs=[["name",T.name,L.name||spec.name],["date",T.date,L.date||spec.date],["age",T.age,spec.age],["ref",T.ref,spec.referred],["region",T.region,L.region],["ther",T.ther,spec.therapist]]
+      .filter(p=>on(p[0])&&String(p[2]||"").trim());
+    if(!pairs.length)return;
+    if(spec.boxes===false){pairs.forEach(p=>para(`**${p[1]}:** ${p[2]}`,{size:10,lead:15,after:0}));y+=8;return}
+    const rows=[];for(let i=0;i<pairs.length;i+=2)rows.push(pairs[i+1]?[pairs[i][1],pairs[i][2],pairs[i+1][1],pairs[i+1][2]]:[pairs[i][1],pairs[i][2]]);
+    const pad=5,size=9.5,lead=12.5;
+    for(const r of rows){const cols=r.length===4?[79.4,175.7,73.7,164.4]:[79.4,413.8];
       const cellLines=r.map((v,i)=>wrap(runs(v||""),cols[i]-2*pad,size,i%2===0));
       const h=Math.max(...cellLines.map(l=>Math.max(1,l.length)))*lead+2*pad;fit(h);
       let x=rtl?PW-MR:ML;

@@ -12,7 +12,7 @@ let CFG=window.STRIDE_FIREBASE_CONFIG||{};
 const DOMAIN="users.stride-clinic.app";
 const USER_RE=/^[a-z0-9._\-]{3,30}$/;
 const LOG_KEEP_DAYS=60,LOG_LIVE_DAYS=14;
-const APP_VERSION="27 ديسمبر · 232";
+const APP_VERSION="27 ديسمبر · 233";
 /* ---------- state ---------- */
 const S={db:null,auth:null,uid:null,profile:null,role:null,mySid:null,settingUp:false,setupDone:null,
   staff:{},types:[],prices:{},pdir:{},patients:{},log:{},config:null,users:{},usernames:{},myUsername:"",
@@ -1018,7 +1018,7 @@ function pdfReady(blob,name,mime="application/pdf"){const isPdf=mime==="applicat
   let root=document.getElementById("pdfReady");if(!root){root=document.createElement("div");root.id="pdfReady";document.body.appendChild(root)}
   const canShare=!!(navigator.canShare&&navigator.canShare({files:[PDFR.file]}));
   root.innerHTML=`<style>#pdfReady{position:fixed;inset:0;z-index:9999;background:rgba(10,20,45,.72);display:flex;flex-direction:column;padding:calc(env(safe-area-inset-top) + 10px) 10px calc(env(safe-area-inset-bottom) + 10px)}
-  #pdfReady .pr-box{background:var(--card,#fff);color:var(--ink,#14213D);border-radius:16px;display:flex;flex-direction:column;flex:1;min-height:0;overflow:hidden}
+  #pdfReady .pr-box{background:#fff;color:#14213D;border-radius:16px;display:flex;flex-direction:column;flex:1;min-height:0;overflow:hidden}
   #pdfReady .pr-top{display:flex;align-items:center;gap:8px;padding:12px 14px;border-bottom:1px solid rgba(0,0,0,.08)}#pdfReady .pr-top b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   #pdfReady iframe{flex:1;width:100%;border:0;background:#e9edf3;min-height:0}#pdfReady .pr-bar{display:flex;flex-wrap:wrap;gap:8px;padding:10px 12px}#pdfReady .pr-bar .btn{flex:1 1 30%;justify-content:center}</style>
   <div class="pr-box"><div class="pr-top"><b>✓ ${isPdf?"الـ PDF جاهز":"الملف جاهز"} · ${esc(name)}</b><button class="btn sm" data-act="pdfClose">قفل</button></div>
@@ -1448,14 +1448,14 @@ async function specPdf(sp){ // jsPDF shapes the Arabic and orders right-to-left 
   const newPage=()=>{if(page++)d.addPage();deco();y=18};newPage();
   d.setFont("ar","bold");d.setFontSize(20);d.text("Stride Clinic",PW/2,y+4,{align:"center"});y+=13;d.setFontSize(15);d.text(sp.title,PW/2,y,{align:"center"});y+=8;
   const fit=h=>{if(y+h>PH-22)newPage()};
-  for(const s of sp.secs){fit(22);d.setFont("ar","bold");d.setFontSize(13);d.text(s.title,R,y+4,{align:"right"});y+=8;
+  for(const s of sp.secs){fit(22);if(s.title){d.setFont("ar","bold");d.setFontSize(13);d.text(s.title,R,y+4,{align:"right"});y+=8}
     const tw=s.w.reduce((a,b)=>a+b,0),cw=s.w.map(x=>x/tw*W);
     const row=(cells,head,bold)=>{d.setFont("ar",head||bold?"bold":"normal");d.setFontSize(11);const lines=cells.map((c,i)=>d.splitTextToSize(String(c??""),cw[i]-4));const h=Math.max(...lines.map(l=>l.length))*5+3;fit(h);
       let x=R;cells.forEach((c,i)=>{const w=cw[i];if(head||bold){d.setFillColor(head?226:240,head?232:243,head?240:247);d.rect(x-w,y,w,h,"F")}d.setDrawColor(150);d.rect(x-w,y,w,h);
         lines[i].forEach((t,k)=>d.text(t,x-2,y+5+k*5,{align:"right"}));x-=w});y+=h};
-    row(s.head,true);for(const r of s.rows)Array.isArray(r)?row(r):row(r.cells,false,true);if(s.foot)row(s.foot,false,true);
+    if(s.head)row(s.head,true);for(const r of s.rows)Array.isArray(r)?row(r):row(r.cells,false,true);if(s.foot)row(s.foot,false,true);
     if(s.note){d.setFont("ar","normal");d.setFontSize(10);fit(6);d.text(s.note,R,y+4,{align:"right"});y+=6}y+=4}
-  fit(30);d.setFont("ar","normal");d.setFontSize(10);d.text(sp.foot,R,y+4,{align:"right"});y+=6;if(sg){const w=40,h=w*sg.h/sg.w;d.addImage(sg.d,"PNG",L,y,w,h)}
+  fit(30);d.setFont("ar","normal");d.setFontSize(10);if(sp.foot)d.text(sp.foot,R,y+4,{align:"right"});y+=6;if(sg){const w=40,h=w*sg.h/sg.w;d.addImage(sg.d,"PNG",L,y,w,h)}
   return d}
 /* «مرتبي»: each person sees only their final salary for months that are over, and whether a bonus is in it */
 function vMyPay(){const list=Object.values(S.mypay||{}).sort((a,b)=>(b.month||"").localeCompare(a.month||""));
@@ -1791,10 +1791,17 @@ function reportHtml(){
   </td></tr></tbody></table>
   <div class="rfoot" dir="rtl"><div>${CLINIC.name}</div><div>${CLINIC.addr}</div><div dir="ltr">${CLINIC.phones}</div></div></div>`;
 }
+function rpSpec(){const p=S.patients[RP.pid]||{},en=RP.lang==="en",L=rowLabels(),total=RP.rows.reduce((s,r)=>s+num(r.price),0);
+  const info=[[en?"Patient Name":"الاسم",p.name],[en?"Diagnosis":"التشخيص",RP.diag],[en?"Plan":"الخطة العلاجية",RP.plan]].filter(x=>String(x[1]||"").trim());
+  const secs=[];if(info.length)secs.push({title:"",w:[1.2,3],head:null,rows:info});
+  const body=String(RP.body||"").split("\n").map(x=>x.trim()).filter(Boolean);if(body.length)secs.push({title:en?"Report":"التقرير",w:[1],head:null,rows:body.map(x=>[x.replace(/^-\s*/,"• ").replace(/\s*[:：]\s*$/,"")])});
+  if(RP.showTable&&RP.rows.length)secs.push({title:"",w:RP.showPrices?[1.6,1.6,1.2]:[1.6,1.6],head:[en?"Session":"رقم الجلسة",en?"Date":"تاريخ الجلسة",...(RP.showPrices?[en?"Price":"سعر الجلسة"]:[])],
+    rows:RP.rows.map((r,i)=>[L[i],dmy(r.date),...(RP.showPrices?[num(r.price)]:[])]),foot:RP.showPrices&&RP.showTotal?[en?"Total":"الإجمالي","",total]:null});
+  return{title:RP.title||"",file:`${RP.title||"تقرير"} - ${p.name||""}`,foot:"",secs}}
 function rpPreview(){
   readReportForm();if(RP.showTable&&!RP.rows.length&&!RP.body.trim())return setErr("مفيش جلسات ولا كلام في التقرير");
   let root=document.getElementById("printRoot");if(!root){root=document.createElement("div");root.id="printRoot";document.body.appendChild(root)}
-  root.innerHTML=`<div class="ptool"><button class="btn primary" data-act="rpPrint">اطبع / احفظ PDF</button><button class="btn" data-act="rpClose">رجوع</button></div>${reportHtml()}`;root.hidden=false;
+  PRINTSPEC=rpSpec();root.innerHTML=`<div class="ptool"><button class="btn primary" data-act="rpPdf">PDF (اطبع / شارك)</button><button class="btn" data-act="rpClose">رجوع</button></div>${reportHtml()}`;root.hidden=false;
 }
 async function rpSave(id){
   readReportForm();const p=S.patients[RP.pid];const keep=["lang","title","diag","plan","body","showTable","showPrices","showTotal","from","to","typeId","withExam","startN"];
@@ -1849,6 +1856,7 @@ const MR_TYPES={
     en:{title:"Session Attendance Report",body:d=>`This is to certify that the above patient attended a physiotherapy session at Stride Clinic on ${d}.\n\nComplaint:\n- \n\nRecommendations:\n- `},
     ar:{title:"إفادة حضور جلسة",body:d=>`نفيد بأن المريض المذكور أعلاه حضر جلسة علاج طبيعي بمركز خطوات (Stride Clinic) بتاريخ ${d}.\n\nالشكوى:\n- \n\nالتوصيات:\n- `}}};
 let MR={pid:null,rid:null,list:[],type:"treat",applied:{}};
+const MR_SHOW=[["name","الاسم"],["date","التاريخ"],["age","السن"],["ref","محوّل من"],["region","المنطقة"],["ther","المعالج"]];
 const mrCan=()=>["owner","secretary","doctor"].includes(S.role);
 /* patients come from the shared directory so doctors can pick too (no phones or money in it) */
 function mrLabel(pid){const n=S.pdir?.[pid]?.name||S.patients?.[pid]?.name||"",ph=S.patients?.[pid]?.phone;return ph?`${n} — ${ph}`:n}
@@ -1867,14 +1875,47 @@ function mrLangBlock(k,r){const L=r?.[k]||{},en=k==="en",dir=en?"ltr":"rtl";
   <label class="f">${en?"المنطقة (Region)":"المنطقة"}<input id="mr_${k}_region" dir="${dir}" value="${esc(L.region||"")}"></label></div>
   <label class="f">العنوان<input id="mr_${k}_title" dir="${dir}" value="${esc(L.title||"")}"></label>
   <label class="f">سطر تحت العنوان (التشخيص باختصار)<input id="mr_${k}_sub" dir="${dir}" value="${esc(L.sub||"")}"></label>
-  <label class="f">التقرير<textarea id="mr_${k}_body" dir="${dir}" style="min-height:240px;font-size:15px;line-height:1.6">${esc(L.body||"")}</textarea></label></div>`}
+  <label class="f">التقرير: كل جزء ليه عنوان (بيطلع أزرق ومترقّم 1، 2، 3) وتحته الكلام، وكل سطر بيبقى نقطة</label>
+  <div class="mrsecs" id="mr_${k}_secs" data-l="${k}" dir="${dir}" style="display:grid;gap:10px"></div>
+  <button class="btn" type="button" data-mrsec="add" data-l="${k}">+ ضيف جزء</button>
+  <details><summary class="sub" style="cursor:pointer">كتابة متقدمة (نص حر بالرموز: جدول، تحذير، ملحوظة)</summary>
+  <textarea id="mr_${k}_body" dir="${dir}" style="min-height:200px;font-size:15px;line-height:1.6;margin-top:6px">${esc(L.body||"")}</textarea></details></div>`}
+/* the report as parts: a heading box and a text box each, written into the same text the PDF reads */
+const MR_MARK=/^\s*[-!|>#]/;
+function mrSecParse(body){const out=[];let cur=null;
+  for(const raw of String(body||"").split("\n")){const ln=raw.trimEnd(),t=ln.trim();
+    const head=/^#\s+/.test(t)&&!/^##/.test(t)?t.replace(/^#\s+/,""):(!/^[!|>-]/.test(t)&&/[:：]$/.test(t)?t.replace(/\s*[:：]$/,""):null);
+    if(head!==null){cur={h:head,t:[]};out.push(cur);continue}
+    if(!cur){cur={h:"",t:[]};out.push(cur)}
+    cur.t.push(cur.h&&/^-\s?/.test(t)?t.replace(/^-\s?/,""):ln)}
+  out.forEach(x=>{while(x.t.length&&!x.t[x.t.length-1].trim())x.t.pop();while(x.t.length&&!x.t[0].trim())x.t.shift();x.t=x.t.join("\n")});
+  return out.filter(x=>x.h||x.t)}
+function mrSecSer(list){return list.filter(x=>x.h.trim()||x.t.trim()).map(x=>{const lines=x.t.split("\n");
+  return (x.h.trim()?x.h.trim()+":\n":"")+lines.map(l=>!x.h.trim()||!l.trim()||MR_MARK.test(l)?l:"- "+l.trim()).join("\n")}).join("\n\n")}
+function mrSecRender(k,given){const box=document.getElementById(`mr_${k}_secs`),ta=document.getElementById(`mr_${k}_body`);if(!box||!ta)return;
+  const en=k==="en",list=given||mrSecParse(ta.value);if(!list.length)list.push({h:"",t:""});
+  box.innerHTML=list.map((x,i)=>`<div class="panel mrsec" style="gap:6px;padding:10px">
+    <div style="display:flex;gap:6px;align-items:center"><input class="mrs-h" value="${esc(x.h)}" placeholder="${en?"Heading, e.g. Diagnosis":"العنوان، مثلاً التشخيص"}" style="flex:1;font-weight:700">
+    <button class="btn sm" type="button" data-mrsec="up" data-l="${k}" data-i="${i}" aria-label="لفوق" ${i?"":"disabled"}>↑</button><button class="btn sm" type="button" data-mrsec="down" data-l="${k}" data-i="${i}" aria-label="لتحت" ${i<list.length-1?"":"disabled"}>↓</button><button class="btn sm danger" type="button" data-mrsec="del" data-l="${k}" data-i="${i}" aria-label="امسح">✕</button></div>
+    <textarea class="mrs-t" placeholder="${en?"One line per point":"اكتب الكلام، كل سطر نقطة"}" style="min-height:90px;font-size:15px;line-height:1.6">${esc(x.t)}</textarea></div>`).join("")}
+function mrSecRead(k){return [...document.querySelectorAll(`#mr_${k}_secs .mrsec`)].map(el=>({h:el.querySelector(".mrs-h").value,t:el.querySelector(".mrs-t").value}))}
+function mrSecSync(k){const ta=document.getElementById(`mr_${k}_body`);if(ta)ta.value=mrSecSer(mrSecRead(k))}
+function mrSecWire(sh){
+  sh.addEventListener("input",e=>{const b=e.target.closest(".mrsecs");if(b)mrSecSync(b.dataset.l)});
+  ["en","ar"].forEach(k=>document.getElementById(`mr_${k}_body`)?.addEventListener("change",()=>mrSecRender(k)));
+  sh.addEventListener("click",e=>{const t=e.target.closest("[data-mrsec]");if(!t)return;e.preventDefault();const k=t.dataset.l,i=+t.dataset.i,list=mrSecRead(k);
+    if(t.dataset.mrsec==="add")list.push({h:"",t:""});
+    else if(t.dataset.mrsec==="del"){if((list[i].h+list[i].t).trim()&&!confirm("تمسح الجزء ده؟"))return;list.splice(i,1)}
+    else{const j=t.dataset.mrsec==="up"?i-1:i+1;if(j<0||j>=list.length)return;[list[i],list[j]]=[list[j],list[i]]}
+    const ta=document.getElementById(`mr_${k}_body`);ta.value=mrSecSer(list);
+    mrSecRender(k,list);if(t.dataset.mrsec==="add"){const all=document.querySelectorAll(`#mr_${k}_secs .mrs-h`);all[all.length-1]?.focus()}})}
 /* put the chosen kind's title and skeleton in, without wiping what someone already wrote */
 function mrApply(type,ask){const date=document.getElementById("mr_date")?.value||today();
   const T=MR_TYPES[type],allTitles=Object.values(MR_TYPES).flatMap(t=>[t.en.title,t.ar.title]);
   for(const k of ["en","ar"]){const b=document.getElementById(`mr_${k}_body`),ti=document.getElementById(`mr_${k}_title`);if(!b)continue;
     const fresh=T[k].body(mrDate(date,k==="en")),cur=b.value.trim(),untouched=!cur||cur===(MR.applied[k]||"").trim();
     if(untouched||(ask&&confirm(`تحط قالب «${T.l}» مكان الكلام ${k==="en"?"الإنجليزي":"العربي"} اللي مكتوب؟`))){b.value=fresh;MR.applied[k]=fresh}
-    if(!ti.value.trim()||allTitles.includes(ti.value.trim()))ti.value=T[k].title}}
+    if(!ti.value.trim()||allTitles.includes(ti.value.trim()))ti.value=T[k].title;mrSecRender(k)}}
 async function sheetMedReport(pid,rid){
   MR={pid:pid||null,rid:null,list:[],type:"treat",applied:{}};
   if(pid)MR.list=await mrLoad(pid);
@@ -1889,6 +1930,10 @@ async function sheetMedReport(pid,rid){
   <div class="seg">${[["both","عربي وإنجليزي"],["ar","عربي بس"],["en","English بس"]].map(([v,l])=>`<label><input type="radio" name="mr_lang" value="${v}" ${lang===v?"checked":""}> ${l}</label>`).join("")}</div>
   <div class="grid2"><label class="f">التاريخ<input id="mr_date" type="date" value="${esc(r?.date||today())}"></label><label class="f">السن<input id="mr_age" inputmode="numeric" value="${esc(r?.age||"")}"></label>
   <label class="f">محوّل من<input id="mr_ref" value="${esc(r?.referred||"")}"></label><label class="f">المعالج<input id="mr_ther" dir="ltr" value="${esc(r?.therapist??CLINIC.sign)}"></label></div>
+  <label class="f">يظهر فوق في التقرير (علّم على اللي عايزه)</label>
+  <div class="seg" id="mr_show">${MR_SHOW.map(([k,l])=>`<label><input type="checkbox" data-k="${k}" ${r?.show?.[k]===false?"":"checked"}> ${l}</label>`).join("")}</div>
+  <div class="seg"><label><input type="radio" name="mr_boxes" value="1" ${r?.boxes===false?"":"checked"}> في مربعات</label><label><input type="radio" name="mr_boxes" value="0" ${r?.boxes===false?"checked":""}> سطور من غير مربعات</label></div>
+  <p class="sub" style="margin:0">الخانة الفاضية مش بتطلع في الورقة حتى لو متعلّم عليها.</p>
   <details class="note"><summary style="cursor:pointer"><b>إزاي تكتب التقرير</b></summary><div style="margin-top:6px;display:grid;gap:3px;direction:rtl">
   <div>سطر آخره <b>:</b> ← عنوان أزرق متنمّر (1. 2. 3.)</div><div>سطر أوله <b>##</b> ← عنوان صغير (زي A. Soft tissue)</div><div>سطر أوله <b>-</b> ← نقطة (النقطة الفاضية مش بتطلع)</div>
   <div>سطر أوله <b>!</b> ← بوكس تحذير أحمر (لو أول سطر فيه آخره : يبقى عنوان البوكس)</div><div>سطور فيها <b>|</b> زي <span dir="ltr">| Phase | Focus |</span> ← جدول، أول سطر هو العناوين</div>
@@ -1901,7 +1946,7 @@ async function sheetMedReport(pid,rid){
     sh.querySelectorAll('input[name="mr_lang"]').forEach(x=>x.addEventListener("change",upd));upd();
     sh.querySelectorAll('input[name="mr_type"]').forEach(x=>x.addEventListener("change",()=>{MR.type=radio("mr_type")||"treat";mrApply(MR.type,true)}));
     sh.querySelector("#mr_date").addEventListener("change",()=>mrApply(MR.type,false));
-    if(!r)mrApply(MR.type,false);
+    mrSecWire(sh);if(!r)mrApply(MR.type,false);else{mrSecRender("en");mrSecRender("ar")}
     const pi=sh.querySelector("#mr_pat");const pick=async()=>{const id=mrFind(pi.value);if(id!==MR.pid){MR.rid=null;MR.list=id?await mrLoad(id):[]}MR.pid=id;
       sh.querySelector("#mr_prev").innerHTML=id?mrList(id):(pi.value.trim()?`<div class="note">مش في المرضى. التقرير هيطلع PDF عادي، بس مش هيتحفظ في ملف.</div>`:"");
       const an=sh.querySelector("#mr_ar_name");if(id&&!an.value.trim())an.value=S.pdir[id]?.name||""};
@@ -1909,7 +1954,8 @@ async function sheetMedReport(pid,rid){
 function mrRead(){const g=id=>(document.getElementById(id)?.value||"").trim(),lang=radio("mr_lang")||"both";
   const blk=k=>({name:g(`mr_${k}_name`),region:g(`mr_${k}_region`),title:g(`mr_${k}_title`),sub:g(`mr_${k}_sub`),body:document.getElementById(`mr_${k}_body`)?.value||""});
   const raw=g("mr_pat"),id=mrFind(raw);
-  return{type:radio("mr_type")||"treat",lang,date:g("mr_date")||today(),age:g("mr_age"),referred:g("mr_ref"),therapist:g("mr_ther"),en:blk("en"),ar:blk("ar"),pid:id,pname:id?(S.pdir[id]?.name||""):raw.replace(/\s+—\s+.*$/,"")}}
+  const show={};document.querySelectorAll("#mr_show input[data-k]").forEach(x=>show[x.dataset.k]=x.checked);
+  return{type:radio("mr_type")||"treat",lang,date:g("mr_date")||today(),age:g("mr_age"),referred:g("mr_ref"),therapist:g("mr_ther"),show,boxes:radio("mr_boxes")!=="0",en:blk("en"),ar:blk("ar"),pid:id,pname:id?(S.pdir[id]?.name||""):raw.replace(/\s+—\s+.*$/,"")}}
 function mrDate(iso,en){try{return new Date(iso+"T12:00:00").toLocaleDateString(en?"en-GB":"ar-EG-u-nu-latn",{day:"numeric",month:"long",year:"numeric"})}catch(e){return iso}}
 async function mrPdf(btn){const r=mrRead();
   if(!r.pname&&!r.en.name&&!r.ar.name)return setErr("اختار الحالة الأول");
@@ -1917,14 +1963,14 @@ async function mrPdf(btn){const r=mrRead();
   setErr("");const label=btn?.textContent;if(btn){btn.disabled=true;btn.textContent="بيجهّز…"}
   try{await Promise.all([loadScript("vendor/jspdf.umd.min.js"),loadScript("medreport.js")]);const {jsPDF}=window.jspdf;
     const [ar,arb,wm,sg,head,foot]=await Promise.all([b64("fonts/IBMPlexSansArabic-Regular.ttf"),b64("fonts/IBMPlexSansArabic-Bold.ttf"),imgData("icons/watermark.png"),imgData("icons/signature.png"),imgData("icons/rep-head.png"),imgData("icons/rep-foot.png")]);
-    const spec={lang:r.lang,name:r.pname,age:r.age,date:mrDate(r.date,true),referred:r.referred,therapist:r.therapist,
+    const spec={lang:r.lang,name:r.pname,age:r.age,date:mrDate(r.date,true),referred:r.referred,therapist:r.therapist,show:r.show,boxes:r.boxes,
       en:{...r.en,name:r.en.name||r.pname,date:mrDate(r.date,true)},ar:{...r.ar,name:r.ar.name||r.pname,date:mrDate(r.date,false)}};
     const d=window.MedReport.build(jsPDF,spec,{ar,arb,wm,wmDisk:410,wmCx:335,wmCy:346,sg,head,foot});
     pdfReady(d.output("blob"),`تقرير ${r.ar.name||r.pname||r.en.name||""}.pdf`)}
   catch(e){console.warn("medpdf",e);toast("مقدرتش أعمل الـ PDF، جرب تاني.")}
   finally{if(btn){btn.disabled=false;btn.textContent=label}}}
 async function mrSave(){const r=mrRead();if(!r.pid)return setErr("اختار حالة من المرضى عشان التقرير يتحفظ في ملفها");
-  const same=MR.pid===r.pid&&MR.rid,rec={id:same||randId(),type:r.type,at:Date.now(),by:S.mySid||S.role,byName:meName(),lang:r.lang,date:r.date,age:r.age,referred:r.referred,therapist:r.therapist,en:r.en,ar:r.ar};
+  const same=MR.pid===r.pid&&MR.rid,rec={id:same||randId(),type:r.type,at:Date.now(),by:S.mySid||S.role,byName:meName(),lang:r.lang,date:r.date,age:r.age,referred:r.referred,therapist:r.therapist,show:r.show,boxes:r.boxes,en:r.en,ar:r.ar};
   const fresh=await mrLoad(r.pid),mine=fresh.filter(x=>!x.legacy&&x.id!==rec.id).map(({legacy,...x})=>x);
   await S.db.doc("plans/"+r.pid).set({pid:r.pid,name:r.pname,medReports:[...mine,rec]},{merge:true});
   const leg=S.patients?.[r.pid]?.medReports;if(isAdmin()&&leg?.some(x=>x.id===rec.id))await S.db.doc("patients/"+r.pid).update({medReports:leg.filter(x=>x.id!==rec.id)});
@@ -1996,7 +2042,10 @@ async function sheetPayerBill(id){
 }
 function billRows(){return PB.vs.filter(v=>(v.date||"")>=PB.from&&(v.date||"")<=PB.to).sort((a,b)=>(a.date||"").localeCompare(b.date||"")||(a.patientName||"").localeCompare(b.patientName||""))}
 function payerBillHtml(P,rows,from,to,no){
-  const total=rows.reduce((s,r)=>s+(r.net||0),0);
+  const total=rows.reduce((s,r)=>s+(r.net||0),0),clean=r=>(r.patientName||"").replace(new RegExp("\\s*"+(P.suffix||"$^")+"\\s*$"),"");
+  PRINTSPEC={title:`فاتورة${no?` رقم ${no}`:""}`,file:`فاتورة ${P.name}${no?` رقم ${no}`:""}`,foot:"",secs:[
+    {title:"",w:[1.2,3],head:null,rows:[["إلى",P.name],["الفترة",`من ${dmy(from)} لحد ${dmy(to)}`],["عدد الجلسات",String(rows.length)]]},
+    {title:"",w:[0.6,3,1.8,1.5],head:["م","الاسم","تاريخ الجلسة","سعر الجلسة"],rows:rows.map((r,i)=>[i+1,clean(r),dmy(r.date),Math.round(r.net||0)]),foot:["","الإجمالي","",Math.round(total)]}]};
   return `<div class="a5" dir="rtl"><img class="wm" src="icons/watermark.png" alt="">
   <table class="pg"><thead><tr><td><div class="pgtop"></div></td></tr></thead><tfoot><tr><td><div class="pgbot"></div></td></tr></tfoot><tbody><tr><td>
   <div class="rh">Stride Clinic</div><div class="rtitle">فاتورة${no?` رقم ${no}`:""}</div>
@@ -2027,11 +2076,13 @@ async function sheetFinRep(pid){const p=S.patients[pid];if(!p)return;openSheet(`
   <div class="grid2"><label class="f">الخط<select id="fr_font"><option value="px" ${(txt.font||"px")==="px"?"selected":""}>حديث (IBM Plex)</option><option value="am" ${txt.font==="am"?"selected":""}>نسخ كلاسيك (Amiri)</option></select></label>
     <label class="f">حجم الكلام<select id="fr_fs">${[["0.9","صغير"],["1","عادي"],["1.12","كبير"]].map(([v,l])=>`<option value="${v}" ${String(txt.fs||"1")===v?"selected":""}>${l}</option>`).join("")}</select></label></div>
   <div id="fr_repbox" class="note" style="display:grid;gap:8px"><b>التقرير</b>
-    <label class="f">التشخيص بعد الفحص<textarea id="fr_diag" rows="2">${esc(txt.diag||"")}</textarea></label>
-    <label class="f">بعد الفحص الإكلينيكي والأشعة تبيّن وجود<textarea id="fr_find" rows="2">${esc(txt.find||"")}</textarea></label>
-    <label class="f">الخطة العلاجية<textarea id="fr_plan" rows="2">${esc(txt.plan||"")}</textarea></label>
-    <label class="row" style="grid-template-columns:auto 1fr;align-items:center;cursor:pointer"><input type="checkbox" id="fr_endon" checked style="width:auto"><span class="t">اكتب سطر «وبناءً على ما سبق…» في الآخر</span></label>
-    <span class="sub" id="fr_endnote">«وبناءً على ما سبق، تم عمل <b id="fr_n">0</b> جلسة علاج طبيعي»: العدد من الجلسات اللي متعلّم عليها تحت.</span></div>
+    <span class="sub">علّم على السطر اللي عايزه يظهر. السطر الفاضي مش بيطلع.</span>
+    <label class="row" style="grid-template-columns:auto 1fr;align-items:center;cursor:pointer;padding:0"><input type="checkbox" id="fr_on_name" ${txt.on?.name===false?"":"checked"} style="width:auto"><span class="t"><b>الاسم</b></span></label>
+    <label class="row" style="grid-template-columns:auto 1fr;align-items:center;cursor:pointer;padding:0"><input type="checkbox" id="fr_on_diag" ${txt.on?.diag===false?"":"checked"} style="width:auto"><span class="t"><b>التشخيص بعد الفحص</b></span></label><textarea id="fr_diag" rows="2">${esc(txt.diag||"")}</textarea>
+    <label class="row" style="grid-template-columns:auto 1fr;align-items:center;cursor:pointer;padding:0"><input type="checkbox" id="fr_on_find" ${txt.on?.find===false?"":"checked"} style="width:auto"><span class="t"><b>بعد الفحص الإكلينيكي والأشعة تبيّن وجود</b></span></label><textarea id="fr_find" rows="2">${esc(txt.find||"")}</textarea>
+    <label class="row" style="grid-template-columns:auto 1fr;align-items:center;cursor:pointer;padding:0"><input type="checkbox" id="fr_on_plan" ${txt.on?.plan===false?"":"checked"} style="width:auto"><span class="t"><b>الخطة العلاجية</b></span></label><textarea id="fr_plan" rows="2">${esc(txt.plan||"")}</textarea>
+    <label class="row" style="grid-template-columns:auto 1fr;align-items:center;cursor:pointer;padding:0"><input type="checkbox" id="fr_endon" checked style="width:auto"><span class="t"><b>السطر اللي في الآخر</b> (اكتبه زي ما إنت عايز)</span></label>
+    <textarea id="fr_end" rows="2"></textarea><span class="sub" id="fr_endnote">العدد بيتحط لوحده من الجلسات اللي متعلّم عليها، لحد ما تعدّل الجملة بإيدك.</span></div>
   <div id="fr_billbox" class="note" style="display:grid;gap:8px"><b>البيان</b>
     <label class="f">العنوان<input id="fr_title" value="${esc(txt.title||"بيان أسعار جلسات علاج طبيعي")}"></label>
     <div class="grid2"><label class="f">من<input type="date" id="fr_from" value="${first}"></label><label class="f">لحد<input type="date" id="fr_to" value="${last}"></label></div>
@@ -2042,9 +2093,11 @@ async function sheetFinRep(pid){const p=S.patients[pid];if(!p)return;openSheet(`
   <div class="err" id="formErr"></div><button class="btn primary" data-act="finRepGo" data-id="${pid}">شوفه واطبع / PDF</button>`,
   root=>{const upd=()=>{const m=radio("fr_mode"),pl=radio("fr_kind")==="plan";root.querySelector("#fr_repbox").hidden=m==="bill";root.querySelector("#fr_billbox").hidden=m==="rep"||pl;root.querySelector("#fr_planbox").hidden=!pl||m==="rep";
       const pn=Math.round(num(val("fr_pn"))),pp=Math.round(num(val("fr_pp")));root.querySelector("#fr_ptot").textContent=money(pn*pp);
-      root.querySelector("#fr_endnote").innerHTML=pl?`«وبناءً على ما سبق، نقترح عمل <b>${pn||0}</b> جلسة علاج طبيعي»`:`«وبناءً على ما سبق، تم عمل <b id="fr_n">0</b> جلسة علاج طبيعي»: العدد من الجلسات اللي متعلّم عليها تحت.`;if(pl)return;root.querySelector("#fr_onebox").hidden=radio("fr_pm")!=="one";
-      const R=frRows();root.querySelector("#fr_n").textContent=R.filter(r=>!r.exam).length;root.querySelector("#fr_tot").textContent=money(R.reduce((t,r)=>t+r.price,0))};
-    root.addEventListener("input",upd);root.addEventListener("change",upd);upd()})}
+      const fe=root.querySelector("#fr_end");fe.disabled=!root.querySelector("#fr_endon").checked;
+      if(pl){if(!FR.endEdited)fe.value=`وبناءً على ما سبق، نقترح عمل ${pn||0} جلسة علاج طبيعي`;return}
+      root.querySelector("#fr_onebox").hidden=radio("fr_pm")!=="one";
+      const R=frRows(),n=R.filter(r=>!r.exam).length;if(!FR.endEdited)fe.value=`وبناءً على ما سبق، تم عمل ${n} جلسة علاج طبيعي`;root.querySelector("#fr_tot").textContent=money(R.reduce((t,r)=>t+r.price,0))};
+    root.addEventListener("input",e=>{if(e.target.id==="fr_end")FR.endEdited=!!e.target.value.trim();upd()});root.addEventListener("change",upd);upd()})}
 function frRows(){if(!FR)return [];const from=val("fr_from"),to=val("fr_to"),one=radio("fr_pm")==="one"?Math.round(num(val("fr_one"))):null;
   return FR.rows.map((r,i)=>({...r,on:document.querySelector(`.fr_on[data-i="${i}"]`)?.checked,price:one!=null&&!r.exam?one:Math.round(num(document.querySelector(`.fr_pr[data-i="${i}"]`)?.value))})).filter(r=>r.on&&(!from||r.date>=from)&&(!to||r.date<=to))}
 function frPage(body,marks,t){return `<div class="a5 fr" dir="rtl" style="font-family:${t?.font==="am"?"Amiri,serif":"'IBM Plex Sans Arabic',Arial,sans-serif"};font-size:${t?.fs||1}em"><img class="wm" src="icons/watermark-full.png" alt="">
@@ -2075,9 +2128,9 @@ async function frPdf(F){await loadScript("vendor/jspdf.umd.min.js");const {jsPDF
   const marks=()=>{const y=PH-50;if(stp){stampAt(PW/2-33,y+1,31);signAt(PW/2+3,y+2,33)}else signAt(PW/2-17,y+2,34)}; // signature (and stamp) always at the bottom, above the clinic's address
   if(F.mode!=="bill"){deco();font(true,18);d.text("Stride Clinic",PW/2,28,{...RAW,align:"center"});let y=46;
     const lab=(l,v)=>{font(true,12);const lw=ww(l,true,12);line(words(l),R,y,true,12);if(v)para(v,R-lw-2,y,W-lw-2,false,12,6.5);y+=9};
-    lab("الاسم:",F.name);
-    const sec=(h,v)=>{line(words(h),R,y,true,12);y+=7;if(v){y+=para(v,R-6,y,W-6,false,12,6.5)}y+=3};
-    sec("التشخيص بعد الفحص:",F.t.diag);sec("بعد الفحص الإكلينيكي والأشعة تبيّن وجود:",F.t.find);sec("الخطة العلاجية:",F.t.plan);
+    const ON=k=>F.t.on?.[k]!==false;if(ON("name"))lab("الاسم:",F.name);
+    const sec=(h,v,k)=>{if(!v||!ON(k))return;line(words(h),R,y,true,12);y+=7;y+=para(v,R-6,y,W-6,false,12,6.5);y+=3};
+    sec("التشخيص بعد الفحص:",F.t.diag,"diag");sec("بعد الفحص الإكلينيكي والأشعة تبيّن وجود:",F.t.find,"find");sec("الخطة العلاجية:",F.t.plan,"plan");
     y+=1;const el=F.endLine!=null?F.endLine:(F.count?`وبناءً على ما سبق، تم عمل ${F.count} جلسة علاج طبيعي`:"");if(el)para(el,R,y,W,false,12,6.5)}
   if(F.mode!=="rep"){deco();font(true,14);para(F.t.title,PW/2+ww(F.t.title,true,14)/2,26,W,true,14,7);
     let y=36;
@@ -2094,19 +2147,18 @@ async function finRepGo(pid){const p=S.patients[pid];if(!p)return;const mode=rad
   if(plan&&(!PN||PN<1))return setErr("اكتب عدد الجلسات المقترحة");if(plan&&mode!=="rep"&&!PP)return setErr("اكتب سعر الجلسة");
   const R=plan?[{label:"جلسات علاج طبيعي",mid:String(PN),date:today(),price:PN*PP,exam:false}]:frRows(),sess=plan?Array(PN).fill(0):R.filter(r=>!r.exam);
   if(mode!=="rep"&&!R.length)return setErr("علّم على جلسة واحدة على الأقل");
-  const t={diag:val("fr_diag").trim(),find:val("fr_find").trim(),plan:val("fr_plan").trim(),title:plan?("عرض سعر جلسات علاج طبيعي"+(cash?" - الدفع نقدًا":"")):(val("fr_title").trim()||"بيان أسعار جلسات علاج طبيعي"),font:val("fr_font")||"px",fs:val("fr_fs")||"1"};
+  const ckd=k=>document.getElementById("fr_on_"+k)?.checked!==false,t={on:{name:ckd("name"),diag:ckd("diag"),find:ckd("find"),plan:ckd("plan")},diag:val("fr_diag").trim(),find:val("fr_find").trim(),plan:val("fr_plan").trim(),title:plan?("عرض سعر جلسات علاج طبيعي"+(cash?" - الدفع نقدًا":"")):(val("fr_title").trim()||"بيان أسعار جلسات علاج طبيعي"),font:val("fr_font")||"px",fs:val("fr_fs")||"1"};
   const endOn=document.getElementById("fr_endon")?.checked!==false;
-  const endLine=!endOn?"":plan?`وبناءً على ما سبق، نقترح عمل ${PN} جلسة علاج طبيعي`:sess.length?`وبناءً على ما سبق، تم عمل ${sess.length} جلسة علاج طبيعي`:"";
-  if(mode!=="bill"&&!t.diag&&!t.find)return setErr("اكتب التشخيص");
+  const endLine=endOn?val("fr_end").trim():"";
   const total=R.reduce((s,r)=>s+r.price,0);let no="";
   try{no=await S.db.runTransaction(async tx=>{const ref=S.db.doc("cfg/finrep"),d=await tx.get(ref),n=(d.exists?d.data().last||0:0)+1;tx.set(ref,{last:n},{merge:true});return n})}catch(e){no=""}
   const rec={no,at:Date.now(),by:S.mySid,mode,kind:plan?"plan":"done",from:R[0]?.date||null,to:R[R.length-1]?.date||null,count:sess.length,total};
   await S.db.doc("patients/"+pid).update({finRepText:plan?{...t,title:p.finRepText?.title||"بيان أسعار جلسات علاج طبيعي"}:t,finReps:[...(p.finReps||[]),rec]}).catch(()=>{});
   audit("money",plan?"عمل عرض سعر":"عمل تقرير حسابي",{target:p.name,info:`رقم ${no} · ${sess.length} جلسة · ${money(total)}`});
   const marks=`<div class="frmarks">${st?`<div style="width:32mm">${STAMP}</div>`:""}<img src="icons/signature.png" alt="${CLINIC.sign}" style="width:34mm"></div>`;
-  const line=(l,x)=>x?`<div class="rf" style="margin-top:10px"><b>${l}</b></div><div class="rf" style="padding-inline-start:16px;white-space:pre-wrap">${esc(x)}</div>`:`<div class="rf" style="margin-top:10px"><b>${l}</b></div>`;
+  const line=(l,x,k)=>x&&t.on[k]?`<div class="rf" style="margin-top:10px"><b>${l}</b></div><div class="rf" style="padding-inline-start:16px;white-space:pre-wrap">${esc(x)}</div>`:"";
   const rep=frPage(`<div class="rh">Stride Clinic</div><div class="rhead" style="font-size:15px;line-height:1.9;margin-top:8mm">
-    <div class="rf"><b>الاسم:</b> ${esc(p.name)}</div>${line("التشخيص بعد الفحص:",t.diag)}${line("بعد الفحص الإكلينيكي والأشعة تبيّن وجود:",t.find)}${line("الخطة العلاجية:",t.plan)}
+    ${t.on.name?`<div class="rf"><b>الاسم:</b> ${esc(p.name)}</div>`:""}${line("التشخيص بعد الفحص:",t.diag,"diag")}${line("بعد الفحص الإكلينيكي والأشعة تبيّن وجود:",t.find,"find")}${line("الخطة العلاجية:",t.plan,"plan")}
     ${endLine?`<div class="rf" style="margin-top:10px">${endLine}</div>`:""}</div>`,marks,t);
   const bill=frPage(`<div class="rtitle" style="text-decoration:none;font-size:1.15em;margin-top:6mm">${esc(t.title)}</div>
     <div class="rhead" style="font-size:13px;margin-bottom:4px"><b>الاسم:</b> ${esc(p.name)}</div>
