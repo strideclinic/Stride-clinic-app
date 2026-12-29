@@ -12,7 +12,7 @@ let CFG=window.STRIDE_FIREBASE_CONFIG||{};
 const DOMAIN="users.stride-clinic.app";
 const USER_RE=/^[a-z0-9._\-]{3,30}$/;
 const LOG_KEEP_DAYS=60,LOG_LIVE_DAYS=14;
-const APP_VERSION="30 ديسمبر · 237";
+const APP_VERSION="30 ديسمبر · 238";
 /* ---------- state ---------- */
 const S={db:null,auth:null,uid:null,profile:null,role:null,mySid:null,settingUp:false,setupDone:null,
   staff:{},types:[],prices:{},pdir:{},patients:{},log:{},config:null,users:{},usernames:{},myUsername:"",
@@ -241,7 +241,7 @@ function render(){
   tabs.innerHTML=tl.map(([k,l,b])=>`<button class="tab" role="tab" data-act="tab" data-k="${k}" aria-selected="${S.tab===k}">${ico(k)}<span>${l}</span>${b?`<span class="badge">${b}</span>`:""}</button>`).join("");
   tabs.hidden=false;
   const fn={dash:vDash,chats:vChats,ddash:vDDash,dpats:vDPats,dnotes:vDNotes,sessions:vSessions,appts:vAppts,myappts:vMyAppts,allappts:vAllAppts,docaudit:()=>vAudit(S.dAudit,true),visits:vVisits,review:vReview,patients:vPatients,calls:vCalls,att:vAtt,reports:vReports,ext:vExt,audit:vAudit,settings:vSettings,mine:vMine,myatt:vMyAtt,mypay:vMyPay}[S.tab];
-  main.innerHTML=(fn?pushNag()+msgBanner()+rulesNag()+backupNag()+drawerNag()+rentNag():"")+(fn?fn():"");
+  main.innerHTML=(fn?verNag()+pushNag()+msgBanner()+rulesNag()+backupNag()+drawerNag()+rentNag():"")+(fn?fn():"");
   if(S.tab==="patients")renderPatientList();enhanceTimes(main);
 }
 /* time pickers: hour with its ص / م, minutes (the phone's own picker can show 24 h). The real <input type="time"> stays hidden underneath
@@ -2834,6 +2834,12 @@ function vDNotes(){if(S.seeErr)return seeErrNote();const fd=S.ui.noteDoc||"";
 /* ---------- ملحوظات: the owner (or Reham) writes a note to one person or everyone, optionally about a patient; it shows at the top of their app until they tap «شفتها», and the sender sees who read it ---------- */
 function msgMine(){const me=S.mySid;return Object.values(S.msgs||{}).filter(m=>(m.to===me||m.to==="all"||(m.to==="docs"&&S.role==="doctor"))&&m.from!==me&&m.at>Date.now()-30*864e5)}
 function msgUnseen(){const me=S.mySid;return msgMine().filter(m=>!(m.seen||{})[me]).sort((a,b)=>b.at-a.at)}
+/* the phone keeps the app's files for a while after an update; version.json is read fresh, and a newer one shows a «حدّث» banner */
+let NEWVER=null;
+async function checkVer(){try{const r=await fetch("version.json?t="+Date.now(),{cache:"no-store"});if(!r.ok)return;const j=await r.json();
+  const nv=j&&j.v&&j.v!==APP_VERSION?j.v:null;if(nv!==NEWVER){NEWVER=nv;if(S.role)render()}}catch(e){}}
+function verNag(){return NEWVER?`<div class="note" style="border:2px solid var(--teal,#4fd1c5);display:flex;align-items:center;gap:10px;flex-wrap:wrap"><b style="flex:1">في نسخة جديدة من الأبلكيشن (${esc(NEWVER)})</b><button class="btn sm primary" data-act="forceUpdate">حدّث دلوقتي</button></div>`:""}
+setTimeout(checkVer,5000);setInterval(checkVer,10*60e3);document.addEventListener("visibilitychange",()=>{if(!document.hidden)checkVer()});
 function msgBanner(){const L=msgUnseen();if(!L.length)return "";
   return `<div class="msgs">${L.slice(0,3).map(m=>`<div class="msg"><span class="dav a">${ico("bell")}</span><span class="grow"><b>ملحوظة من ${esc(m.fromName||"")}</b>${m.pname?`<small>عن ${esc(m.pname)}</small>`:""}<span class="msg-t">${esc(m.text)}</span><small>${esc(fmtAt(m.at))}</small></span><button class="btn sm teal" data-act="msgSeen" data-id="${m.id}">شفتها ✓</button></div>`).join("")}${L.length>3?`<p class="sub" style="margin:0">و${L.length-3} كمان</p>`:""}</div>`}
 function msgCan(){return isAdmin()||!!S.perms?.msgs}
@@ -5417,7 +5423,9 @@ document.addEventListener("click",async e=>{
     case "apptCancel":guard(t,async()=>{await db.doc("appts/"+id).update({status:"cancelled"});apptGoneNotify(S.appts[id],"cancelled","");closeSheet();toast("الميعاد اتلغى")});break;
     case "apptStart":guard(t,()=>apptStart(id));break;
     case "apptEnd":apptEnd(id);break;
-    case "forceUpdate":(async()=>{try{const rs=await navigator.serviceWorker?.getRegistrations?.()||[];await Promise.all(rs.map(r=>r.unregister()));const ks=await caches?.keys?.()||[];await Promise.all(ks.map(k=>caches.delete(k)))}catch(e){}location.reload()})();break;
+    case "forceUpdate":toast("بيحدّث…");(async()=>{try{const rs=await navigator.serviceWorker?.getRegistrations?.()||[];await Promise.all(rs.map(r=>r.unregister()));const ks=await caches?.keys?.()||[];await Promise.all(ks.map(k=>caches.delete(k)))}catch(e){}
+      await Promise.all(["./","index.html","app.js","config.js","medreport.js","i18n.js"].map(u=>fetch(u,{cache:"reload"}).catch(()=>{}))); // replace the phone's saved copies, then reload
+      location.reload()})();break;
     case "rmMedia":entryMedia.splice(Number(t.dataset.i),1);drawEntryMedia(false);break;
     case "setGeo":guard(t,async()=>{const m=document.getElementById("geoSetMsg");m.style.color="";m.textContent="بيحدد المكان…";
       let p;try{p=await getPos()}catch(e){m.style.color="var(--bad)";m.textContent=geoError(e);return}
