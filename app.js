@@ -12,7 +12,7 @@ let CFG=window.STRIDE_FIREBASE_CONFIG||{};
 const DOMAIN="users.stride-clinic.app";
 const USER_RE=/^[a-z0-9._\-]{3,30}$/;
 const LOG_KEEP_DAYS=60,LOG_LIVE_DAYS=14;
-const APP_VERSION="30 ديسمبر · 234";
+const APP_VERSION="30 ديسمبر · 235";
 /* ---------- state ---------- */
 const S={db:null,auth:null,uid:null,profile:null,role:null,mySid:null,settingUp:false,setupDone:null,
   staff:{},types:[],prices:{},pdir:{},patients:{},log:{},config:null,users:{},usernames:{},myUsername:"",
@@ -3106,9 +3106,9 @@ function bookReqPanel(){if(!isAdmin())return "";const L=bookReqs();if(!L.length)
     ${r.altDate&&!bookOnlyWish(r)?`<span class="m" style="grid-column:1/-1"><span class="chip c-warn">أنسب ليه لو ينفع</span> ${esc(dayShort(r.altDate))} · ${esc(tShow(String(r.altHour).padStart(2,"0")+":00"))}</span>`:""}${bookOnlyWish(r)?`<span class="m" style="grid-column:1/-1"><span class="chip c-bad">مكانش في مواعيد فاضية، ده الميعاد اللي يناسبه</span></span>`:""}
     <span class="bar" style="grid-column:1/-1"><button class="btn sm teal" data-act="bkOk" data-id="${esc(r.id)}">أكّد واحجزله</button><button class="btn sm" data-act="bkDone" data-id="${esc(r.id)}">اتحجز ✓</button><button class="btn sm" data-act="bkNo" data-id="${esc(r.id)}" data-confirm="ترفض الطلب ده؟ هيتشال من القايمة.">ارفض</button>${r.altDate&&!bookOnlyWish(r)?`<button class="btn sm" data-act="bkOkAlt" data-id="${esc(r.id)}">احجزله الأنسب</button>`:""}</span></div>`}).join("")}</div></div>`}
 let BOOKREQ=null;
-function bookReqOk(id,alt){let r=S.bookreq?.[id];if(!r)return;r=bookReqParse(r);if(alt&&r.altDate)r={...r,date:r.altDate,hour:r.altHour};BOOKREQ=r;const pat=r.pid?S.patients[r.pid]:phoneTaken(r.phone);S.ui.date=r.date;
+function bookReqOk(id,alt){let r=S.bookreq?.[id];if(!r)return;r=bookReqParse(r);if(alt&&r.altDate)r={...r,date:r.altDate,hour:r.altHour};BOOKREQ=r;const pat=r.pid?S.patients[r.pid]:phoneTaken(r.phone);const d0=S.ui.date;S.ui.date=r.date;
   const fr=bookDocsAt(r.date,r.hour).filter(s=>(bookLoad(r.date,r.hour)[s]||0)<BOOK_CAP),ex=examDocIds(),doc=(r.kind==="new"?fr.find(s=>ex.includes(s)):null)||fr[0];
-  sheetAppt(null,pat?.id||null,{time:String(r.hour).padStart(2,"0")+":00",doc});const keep=BOOKREQ;setTimeout(()=>{BOOKREQ=keep;
+  sheetAppt(null,pat?.id||null,{time:String(r.hour).padStart(2,"0")+":00",doc});S.ui.date=d0;const keep=BOOKREQ;setTimeout(()=>{BOOKREQ=keep;
     if(!pat){const i=document.getElementById("ap_pat");if(i){i.value=r.kind==="new"&&r.nameAr?r.nameAr:r.name;i.dispatchEvent(new Event("input"))}setTimeout(()=>{const ph=document.getElementById("ap_phone");if(ph)ph.value=r.phone;const sr=document.getElementById("ap_src");if(sr&&r.source)sr.value=SOURCES.find(x=>x===r.source)||sr.value},100)}
     if(r.kind==="new"){const k=document.querySelector('input[name="ap_kind"][value="exam"]');if(k){k.checked=true;k.dispatchEvent(new Event("change",{bubbles:true}))}}},60)}
 async function bookReqHook(pat,date,time){const r=BOOKREQ;if(!r)return;
@@ -4112,7 +4112,7 @@ function statSheet(k){
     for(const v of Object.values(S.visits))if(v.date===d&&(v.paid||0))items.push({n:v.patientName,a:v.paid,m:v.method,w:`جلسة ${v.typeName||""}`,act:"editVisit",id:v.id});
     for(const p of Object.values(S.payments))if(p.date===d&&!noCash(p)&&(p.amount||0))items.push({n:p.patientName||p.payerName,a:p.amount,m:p.method,w:p.kind==="payer"?"دفعة من جهة":p.packId?`على ${packTitle(packOf(p.patientId,p.packId)||{name:"باكدج"})}`:"دفعة",act:"editPay",id:p.id});
     items.sort((a,b)=>b.a-a.a);body=items.length?`<p class="sub" style="margin:0 0 6px">دوس على أي واحدة تفتحها وتعدّل فيها (التاريخ، المبلغ…).</p><div class="list">${items.map(x=>`<button class="row" data-act="${x.act}" data-id="${esc(x.id)}"><span class="t">${esc(x.n)}</span><span class="end"><span class="money">${money(x.a)}</span></span><span class="m">${esc(`${METHODS[x.m]||"كاش"} · ${x.w}`)}</span><span></span></button>`).join("")}</div>`:`<div class="empty"><b>متحصّلش حاجة لسه</b></div>`}
-  else if(k==="owe"){title="عليهم فلوس من اللي جم";const ids=[...new Set([...appts.filter(a=>!["noshow","cancelled"].includes(a.status)).map(a=>a.patientId),...loose.map(v=>v.patientId)])];
+  else if(k==="owe"){title="عليهم فلوس من اللي جم";const ids=[...new Set([...appts.filter(cameAppt).map(a=>a.patientId),...loose.map(v=>v.patientId)])];
     const list=ids.map(id=>S.patients[id]).filter(p=>p&&(p.charged||0)-(p.paid||0)>0).sort((a,b)=>((b.charged-b.paid)-(a.charged-a.paid)));
     body=list.length?`<div class="list">${list.map(p=>`<button class="row" data-act="openPatient" data-id="${p.id}"><span class="t">${esc(p.name)}</span><span class="end"><span class="chip c-bad">عليه ${money(p.charged-p.paid)}</span></span><span class="m">${esc((p.packs||[]).filter(x=>packOwed(x)>0).map(x=>`${packTitle(x)}: ${money(packOwed(x))}`).join(" · ")||"حسابه كله")}</span><span></span></button>`).join("")}</div>`:`<div class="empty"><b>محدش عليه فلوس</b></div>`}
   openSheet(`${title} · ${dayLabel(d)}`,body);
@@ -4144,11 +4144,11 @@ function vSessions(){
   const loose=Object.values(S.visits).filter(v=>v.date===d&&!(v.apptId&&S.appts[v.apptId])).sort((a,b)=>(a.time||"").localeCompare(b.time||""));
   const ps=Object.values(S.payments).filter(p=>p.date===d);
   let remain=0;const dm=dayMoney(x=>x===d),cash=dm.cash,insta=dm.insta,visa=dm.visa;
-  new Set([...appts.filter(a=>!["noshow","cancelled"].includes(a.status)).map(a=>a.patientId),...loose.map(v=>v.patientId)]).forEach(pid=>{const p=S.patients[pid];if(p)remain+=Math.max(0,(p.charged||0)-(p.paid||0))});
+  new Set([...appts.filter(cameAppt).map(a=>a.patientId),...loose.map(v=>v.patientId)]).forEach(pid=>{const p=S.patients[pid];if(p)remain+=Math.max(0,(p.charged||0)-(p.paid||0))}); // only the ones who came: a booking that hasn't come owes nothing yet
   const came=appts.filter(cameAppt).length+loose.length;
   if(S.role==="owner")trkLoad(appts.map(a=>a.patientId)).then(ch=>{if(ch)render()});
   const missing=Object.values(S.appts).filter(needsRecord);
-  return `<div class="bar">${dayNav("day","dayPick",d)}<span class="sub grow">${esc(dayLabel(d))}${d===today()?" · النهارده":""}</span><button class="btn" data-act="newPay">+ دفعة</button><button class="btn primary" data-act="newWalkin">+ جلسة من غير ميعاد</button></div>
+  return `${d!==today()?`<div class="note" style="border:2px solid var(--warn,#f2a93b);display:flex;align-items:center;gap:10px;flex-wrap:wrap"><b style="flex:1">⚠ إنت بتشوف ${d===addDays(today(),1)?"بكرة":d===addDays(today(),-1)?"امبارح":"يوم تاني"}: ${esc(dayLabel(d))}، مش النهارده</b><button class="btn sm primary" data-act="dToday">ارجع للنهارده</button></div>`:""}<div class="bar">${dayNav("day","dayPick",d)}<span class="sub grow">${esc(dayLabel(d))}${d===today()?" · النهارده":""}</span><button class="btn" data-act="newPay">+ دفعة</button><button class="btn primary" data-act="newWalkin">+ جلسة من غير ميعاد</button></div>
   ${lockNote(d)}${callsBanner()}${dupPanel()}${pastOpenPanel()}${countAlert()}
   ${missing.length?`<button class="note tap" data-act="pendList" style="display:block;width:100%;text-align:start;cursor:pointer;font:inherit;color:inherit">فيه <b>${missing.length}</b> جلسة خلصت ومستنية تأكيدك للدكتور والفلوس${missing.some(a=>a.date!==d)?"، منهم في أيام تانية":""}. <b style="color:var(--acc,#2b3f86)">دوس هنا تشوفهم ›</b></button>`:""}
   <div class="stats">
