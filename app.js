@@ -12,7 +12,7 @@ let CFG=window.STRIDE_FIREBASE_CONFIG||{};
 const DOMAIN="users.stride-clinic.app";
 const USER_RE=/^[a-z0-9._\-]{3,30}$/;
 const LOG_KEEP_DAYS=60,LOG_LIVE_DAYS=14;
-const APP_VERSION="30 ديسمبر · 236";
+const APP_VERSION="30 ديسمبر · 237";
 /* ---------- state ---------- */
 const S={db:null,auth:null,uid:null,profile:null,role:null,mySid:null,settingUp:false,setupDone:null,
   staff:{},types:[],prices:{},pdir:{},patients:{},log:{},config:null,users:{},usernames:{},myUsername:"",
@@ -4165,7 +4165,7 @@ function vSessions(){
     <button class="stat tap" data-act="statList" data-k="came"><div class="k">جم النهارده ›</div><div class="v num">${came}</div></button>
     <button class="stat tap" data-act="statList" data-k="no"><div class="k">محضروش / كنسلوا ›</div><div class="v num">${appts.filter(a=>["noshow","cancelled"].includes(a.status)).length}</div></button>
     <button class="stat tap" data-act="statList" data-k="paid"><div class="k">اتحصّل للمركز (كاش · InstaPay · فيزا) ›</div><div class="v money">${money(cash+insta+visa)}</div><div class="sub">${money(cash)} · ${money(insta)} · ${money(visa)}</div></button>
-    <button class="stat tap" data-act="statList" data-k="owe"><div class="k">المفروض يتحصّل من حجوزات اليوم ›</div><div class="v money" style="color:${remain?"var(--warn,#f2a93b)":"inherit"}">${money(remain)}</div>${due.old?`<div class="sub">وعليهم فلوس قديمة ${money(due.old)}</div>`:""}</button>
+    <button class="stat tap" data-act="statList" data-k="owe"><div class="k">المفروض يتحصّل من حجوزات اليوم ›</div><div style="font-weight:400;font-size:14px;line-height:1.5;margin-top:4px"><div style="color:var(--warn,#f2a93b)">هيدفعوا ${money(due.pay)}</div><div style="color:var(--bad,#ef6b6b)">+ ${money(due.old)} فلوس قديمة</div></div><div class="v money" style="color:${due.pay+due.old?"inherit":"var(--muted)"}">${money(due.pay+due.old)}</div></button>
   </div>
   ${appts.length?`<p class="sub" style="margin:0 0 6px">دوس مطوّل على الجلسة: تغيير، إلغاء، فتح، والملف.</p>`:""}
   ${appts.length||loose.length?`<div class="list">${appts.map(sessionRow).join("")}${loose.map(v=>`<button class="row" data-act="editVisit" data-id="${v.id}"><span class="t">${esc(tShow(v.time))} · ${esc(v.patientName)} ${v.completion==="half"&&!v.doctor2Id?`<span class="chip c-warn">نص</span>`:""}</span><span class="end">${v.packId?`<span class="chip c-teal">من الباكدج</span>`:v.pendRenew?`<span class="chip c-warn">مستنية التجديد · أو ${money(pendPrice(v.patientId,v.typeId)||0)}</span>`:(v.net||0)-(v.paid||0)>0?`<span class="chip c-bad">عليه ${money((v.net||0)-(v.paid||0))}</span>`:`<span class="chip c-ok">مدفوعة</span>`}</span><span class="m">${esc(visitDocs(v))} · ${esc(v.typeName||"")}</span><span></span></button>`).join("")}</div>`
