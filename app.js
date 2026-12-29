@@ -12,7 +12,7 @@ let CFG=window.STRIDE_FIREBASE_CONFIG||{};
 const DOMAIN="users.stride-clinic.app";
 const USER_RE=/^[a-z0-9._\-]{3,30}$/;
 const LOG_KEEP_DAYS=60,LOG_LIVE_DAYS=14;
-const APP_VERSION="30 ديسمبر · 235";
+const APP_VERSION="30 ديسمبر · 236";
 /* ---------- state ---------- */
 const S={db:null,auth:null,uid:null,profile:null,role:null,mySid:null,settingUp:false,setupDone:null,
   staff:{},types:[],prices:{},pdir:{},patients:{},log:{},config:null,users:{},usernames:{},myUsername:"",
@@ -4047,6 +4047,17 @@ function expectDue(a){
   if(price==null)return null;const d=Math.min(price,num(rDisc(pid,tid)?.amt));
   return {amt:Math.max(0,Math.round(price-d)),price:Math.round(price),disc:d,parts};
 }
+/* what a booking is expected to bring in today (the «هيدفع» on its chip) and the old debt apart; 0 for a club that pays later or a session on a package */
+function dueAmt(a){const p=S.patients[a.patientId];if(!p||payerOf(a.patientId))return{pay:0,old:0};
+  const bal=Math.round((p.charged||0)-(p.paid||0)),v=S.visits[a.id];let cur=0;
+  if(v)cur=Math.max(0,Math.round((v.net||0)-(v.paid||0)));
+  else{const x=expectDue(a);if(x?.pend)cur=Math.round(pendPrice(a.patientId,a.typeId)||0);else if(x)cur=x.amt}
+  const old=v?bal-cur:bal;return{pay:old<0?Math.max(0,cur+old):cur,old:Math.max(0,old)}}
+function dayDue(appts,loose){const rows=[],seenOld=new Set();let pay=0,old=0;
+  for(const a of appts){if(["noshow","cancelled"].includes(a.status))continue;const x=dueAmt(a);const o=seenOld.has(a.patientId)?0:x.old;seenOld.add(a.patientId);
+    if(x.pay||o)rows.push({id:a.patientId,name:a.patientName,time:a.time,pay:x.pay,old:o});pay+=x.pay;old+=o}
+  for(const v of loose){const c=Math.max(0,Math.round((v.net||0)-(v.paid||0)));if(c){rows.push({id:v.patientId,name:v.patientName,time:v.time,pay:c,old:0});pay+=c}}
+  return{pay,old,rows}}
 /* money chip on a booked session: old debt apart from what this session costs, so «عليه» only means money he really owes from before */
 function dueChip(a){
   const p=S.patients[a.patientId];if(!p)return "";
@@ -4112,9 +4123,8 @@ function statSheet(k){
     for(const v of Object.values(S.visits))if(v.date===d&&(v.paid||0))items.push({n:v.patientName,a:v.paid,m:v.method,w:`جلسة ${v.typeName||""}`,act:"editVisit",id:v.id});
     for(const p of Object.values(S.payments))if(p.date===d&&!noCash(p)&&(p.amount||0))items.push({n:p.patientName||p.payerName,a:p.amount,m:p.method,w:p.kind==="payer"?"دفعة من جهة":p.packId?`على ${packTitle(packOf(p.patientId,p.packId)||{name:"باكدج"})}`:"دفعة",act:"editPay",id:p.id});
     items.sort((a,b)=>b.a-a.a);body=items.length?`<p class="sub" style="margin:0 0 6px">دوس على أي واحدة تفتحها وتعدّل فيها (التاريخ، المبلغ…).</p><div class="list">${items.map(x=>`<button class="row" data-act="${x.act}" data-id="${esc(x.id)}"><span class="t">${esc(x.n)}</span><span class="end"><span class="money">${money(x.a)}</span></span><span class="m">${esc(`${METHODS[x.m]||"كاش"} · ${x.w}`)}</span><span></span></button>`).join("")}</div>`:`<div class="empty"><b>متحصّلش حاجة لسه</b></div>`}
-  else if(k==="owe"){title="عليهم فلوس من اللي جم";const ids=[...new Set([...appts.filter(cameAppt).map(a=>a.patientId),...loose.map(v=>v.patientId)])];
-    const list=ids.map(id=>S.patients[id]).filter(p=>p&&(p.charged||0)-(p.paid||0)>0).sort((a,b)=>((b.charged-b.paid)-(a.charged-a.paid)));
-    body=list.length?`<div class="list">${list.map(p=>`<button class="row" data-act="openPatient" data-id="${p.id}"><span class="t">${esc(p.name)}</span><span class="end"><span class="chip c-bad">عليه ${money(p.charged-p.paid)}</span></span><span class="m">${esc((p.packs||[]).filter(x=>packOwed(x)>0).map(x=>`${packTitle(x)}: ${money(packOwed(x))}`).join(" · ")||"حسابه كله")}</span><span></span></button>`).join("")}</div>`:`<div class="empty"><b>محدش عليه فلوس</b></div>`}
+  else if(k==="owe"){title="المفروض يتحصّل";const D=dayDue(appts,loose);
+    body=D.rows.length?`<p class="sub" style="margin:0 0 6px">المبلغ اللي على كل حجز («هيدفع»)، والفلوس القديمة لوحدها. الإجمالي ${money(D.pay)}${D.old?` · وفلوس قديمة ${money(D.old)}`:""}.</p><div class="list">${D.rows.map(r=>`<button class="row" data-act="openPatient" data-id="${r.id}"><span class="t">${esc(r.name)}</span><span class="end">${r.pay?`<span class="chip c-warn">هيدفع ${money(r.pay)}</span>`:""}${r.old?` <span class="chip c-bad">عليه ${money(r.old)} من قبل</span>`:""}</span><span class="m">${esc(t12(r.time||""))}</span><span></span></button>`).join("")}</div>`:`<div class="empty"><b>مفيش فلوس مستنية من حجوزات اليوم</b></div>`}
   openSheet(`${title} · ${dayLabel(d)}`,body);
 }
 function lockNote(d){return isLocked(d)?`<div class="note">🔒 شهر ${esc(monthLabel(d.slice(0,7)))} مقفول${S.role==="owner"?"، وانت بس اللي تقدر تعدّل فيه":"، ومينفعش يتعدّل فيه"}.</div>`:""}
@@ -4144,7 +4154,7 @@ function vSessions(){
   const loose=Object.values(S.visits).filter(v=>v.date===d&&!(v.apptId&&S.appts[v.apptId])).sort((a,b)=>(a.time||"").localeCompare(b.time||""));
   const ps=Object.values(S.payments).filter(p=>p.date===d);
   let remain=0;const dm=dayMoney(x=>x===d),cash=dm.cash,insta=dm.insta,visa=dm.visa;
-  new Set([...appts.filter(cameAppt).map(a=>a.patientId),...loose.map(v=>v.patientId)]).forEach(pid=>{const p=S.patients[pid];if(p)remain+=Math.max(0,(p.charged||0)-(p.paid||0))}); // only the ones who came: a booking that hasn't come owes nothing yet
+  const due=dayDue(appts,loose);remain=due.pay; // what today's bookings are expected to pay (their «هيدفع»), old debts apart
   const came=appts.filter(cameAppt).length+loose.length;
   if(S.role==="owner")trkLoad(appts.map(a=>a.patientId)).then(ch=>{if(ch)render()});
   const missing=Object.values(S.appts).filter(needsRecord);
@@ -4155,7 +4165,7 @@ function vSessions(){
     <button class="stat tap" data-act="statList" data-k="came"><div class="k">جم النهارده ›</div><div class="v num">${came}</div></button>
     <button class="stat tap" data-act="statList" data-k="no"><div class="k">محضروش / كنسلوا ›</div><div class="v num">${appts.filter(a=>["noshow","cancelled"].includes(a.status)).length}</div></button>
     <button class="stat tap" data-act="statList" data-k="paid"><div class="k">اتحصّل للمركز (كاش · InstaPay · فيزا) ›</div><div class="v money">${money(cash+insta+visa)}</div><div class="sub">${money(cash)} · ${money(insta)} · ${money(visa)}</div></button>
-    <button class="stat tap" data-act="statList" data-k="owe"><div class="k">لسه على اللي جم (حسابهم كله) ›</div><div class="v money" style="color:${remain?"var(--bad)":"inherit"}">${money(remain)}</div></button>
+    <button class="stat tap" data-act="statList" data-k="owe"><div class="k">المفروض يتحصّل من حجوزات اليوم ›</div><div class="v money" style="color:${remain?"var(--warn,#f2a93b)":"inherit"}">${money(remain)}</div>${due.old?`<div class="sub">وعليهم فلوس قديمة ${money(due.old)}</div>`:""}</button>
   </div>
   ${appts.length?`<p class="sub" style="margin:0 0 6px">دوس مطوّل على الجلسة: تغيير، إلغاء، فتح، والملف.</p>`:""}
   ${appts.length||loose.length?`<div class="list">${appts.map(sessionRow).join("")}${loose.map(v=>`<button class="row" data-act="editVisit" data-id="${v.id}"><span class="t">${esc(tShow(v.time))} · ${esc(v.patientName)} ${v.completion==="half"&&!v.doctor2Id?`<span class="chip c-warn">نص</span>`:""}</span><span class="end">${v.packId?`<span class="chip c-teal">من الباكدج</span>`:v.pendRenew?`<span class="chip c-warn">مستنية التجديد · أو ${money(pendPrice(v.patientId,v.typeId)||0)}</span>`:(v.net||0)-(v.paid||0)>0?`<span class="chip c-bad">عليه ${money((v.net||0)-(v.paid||0))}</span>`:`<span class="chip c-ok">مدفوعة</span>`}</span><span class="m">${esc(visitDocs(v))} · ${esc(v.typeName||"")}</span><span></span></button>`).join("")}</div>`
