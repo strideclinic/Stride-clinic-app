@@ -12,7 +12,7 @@ let CFG=window.STRIDE_FIREBASE_CONFIG||{};
 const DOMAIN="users.stride-clinic.app";
 const USER_RE=/^[a-z0-9._\-]{3,30}$/;
 const LOG_KEEP_DAYS=60,LOG_LIVE_DAYS=14;
-const APP_VERSION="27 ديسمبر · 233";
+const APP_VERSION="30 ديسمبر · 234";
 /* ---------- state ---------- */
 const S={db:null,auth:null,uid:null,profile:null,role:null,mySid:null,settingUp:false,setupDone:null,
   staff:{},types:[],prices:{},pdir:{},patients:{},log:{},config:null,users:{},usernames:{},myUsername:"",
@@ -119,7 +119,10 @@ function rowOf(d){const x={id:d.id,...d.data({serverTimestamps:"estimate"})};if(
 function toObj(snap){const o={};snap.docs.forEach(d=>o[d.id]=rowOf(d));return o}
 function sub(q,set){return q.onSnapshot(snap=>{set(toObj(snap));sched()},e=>console.warn("sub",e))}
 function subDoc(path,set){return S.db.doc(path).onSnapshot(d=>{set(d.exists?d.data():null);sched()},e=>console.warn(path,e))}
-function merge(){S.visits={...S.old.visits,...S.live.visits};S.payments={...S.old.payments,...S.live.payments};S.att={...S.old.att,...(S.live.attAll||{}),...S.live.att};S.expenses={...S.old.exp,...S.live.exp};S.appts={...S.old.appts,...S.live.appts}}
+function merge(){S.visits={...S.old.visits,...S.live.visits};S.payments={...S.old.payments,...S.live.payments};S.att={...S.old.att,...(S.live.attAll||{}),...S.live.att};S.expenses={...S.old.exp,...S.live.exp};S.appts={...S.old.appts,...S.live.appts};freshNames()}
+/* bookings, sessions and payments keep a copy of the name they were made with; show the file's current name (a renamed patient was still shown by his old name) */
+function freshNames(){const cur=id=>id&&(S.patients[id]?.name||S.pdir[id]?.name);
+  for(const m of [S.appts,S.visits,S.payments])for(const x of Object.values(m)){const n=cur(x.patientId);if(n&&x.patientName!==n)x.patientName=n}}
 function setLive(k){return o=>{S.live[k]=o;merge()}}
 /* the owner's app copies schedules and days off (no salaries, no reasons) to pub/hours: Reham's phone can't read priv/config, and it used to publish the website's free hours from guessed schedules */
 const PUB_HK=["hours","hoursBase","shifts","workDays","starts","docStart","secStart"];let PUBH_T=null;
@@ -137,7 +140,7 @@ function setupRoleSubs(){
   r.push(subDoc("pub/notify",d=>S.notify=d||null));r.push(subDoc("pub/seniors",d=>S.seniors=(d?.ids)||[]));
   r.push(subDoc("pub/lock",d=>S.lock=d||{}));
   r.push(subDoc("pub/backfill",d=>{S.backfill=d||null;syncBackfillSub()}));
-  r.push(sub(c("pdir"),o=>S.pdir=o));
+  r.push(sub(c("pdir"),o=>{S.pdir=o;freshNames()}));
   r.push(c("usernames").where("uid","==",S.uid).onSnapshot(s=>{S.myUsername=s.docs[0]?.id||"";sched()},()=>{}));
   if(isAdmin()){
     { // fewer reads: entries of the last LOG_LIVE_DAYS, plus every one still waiting review (reviewed ones are already saved as visits)
@@ -154,7 +157,7 @@ function setupRoleSubs(){
     r.push(subDoc("cfg/ext",d=>{S.ext=d||{}}));
     r.push(subDoc("cfg/drawer",d=>{S.drawer=d?.days||{}}));
     r.push(sub(c("cfg"),o=>{S.translit=o.translit?.m||{};S.bookHours=o.bookHours?.days||{};S.bookCfg=o.book||{};const cl={};for(const [k,v] of Object.entries(o))if(k.startsWith("call_"))cl[k]={...v,id:k};S.calls=cl;S.payerList=o.payers?.list||[];const acct={};for(const [k,v] of Object.entries(o))if(k.startsWith("payer_"))acct[k.slice(6)]=v;S.payerAcct=acct}));
-    r.push(sub(c("patients"),o=>S.patients=o));
+    r.push(sub(c("patients"),o=>{S.patients=o;freshNames()}));
     r.push(sub(c("users"),o=>S.users=o));
     r.push(c("usernames").onSnapshot(s=>{const m={};s.docs.forEach(d=>m[d.data().uid]=d.id);S.usernames=m;sched()},()=>{}));
   }else{
@@ -163,7 +166,7 @@ function setupRoleSubs(){
     r.push(sub(c("att").where("staffId","==",S.mySid),setLive("att")));
     if(S.seeAll){S.seeErr=false;const bad=e=>{console.warn("seeAll",e);S.seeErr=true;sched()};
       r.push(c("appts").where("date",">=",winStart()).onSnapshot(q=>{S.allAppts=toObj(q);sched()},bad));
-      if(S.perms.files)r.push(sub(c("pdir"),o=>{S.pdir=o}));
+      if(S.perms.files)r.push(sub(c("pdir"),o=>{S.pdir=o;freshNames()}));
       if(S.perms.edits)r.push(c("audit").where("whoRole","==","doctor").onSnapshot(q=>{const o=toObj(q),cut=Date.now()-90*864e5;for(const k in o)if((o[k].t||0)<cut)delete o[k];S.dAudit=o;sched()},bad))}
     else if(S.perms?.edits){S.seeErr=false;r.push(c("audit").where("whoRole","==","doctor").onSnapshot(q=>{const o=toObj(q),cut=Date.now()-90*864e5;for(const k in o)if((o[k].t||0)<cut)delete o[k];S.dAudit=o;sched()},e=>{console.warn(e);S.seeErr=true;sched()}))}
   }
@@ -4035,7 +4038,8 @@ function lastParts(pid,tid){const v=Object.values(S.visits).filter(x=>x.patientI
 /* what a booked, not yet recorded session will cost: 0 on a package (paid through the package), the single price otherwise
    (his own price per session, or by body parts like his last single session), less his standing discount; null = price not known */
 function expectDue(a){
-  const pid=a.patientId,tid=a.typeId,p=S.patients[pid];if(!p||a.kind==="exam")return null;
+  const pid=a.patientId,tid=a.typeId,p=S.patients[pid];if(!p)return null;
+  if(a.kind==="exam"){const pr=singleDefault(tid,true);return pr?{amt:Math.round(pr),price:Math.round(pr),disc:0}:null} // an exam costs the exam price (500, lymphedema 600), it isn't «حسابه خالص»
   const sing=a.bill==="single";if(!sing&&packsFor(pid,tid)[0])return {amt:0,pack:true};
   if(!sing&&packPatient(pid,tid))return {amt:0,pend:true};
   let price=tid?p.rates?.[tid]:null,parts=null;
@@ -4986,7 +4990,8 @@ async function savePatient(id){
   const b=S.db.batch();
   if(id)b.update(S.db.doc("patients/"+id),body);else{const ref=S.db.collection("patients").doc();b.set(ref,{...body,createdAt:Date.now(),charged:0,paid:0,count:0});id=ref.id}
   if(S.pdir[id]?.name!==body.name)b.set(S.db.doc("pdir/"+id),{name:body.name});
-  await b.commit();toast("اتحفظ الملف");
+  if(id&&!isNew)for(const a of Object.values(S.appts))if(a.patientId===id&&a.date>=today()&&a.patientName!==body.name)b.update(S.db.doc("appts/"+a.id),{patientName:body.name}); // the doctors' phones read the name from the booking
+  await b.commit();toast("اتحفظ الملف");freshNames();
   if(id&&!isNew&&body.payer&&body.payer!==wasPayer){const r=await toPayer(id,body.payer);if(r.n)toast(`اتحفظ · ${r.n} جلسة اتحوّلت على ${payerById(body.payer)?.name||"الجهة"}${r.skip?` · ${r.skip} مدفوعة سبتها`:""}`)}
   if(isNew)reopenPatient(id);else closeSheet(); // back to the list; a brand-new file stays open to add its package or photo
 }
