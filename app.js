@@ -12,7 +12,7 @@ let CFG=window.STRIDE_FIREBASE_CONFIG||{};
 const DOMAIN="users.stride-clinic.app";
 const USER_RE=/^[a-z0-9._\-]{3,30}$/;
 const LOG_KEEP_DAYS=60,LOG_LIVE_DAYS=14;
-const APP_VERSION="30 ديسمبر · 238"; // keep version.json the same: phones compare it to show «حدّث دلوقتي»
+const APP_VERSION="30 ديسمبر · 239"; // keep version.json the same: phones compare it to show «حدّث دلوقتي»
 /* ---------- state ---------- */
 const S={db:null,auth:null,uid:null,profile:null,role:null,mySid:null,settingUp:false,setupDone:null,
   staff:{},types:[],prices:{},pdir:{},patients:{},log:{},config:null,users:{},usernames:{},myUsername:"",
@@ -38,7 +38,7 @@ function hm(m){m=Math.round(m||0);const h=Math.floor(m/60),r=m%60;return h?(h+" 
 function staffName(sid){return sid==="owner"?"د. محي":(S.staff[sid]?.name||(S.ext?.list||[]).find(x=>x.id===sid)?.name||"—")}
 function isAdmin(){return S.role==="owner"||S.role==="secretary"}
 function ls(k,v){try{if(v===undefined)return localStorage.getItem(k);if(v===null)localStorage.removeItem(k);else localStorage.setItem(k,v)}catch(e){return null}}
-function toast(msg){const t=document.createElement("div");t.className="toast";t.textContent=msg;document.body.appendChild(t);setTimeout(()=>t.remove(),2800)}
+function toast(msg,ms){const t=document.createElement("div");t.className="toast";t.textContent=msg;document.body.appendChild(t);setTimeout(()=>t.remove(),ms||2800)}
 function pLabel(p){return p.phone?`${p.name} — ${p.phone}`:p.name}
 function patientsSorted(){return Object.values(S.patients).sort((a,b)=>(a.name||"").localeCompare(b.name||"","ar"))}
 function doctors(){return Object.values(S.staff).filter(s=>s.role==="doctor"&&s.active!==false).sort((a,b)=>(a.order||0)-(b.order||0))}
@@ -61,10 +61,20 @@ const winStart=()=>winMonth()+"-01";
 /* ---------- speed on slow networks ---------- */
 // Firestore applies a write to the local copy right away; only the server's confirmation is slow on 3G.
 // So actions wait at most a moment for it, then carry on; a later failure still shows a message.
+// A queued Firestore write only fails when the server refuses it (a weak network just delays it), so say why.
+const W_WHAT={visits:"جلسة",appts:"حجز",payments:"دفعة",patients:"ملف عيان",pdir:"ملف عيان",packs:"باكدج",expenses:"مصروف",staff:"موظف",calls:"مكالمة",batch:"تعديل"};
+function wErrMsg(where,e){const c=(e&&e.code)||"",w=W_WHAT[where]||("تعديل في "+where);
+  if(c==="permission-denied")return `${w} اترفض: مش مسموح ليك بيه`;
+  if(c==="resource-exhausted")return `${w} متسجلش: الاستخدام المجاني بتاع Firebase النهارده خلص. هيرجع يشتغل بكره`;
+  if(c==="not-found")return `${w} متسجلش: الحاجة دي اتمسحت من جهاز تاني`;
+  if(c==="invalid-argument"||c==="failed-precondition")return `${w} متسجلش: فيه بيانات غلط (${c}). ابعت صورة الرسالة دي`;
+  return `${w} متسجلش على السيرفر (${c||"خطأ"}). جرب تاني، ولو اتكررت ابعت صورة الرسالة`}
+function wErr(where,e){try{const L=JSON.parse(localStorage.getItem("wErrs")||"[]");L.unshift({t:new Date().toISOString(),where,code:(e&&e.code)||"",msg:String((e&&e.message)||e).slice(0,200)});localStorage.setItem("wErrs",JSON.stringify(L.slice(0,20)))}catch(_){}}
 function fastWrites(){
   const FS=firebase.firestore;const wrap=(P,name)=>{if(!P||!P[name]||P[name].__fast)return;const orig=P[name];
     P[name]=function(...a){if(this&&typeof this.path==="string"&&this.path.startsWith("audit/"))return orig.apply(this,a);const p=orig.apply(this,a);let late=false;
-      p.catch(e=>{if(late){console.warn(e);toast(e&&e.code==="permission-denied"?"فيه تعديل اترفض: مش مسموح ليك بيه":"فيه تعديل متسجلش على السيرفر، اتأكد من النت")}});
+      const where=this&&typeof this.path==="string"?this.path.split("/")[0]:"batch";
+      p.catch(e=>{console.warn(where,e);wErr(where,e);if(late)toast(wErrMsg(where,e),7000)});
       return Promise.race([p,new Promise(r=>setTimeout(()=>{late=true;r()},400))])};P[name].__fast=true};
   wrap(FS.DocumentReference&&FS.DocumentReference.prototype,"set");wrap(FS.DocumentReference&&FS.DocumentReference.prototype,"update");
   wrap(FS.DocumentReference&&FS.DocumentReference.prototype,"delete");wrap(FS.WriteBatch&&FS.WriteBatch.prototype,"commit");
