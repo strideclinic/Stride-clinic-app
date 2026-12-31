@@ -12,7 +12,7 @@ let CFG=window.STRIDE_FIREBASE_CONFIG||{};
 const DOMAIN="users.stride-clinic.app";
 const USER_RE=/^[a-z0-9._\-]{3,30}$/;
 const LOG_KEEP_DAYS=60,LOG_LIVE_DAYS=14;
-const APP_VERSION="30 ديسمبر · 239"; // keep version.json the same: phones compare it to show «حدّث دلوقتي»
+const APP_VERSION="31 ديسمبر · 240"; // keep version.json the same: phones compare it to show «حدّث دلوقتي»
 /* ---------- state ---------- */
 const S={db:null,auth:null,uid:null,profile:null,role:null,mySid:null,settingUp:false,setupDone:null,
   staff:{},types:[],prices:{},pdir:{},patients:{},log:{},config:null,users:{},usernames:{},myUsername:"",
@@ -466,6 +466,15 @@ async function delWarning(id){const w=(S.warnings||[]).find(x=>x.id===id);await 
 function daysLabel(w){return w&&w.length?WEEK.filter(([d])=>w.includes(d)).map(x=>x[2]).join(" و"):"—"}
 function creditsOf(v){return v.doctor2Id?[[v.doctorId,"half"],[v.doctor2Id,"half"]]:[[v.doctorId,v.completion||"full"]]}
 function visitDocs(v){return v.doctor2Id?`${staffName(v.doctorId)} + ${staffName(v.doctor2Id)} (نص ونص)`:staffName(v.doctorId)}
+// A doctor's commission is a share of what the session is worth, not of what came in: a patient who hasn't paid yet,
+// or any discount the owner gives, comes out of the owner's part (single: its price before discount; package: the
+// package's list price per session; club/insurance: its price; waiting for a renewal: the last package's rate).
+function commBaseOf(v){
+  if(v.payerId)return num(v.net);
+  const perK=K=>K&&num(K.sessions)?Math.round(num(K.listPrice||K.price)/num(K.sessions)):0;
+  if(v.packId)return perK(packOf(v.patientId,v.packId))||num(v.packValue);
+  if(v.pendRenew){const L=(S.patients[v.patientId]?.packs||[]).filter(k=>k.typeId===v.typeId).sort((a,b)=>(a.date||"")<(b.date||"")?-1:1);return perK(L[L.length-1])||num(pendPrice(v.patientId,v.typeId))}
+  return num(v.price)||num(v.net)||num(v.paid)}
 function payroll(month){
   const c=cfg();
   const worked=new Set();for(const r of Object.values(S.att))if((r.date||"").startsWith(month))worked.add(r.staffId);
@@ -483,13 +492,14 @@ function payroll(month){
     const first=Object.values(S.att).filter(r=>r.staffId===s.id).map(r=>r.date).sort()[0]; // absences count only once attendance started being recorded
     if(sched){ // overtime only after the month's hours so far are done: a make-up day covers a missed day first; days still to come or before records started aren't required yet
       req=sched.filter(d=>!lv[d]&&d<=today()&&(!first||d>=first)).length*base;got=Object.values(mins).reduce((a,b)=>a+b,0);
-      if(got>req)ot=got-req;else short=req-got;
+      const offM=Object.entries(mins).filter(([d])=>!wd.includes(wday(d))).reduce((a,[,m])=>a+m,0),onM=got-offM; // a day he came that isn't his: every minute is overtime
+      if(onM>req)ot=onM-req;else short=req-onM;ot+=offM;
       for(const [d,t] of Object.entries(lv))if(wd.includes(wday(d))){t==="deduct"?deductDays++:paidLeave++}}
     const absentDates=sched&&first?sched.filter(d=>d>=first&&d<=today()&&!came.has(d)&&!lv[d]):[];const absent=absentDates.length;
     const dayRate=sched&&sched.length?sal/sched.length:0;const deduction=Math.round(deductDays*dayRate);
     const otPay=ot*c.otMult*minRate;
     const cm=c.commission[s.id];let comm=0,full=0,half=0,base2=0;
-    if(cm)for(const v of Object.values(S.visits))if((v.date||"").startsWith(month))for(const [sid,comp] of creditsOf(v))if(sid===s.id){const pct=comp==="half"?num(cm.half):num(cm.full);const base=v.packId?(v.packValue||0):v.payerId?(v.net||0):(v.paid||0);comm+=base*pct/100;base2+=base;comp==="half"?half++:full++}
+    if(cm)for(const v of Object.values(S.visits))if((v.date||"").startsWith(month))for(const [sid,comp] of creditsOf(v))if(sid===s.id){const pct=comp==="half"?num(cm.half):num(cm.full);const base=commBaseOf(v);comm+=base*pct/100;base2+=base;comp==="half"?half++:full++}
     const bAmt=num(c.bonus[s.id]),monthDone=month<today().slice(0,7)||dnum(today())>=dnum(dstr(dnum(nextMonth(month)+"-01")-1));
     const clean=!!sched&&absent===0&&paidLeave===0&&deductDays===0&&!(short>0)&&days>0,bonus=bAmt&&clean?bAmt:0; // all scheduled days, all hours
     let pre=0;if(cm)for(const e of S.precomm||[])if(e.sid===s.id&&(e.date||"").startsWith(month)){const pct=e.half?num(cm.half):num(cm.full);comm+=num(e.price)*pct/100;base2+=num(e.price);e.half?half++:full++;pre++} // sessions from before the system
@@ -1174,7 +1184,7 @@ function vAtt(){
   return `${tempNote}${earlyPanel()}${fixHtml}${openHtml}<div class="bar">${dayNav("attDay","attPick",d)}<span class="sub grow">${esc(dayLabel(d))}</span></div>
   ${st.length?`<div class="list">${rows}</div>`:`<div class="empty"><b>مفيش فريق متسجل</b>ضيف الدكاترة والسكرتارية من الإعدادات.</div>`}
   ${shiftPanel()}
-  <div class="panel"><h2>ملخص ${esc(monthLabel(m))}</h2><p class="sub" style="margin:0">كل واحد بيتحسب على ساعات يومه هو. الأوفر تايم بيتحسب على الشهر: الأول يكمّل ساعات أيام جدوله لحد النهارده (اليوم اللي خرج فيه بدري بيتعوّض من الزيادة)، واللي يفضل بعد كده هو الأوفر تايم، بدقيقة ونص في المرتب. ده نفس الرقم اللي في المرتبات.</p>
+  <div class="panel"><h2>ملخص ${esc(monthLabel(m))}</h2><p class="sub" style="margin:0">كل واحد بيتحسب على ساعات يومه هو. اليوم اللي بيجيه برا أيام جدوله كله أوفر تايم. وفي أيام جدوله: الأول يكمّل ساعاتها لحد النهارده (اليوم اللي خرج فيه بدري بيتعوّض من الزيادة)، واللي يفضل هو الأوفر تايم. الأوفر تايم بدقيقة ونص في المرتب. ده نفس الرقم اللي في المرتبات.</p>
   <div class="tblwrap"><table><thead><tr><th>الاسم</th><th>أيام متسجلة</th><th>زيادة الأيام</th><th>أوفر تايم الشهر</th></tr></thead><tbody>${sum}</tbody></table></div></div>`;
 }
 /* weekly attendance schedule: each person's days and hours (from–to); the days also drive the payroll's working days */
@@ -2629,7 +2639,7 @@ function vReports(){
   ${pr.map(x=>`<tr><td>${esc(x.s.name)}${x.s.active===false?` <span class="chip c-mute">متوقف</span>`:""}</td><td style="white-space:normal;min-width:120px">${x.fixed?`<span class="chip c-mute">مرتب ثابت</span>`:x.sched!=null?`حضر ${x.days-x.extra} من ${x.sched}${x.extra?`<div class="sub">${x.extra} يوم زيادة/تعويض</div>`:""}
     ${x.absent||x.paidLeave||x.deductDays?`<button class="btn sm" data-act="absence" data-id="${x.s.id}" style="margin-top:4px">${[x.absent?`غاب ${x.absent}`:"",x.paidLeave?`إجازة ${x.paidLeave}`:"",x.deductDays?`خصم ${x.deductDays} يوم`:""].filter(Boolean).join(" · ")}</button>`:""}<button class="btn sm" data-act="warnings" data-id="${x.s.id}" style="margin-top:4px">${(n=>n?`إنذارات ${n}`:"إنذار")(warningsOf(x.s.id,S.ui.month.slice(0,4)).length)}</button>${(()=>{const al=cfg().leaveAllow[x.s.id];if(al==null)return "";const left=al-yearLeave(x.s.id,S.ui.month.slice(0,4));return `<div class="sub" ${left<=0?`style="color:var(--bad)"`:""}>${left>0?`فاضله ${left} يوم إجازة`:left===0?"خلّص إجازاته":`زاد ${-left} يوم عن إجازاته`}</div>`})()}<div class="sub">${esc(daysLabel(x.wd))}</div>`:`${x.days} يوم`}</td><td>${money(x.sal)}${x.deduction?`<div class="sub" style="color:var(--bad)">− ${money(x.deduction)} خصم</div>`:""}</td><td>${hm(x.ot)}${x.req!=null?`<div class="sub">اشتغل ${hm(x.got)} من ${hm(x.req)} مطلوبين${!x.ot&&x.short?` · ناقصه ${hm(x.short)}`:""}</div>`:""}</td><td>${money(x.otPay)}</td><td>${x.cm?`${money(x.comm)}<div class="sub">${x.full} كاملة · ${x.half} نص · من ${money(x.commBase)}${x.pre?` (منهم ${x.pre} قبل السيستم)`:""}</div><button class="btn sm" data-act="preComm" data-id="${x.s.id}" style="margin-top:4px">جلسات قبل السيستم</button>`:"—"}</td><td><b>${money(x.total)}</b>${x.extras.map(b=>`<div class="sub" style="color:var(--ok)">+ بونص ${money(b.amount)}${b.reason?` (${esc(b.reason)})`:""} <button class="btn ghost sm" data-act="delBonus" data-id="${b.id}" data-confirm aria-label="امسح البونص">✕</button></div>`).join("")}<button class="btn sm" data-act="addBonus" data-id="${x.s.id}" data-m="${m}" style="margin-top:4px">+ بونص</button>${x.bonus?`<div class="sub" style="color:var(--ok)">منه بونص الالتزام ${money(x.bonus)}${x.bonusSoFar?" (لو كمّل الشهر كده)":""}</div>`:x.bAmt?`<div class="sub">مفيش بونص الالتزام (${[x.absent?"غاب":"",x.paidLeave||x.deductDays?"خد إذن":"",x.short>0?"ساعاته ناقصة":""].filter(Boolean).join("، ")||"مفيش حضور"})</div>`:""}${(()=>{const c=S.closes?.[m]?.payroll?.find(p=>p.sid===x.s.id);return c&&Math.round(c.total)!==Math.round(x.total)?`<div class="sub" style="color:var(--bad)">اتقبض ${money(c.total)} · فرق ${money(Math.round(x.total)-Math.round(c.total))}</div>`:c?`<div class="sub">زي ما اتقبض</div>`:""})()}</td></tr>`).join("")}
   </tbody><tfoot><tr><td>الإجمالي</td><td></td><td>${money(pr.reduce((s,x)=>s+x.sal,0))}</td><td></td><td>${money(otNow)}</td><td>${money(pr.reduce((s,x)=>s+x.comm,0))}</td><td>${money(salTotal)}</td></tr></tfoot></table></div>
-  <p class="sub" style="margin:0">سعر الدقيقة = المرتب ÷ (أيام شغله في الشهر حسب جدوله × ساعات يومه × 60)، والأوفر تايم الدقيقة بـ ${cfg().otMult}. الأوفر تايم بيتحسب على الشهر: بعد ما يكمّل ساعات كل أيامه في الشهر، يعني اليوم اللي بيعوّض بيه غياب مش أوفر تايم. أيام الإذن بتقلل الساعات المطلوبة. اللي مالوش جدول بيتحسب على ${cfg().daysBase} يوم. النسبة محسوبة على المبلغ اللي الحالة دفعته فعلاً في الجلسة.</p></div>
+  <p class="sub" style="margin:0">سعر الدقيقة = المرتب ÷ (أيام شغله في الشهر حسب جدوله × ساعات يومه × 60)، والأوفر تايم الدقيقة بـ ${cfg().otMult}. الأوفر تايم: اليوم اللي بيجيه برا أيام جدوله كله أوفر تايم، والزيادة في أيامه بتتحسب بعد ما يكمّل ساعات أيامه في الشهر. أيام الإذن بتقلل الساعات المطلوبة. اللي مالوش جدول بيتحسب على ${cfg().daysBase} يوم. النسبة محسوبة على سعر الجلسة، دفع العيان أو لسه: الجلسة المنفردة بسعرها قبل أي خصم، وجوه الباكدج بسعر الجلسة في الباكدج قبل الخصم. أي خصم أو فلوس لسه ما اتدفعتش بتطلع من نصيب المركز. اليوم اللي بيجيه برا أيام جدوله كله أوفر تايم.</p></div>
   ${acctPanel()}${dailyPanel(m)}${drawerPanel(S.ui.drawerDay||today())}${drawerHistory(m)}${rentPanel(m)}${instPanel(m)}${expensesPanel}${discountsPanel(m)}${sourcesPanel}`;
 }
 /* ---------- views: settings ---------- */
