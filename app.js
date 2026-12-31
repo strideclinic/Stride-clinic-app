@@ -12,7 +12,7 @@ let CFG=window.STRIDE_FIREBASE_CONFIG||{};
 const DOMAIN="users.stride-clinic.app";
 const USER_RE=/^[a-z0-9._\-]{3,30}$/;
 const LOG_KEEP_DAYS=60,LOG_LIVE_DAYS=14;
-const APP_VERSION="31 ديسمبر · 241"; // keep version.json the same: phones compare it to show «حدّث دلوقتي»
+const APP_VERSION="31 ديسمبر · 242"; // keep version.json the same: phones compare it to show «حدّث دلوقتي»
 /* ---------- state ---------- */
 const S={db:null,auth:null,uid:null,profile:null,role:null,mySid:null,settingUp:false,setupDone:null,
   staff:{},types:[],prices:{},pdir:{},patients:{},log:{},config:null,users:{},usernames:{},myUsername:"",
@@ -980,10 +980,11 @@ async function planSave(){const s=PL.s;s.notes=s.notes.filter(r=>r.date||r.note|
   if(newPend.length)alertOwner(`${me} عايز يضيف للبرنامج`,`${PL.name}: ${newPend.map(x=>x.n).join("، ")} · مستني موافقتك`,4);
   const PB={pid:PL.pid,name:PL.name,sel:s.sel,goals:s.goals,notes:s.notes,dx:s.dx,other:s.other,custom:s.custom||[],hep:s.hep,pendN,updatedAt:at,updatedBy:S.mySid||S.role,updatedName:me,...(PL.d.createdAt?{}:{createdAt:at,createdName:me}),changes:firebase.firestore.FieldValue.arrayUnion(ch)};
   await S.db.doc("plans/"+PL.pid).set(PB,{mergeFields:Object.keys(PB)}); // whole fields: with a deep merge a removed exercise came back
+  if(isAdmin()&&S.patients[PL.pid]&&!!S.patients[PL.pid].prog!==progOn(PB))S.db.doc("patients/"+PL.pid).update({prog:progOn(PB)}).catch(()=>{});
   if(S.role!=="owner")alertOwner(`${me} عدّل البرنامج`,`${PL.name}: ${diff.length} تعديل`,3);
   toast("البرنامج اتحفظ ✓");planDone()}
 /* حفظ = save and close the program, for everyone */
-function planDone(){closeSheet();if(S.role==="doctor"){S.tab=defaultTab();render();window.scrollTo(0,0)}else render()}
+function planDone(){if(PL?.pid)delete TRKC[PL.pid];if(PLAN_BACK){const id=PLAN_BACK;PLAN_BACK=null;closeSheet();render();apptEnd(id);return}closeSheet();if(S.role==="doctor"){S.tab=defaultTab();render();window.scrollTo(0,0)}else render()}
 async function planComment(){const text=val("pl_c").trim();if(!text)return setErr("اكتب الكومنت الأول");const me=meName();
   await S.db.doc("plans/"+PL.pid).set({pid:PL.pid,name:PL.name,comments:firebase.firestore.FieldValue.arrayUnion({id:randId(),by:S.mySid||S.role,name:me,at:Date.now(),text}),lastCommentAt:Date.now()},{merge:true});
   if(S.role!=="owner")alertOwner(`كومنت جديد من ${me}`,`على برنامج ${PL.name}`,3);toast("الكومنت اتبعت ✓");if(S.role==="doctor"){closeSheet();S.tab=defaultTab();render();window.scrollTo(0,0)}else await sheetPlan(PL.pid,PL.name)}
@@ -2775,7 +2776,7 @@ function vDash(){
   S.dashTeam=team;const cnt=k=>team.filter(x=>x.st===k).length,late=team.filter(x=>x.st==="notyet"&&/متأخر/.test(x.pill)).length;
   const DM=dayMoney(x=>x===d),cash=DM.cash,insta=DM.insta,visa=DM.visa; // sessions paid at the desk + payments, same as the day's close
   const earlyIn=Object.values(S.att).filter(r=>r.date>=addDays(d,-14)&&earlyInPending(r)),early=Object.values(S.att).filter(earlyPending),calls=callsOpen().filter(c=>c.due<=d),unrec=Object.values(S.appts).filter(needsRecord).length;
-  const pplans=Object.values(S.pendPlans||{}).filter(x=>x.pendN>0),pend=early.length+earlyIn.length+pplans.length,fol=calls.length+(unrec?1:0); /* «مستني تأكيدك» = only what the owner himself must answer; calls and the desk's confirmations are «متابعة» */
+  const pplans=Object.values(S.pendPlans||{}).filter(x=>x.pendN>0),pend=early.length+earlyIn.length+pplans.length,np=noProgList(),fol=calls.length+(unrec?1:0)+(np.length?1:0); /* «مستني تأكيدك» = only what the owner himself must answer; calls and the desk's confirmations are «متابعة» */
   const tile=(ic,cls,n,l,act,extra="")=>`<button class="dtile" data-act="${act}" ${extra}><span class="dic ${cls}">${ico(ic)}</span><span><b>${n}</b><small>${l}</small></span></button>`;
   const av=s=>`<span class="dav">${esc((s.name||"").replace(/^د\.?\s*/,"").trim().slice(0,1))}</span>`;
   const pr=(ic,cls,t,m,pill,act="",id="")=>`<${act?`button data-act="${act}" data-id="${esc(id)}" data-k="${esc(id)}"`:"div"} class="drow"><span class="dav ${cls}">${ico(ic)}</span><span class="grow"><b>${t}</b><small>${m}</small></span>${pill||""}</${act?"button":"div"}>`;
@@ -2805,6 +2806,7 @@ function vDash(){
   <div class="panel" id="dFollow"><h2>متابعة</h2><div class="dlist">
     ${calls.length?pr("calls","a",`${calls.length} مكالمة متابعة النهارده`,esc(calls.slice(0,3).map(callWho).join("، ")),`<span class="pill a">›</span>`,"sGo","calls"):""}
     ${unrec?pr("review","a",`${unrec} جلسة خلصت ولسه ريهام مأكدتهاش`,"عند ريهام في جلسات اليوم",`<span class="pill a">›</span>`,"sGo","sessions"):""}
+    ${np.length?pr("program","r",`${np.length} عيان ملهمش برنامج`,esc(np.slice(0,3).map(p=>p.name).join("، ")),`<span class="pill r">›</span>`,"noProgList",""):""}
     ${!fol?`<p class="sub" style="margin:0">مفيش متابعة النهارده.</p>`:""}</div></div>${msgSentPanel()}`;
 }
 /* ---------- doctor's home: today, what needs a comment, this month, and his patients ---------- */
@@ -3483,7 +3485,8 @@ async function addEntryMedia(input){
 async function saveEntry(id){
   const name=val("e_pat").trim(),type=val("e_type");
   if(!name)return setErr("اكتب اسم الحالة");if(!type)return setErr("اختار نوع الجلسة");if(lockBlock(val("e_date")||today()))return;
-  const pd=Object.entries(S.pdir).find(([k,p])=>p.name===name);
+  const pd=Object.entries(S.pdir).find(([k,p])=>p.name===name);if(!val("e_note").trim())return setErr("لازم تكتب كومنت على الحالة");
+  if(pd){const pg=await progGate({patientId:pd[0],patientName:name,date:val("e_date")||today()});if(pg)return setErr(pg)}
   const body={patientName:name,patientId:pd?pd[0]:null,date:val("e_date")||today(),time:val("e_time"),typeId:type,typeName:typeName(type),completion:radio("e_comp")||"full",note:val("e_note").trim(),media:entryMedia.slice(0,MEDIA_MAX),status:"pending",doctorSid:S.mySid};
   if(id)await S.db.doc("log/"+id).update(body);
   else if(entryAppt){const ref=S.db.collection("log").doc(),b=S.db.batch();
@@ -3829,29 +3832,70 @@ async function apptFinishByDesk(id){ptChanged(S.appts[id],"done");await S.db.doc
 async function apptEnd(id){ // doctor finishing: comment + progress (required) + photos, then stamp the end time
   const a=S.appts[id];if(!a)return;entryAppt=a;if(a.patientId)await trkLoad([a.patientId]);
   openSheet("خلصت الجلسة",`<div class="note">${esc(a.patientName)} · ${esc(kindOf(a))}${a.start?` · بدأت ${esc(a.start)}${a.startBy&&a.startBy!==S.mySid?` مع ${esc(staffName(a.startBy))}`:""}`:""}</div>
+  ${progBlockNote(a)}${a.kind==="exam"?examFields(a):""}
   ${trackFields(a)}
   <label class="f">كومنت على الحالة <b style="color:var(--bad)">*</b><textarea id="e_note" placeholder="مثلاً: الثني بقى أحسن، زودت تمارين التقوية"></textarea></label>
   <div class="sec-title"><span class="sub">صور (لحد ${MEDIA_MAX})</span><label class="btn sm">+ صورة<input type="file" id="e_file" accept="image/*" multiple hidden></label></div>
   <div class="photos" id="e_media"></div><div class="err" id="formErr"></div>
   <button class="btn primary" data-act="saveApptEnd" data-id="${id}">سجّل إنها خلصت</button>`,
-  ()=>{entryMedia=[];drawEntryMedia(false);const f=document.getElementById("e_file");f.addEventListener("change",()=>addEntryMedia(f));wirePainPattern()});
+  ()=>{entryMedia=[];drawEntryMedia(false);const f=document.getElementById("e_file");f.addEventListener("change",()=>addEntryMedia(f));wirePainPattern();wireExamFields()});
 }
+function progBlockNote(a){if(!a.patientId||(a.date||"")<PROG_FROM||TRKC[a.patientId]?.prog===true)return "";
+  return `<div class="note" style="border:2px solid var(--bad)"><b>العيان ده مالوش برنامج.</b> الجلسة مش هتتقفل غير لما يتكتبله برنامج.<br><button class="btn sm primary" data-act="endPlan" data-id="${a.id}" style="margin-top:6px">اكتب البرنامج دلوقتي</button></div>`}
+/* the program is required before a session closes: writes it, then comes back to the same «خلصت» sheet */
+function endPlan(id){const a=S.appts[id];if(!a?.patientId)return;const ex=readExam();if(ex.v)EXAM_DRAFT[id]=ex.v;PLAN_BACK=id;sheetPlan(a.patientId,a.patientName)}
+async function progGate(a){if(!a?.patientId||(a.date||"")<PROG_FROM)return "";if(TRKC[a.patientId]?.prog!==true)await trkLoad([a.patientId],true);
+  const T=TRKC[a.patientId];if(T?.prog===true)return "";
+  return T?.prog==null?"مقدرتش أتأكد إن العيان ده ليه برنامج. اتأكد من النت وجرب تاني":`${a.patientName||"العيان"} مالوش برنامج. لازم يتكتبله برنامج الأول، وبعدين الجلسة تتقفل`}
 async function saveApptEnd(id){if(lockBlock(S.appts[id]?.date))return;const a=S.appts[id];
-  const note=val("e_note").trim(),tr=readTrack();if(tr.err)return setErr(tr.err);if(note.length<5)return setErr("لازم تكتب كومنت على الحالة قبل ما تسجّل إنها خلصت");
+  const ex=a.kind==="exam"?readExam():{v:null};if(ex.v)EXAM_DRAFT[id]=ex.v;if(ex.err)return setErr(ex.err);
+  const note=val("e_note").trim(),tr=readTrack();if(tr.err)return setErr(tr.err);if(!note)return setErr("لازم تكتب كومنت على الحالة قبل ما تسجّل إنها خلصت");
+  const pg=await progGate(a);if(pg){const sh=document.getElementById("formErr");if(sh&&!document.querySelector('[data-act="endPlan"]'))sh.insertAdjacentHTML("beforebegin",progBlockNote(a));return setErr(pg)}
+  const exV=ex.v?{...ex.v,date:a.date,aid:id,by:S.mySid,byName:meName(),at:Date.now()}:null;
   ptChanged({...a,docNote:note},"done");
-  let saved=!a.patientId;if(a.patientId){try{await S.db.doc("plans/"+a.patientId).set({pid:a.patientId,name:a.patientName||"",track:firebase.firestore.FieldValue.arrayUnion({aid:id,date:a.date,by:S.mySid,name:meName(),at:Date.now(),...tr.v,text:note,exam:a.kind==="exam"})},{merge:true});saved=true;delete TRKC[a.patientId]}catch(e){console.warn("track",e)}}
+  let saved=!a.patientId;if(a.patientId){try{await S.db.doc("plans/"+a.patientId).set({pid:a.patientId,name:a.patientName||"",track:firebase.firestore.FieldValue.arrayUnion({aid:id,date:a.date,by:S.mySid,name:meName(),at:Date.now(),...tr.v,text:note,exam:a.kind==="exam"}),...(exV?{exam:exV,examLog:firebase.firestore.FieldValue.arrayUnion(exV)}:{})},{merge:true});saved=true;delete TRKC[a.patientId];delete EXAM_DRAFT[id]}catch(e){console.warn("track",e)}}
   const sum=`[${TRK_ST.find(x=>x[0]===tr.v.st)?.[1]||""} · الوجع ${tr.v.pain}/10${tr.v.romL?` · ${tr.v.romL} ${tr.v.rom}°`:""}]`;
   /* the doctor is never stuck: a session Reham already confirmed, or one already marked done, only gets the note; if the appointment can't take it, the program keeps it */
   const cur=S.appts[id]||a,body=cur.status==="done"&&cur.endAt?{docNote:saved?note:`${note} ${sum}`,media:entryMedia.slice(0,MEDIA_MAX)}:{endAt:TSV(),endBy:S.mySid,status:"done",docNote:saved?note:`${note} ${sum}`,media:entryMedia.slice(0,MEDIA_MAX)};
   let apptOk=false;if(!cur.confirmed){try{await S.db.doc("appts/"+id).update(body);apptOk=true}catch(e){if(!saved)throw e;console.warn("appt note",e)}}
+  if(exV&&!saved){entryAppt=null;return setErr("ورقة الكشف متحفظتش. اتأكد من النت وجرب تاني")}
   if(!saved)alertOwner("قياس التحسن متسجلش","قوانين Firebase محتاجة تتحدّث (Publish) عشان قياسات الدكاترة تتحفظ في البرنامج",4);
   if(!apptOk&&saved&&!(cur.docNote||"").trim())alertOwner(`${meName()} كتب كومنت`,`على ${a.patientName||""} (${dmy(a.date)}) · اتحفظ في البرنامج`,2);
   entryAppt=null;closeSheet();toast(apptOk?"اتسجلت. ريهام هتأكدها.":"اتسجل الكومنت والقياس ✓");
 }
 /* measuring progress every session: how the patient is today (better / same / worse), pain 0-10, and one range of motion */
 let TRKC={},TRKL={};
+/* From 31 Dec 2026 no session closes for a patient without a program, and no exam closes without its sheet (diagnosis, body parts, program) */
+const PROG_FROM="2026-12-31";
+function progOn(d){return !!d&&Object.values(d.sel||{}).some(v=>v&&v.on)}
+const BODY_PARTS=[["neck","الرقبة"],["shR","كتف يمين"],["shL","كتف شمال"],["elR","كوع يمين"],["elL","كوع شمال"],["wrR","رسغ / إيد يمين"],["wrL","رسغ / إيد شمال"],["ub","الظهر من فوق"],["lb","أسفل الظهر"],["hipR","حوض / فخذ يمين"],["hipL","حوض / فخذ شمال"],["knR","ركبة يمين"],["knL","ركبة شمال"],["anR","كاحل / قدم يمين"],["anL","كاحل / قدم شمال"],["jaw","الفك"]];
+const BP_L=Object.fromEntries(BODY_PARTS);
+function partsWord(n){n=+n||0;return n>=3?"3 أعضاء أو أكتر":n===2?"عضوين":n===1?"عضو واحد":""}
+function bpNames(x){return [...(x?.bodyParts||[]).map(k=>BP_L[k]||k),...(x?.bodyOther?[x.bodyOther]:[])].join("، ")}
+let EXAM_DRAFT={},PLAN_BACK=null;
+/* the exam sheet the examining doctor fills when he closes a كشف: kept in the patient's program (doctors can write there) */
+function examFields(a){const e=EXAM_DRAFT[a.id]||TRKC[a.patientId]?.exam||{},on=new Set(e.bodyParts||[]),R=s=>` <b style="color:var(--bad)">*</b>`;
+  const ta=(k,l,req,ph)=>`<label class="f">${l}${req?R():""}<textarea id="x_${k}" placeholder="${esc(ph||"")}">${esc(e[k]||"")}</textarea></label>`;
+  return `<div class="hr"></div><h3 style="font-size:15px;margin:0">ورقة الكشف</h3>
+  ${ta("complaint","الشكوى",true,"مثلاً: وجع في الركبة اليمين من شهرين")}${ta("history","التاريخ المرضي والعمليات والأدوية",false)}
+  ${ta("findings","الفحص (ROM، القوة، الألم من 10، الاختبارات الخاصة)",true)}
+  <label class="f">التشخيص${R()}<input id="x_diagnosis" value="${esc(e.diagnosis||"")}" dir="auto"></label>
+  <div class="f"><span>الأعضاء اللي هتتعالج${R()} <span class="sub">(دوس على كل مكان)</span></span>
+   <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">${BODY_PARTS.map(([k,l])=>`<label class="btn sm" style="justify-content:flex-start;gap:6px"><input type="checkbox" name="x_bp" value="${k}" ${on.has(k)?"checked":""} style="width:auto;margin:0"> ${l}</label>`).join("")}</div>
+   <input id="x_bodyOther" value="${esc(e.bodyOther||"")}" placeholder="مكان تاني؟ اكتبه هنا" style="margin-top:6px"></div>
+  <div class="f"><span>يتحسب كام عضو${R()}</span><div class="seg" id="x_nSeg">${[1,2,3].map(n=>`<label><input type="radio" name="x_n" value="${n}" ${+e.partsN===n?"checked":""}> ${partsWord(n)}</label>`).join("")}</div></div>
+  <label class="f">ملاحظات<textarea id="x_notes">${esc(e.notes||"")}</textarea></label>`}
+function wireExamFields(){const sh=document.querySelector("#sheetRoot .sheet");if(!sh)return;const cnt=()=>{const n=document.querySelectorAll('input[name="x_bp"]:checked').length+(val("x_bodyOther").trim()?1:0);
+  if(n){const r=document.querySelector(`input[name="x_n"][value="${Math.min(3,n)}"]`);if(r)r.checked=true}};
+  sh.addEventListener("change",e=>{if(e.target.name==="x_bp"||e.target.id==="x_bodyOther")cnt()})}
+function readExam(){if(!document.getElementById("x_complaint"))return{v:null};
+  const v={complaint:val("x_complaint").trim(),history:val("x_history").trim(),findings:val("x_findings").trim(),diagnosis:val("x_diagnosis").trim(),
+    bodyParts:[...document.querySelectorAll('input[name="x_bp"]:checked')].map(i=>i.value),bodyOther:val("x_bodyOther").trim(),partsN:+(radio("x_n")||0),notes:val("x_notes").trim()};
+  const miss=[!v.complaint&&"الشكوى",!v.findings&&"الفحص",!v.diagnosis&&"التشخيص",!v.bodyParts.length&&!v.bodyOther&&"الأعضاء",!v.partsN&&"يتحسب كام عضو"].filter(Boolean);
+  return miss.length?{v,err:`ورقة الكشف ناقصة: ${miss.join("، ")}`}:{v}}
+function examMissing(e){return !e||!e.diagnosis||!e.partsN}
 async function trkLoad(pids,force){const need=[...new Set(pids)].filter(p=>p&&(force||!TRKC[p]||Date.now()-TRKC[p].at>5*60e3)&&!TRKL[p]);if(!need.length)return false;need.forEach(p=>TRKL[p]=1);
-  await Promise.all(need.map(p=>S.db.doc("plans/"+p).get().then(x=>{TRKC[p]={track:(x.exists?x.data().track:null)||[],at:Date.now()}}).catch(()=>{TRKC[p]={track:[],at:Date.now()}}).finally(()=>delete TRKL[p])));return true}
+  await Promise.all(need.map(p=>S.db.doc("plans/"+p).get().then(x=>{const d=x.exists?x.data():{};TRKC[p]={track:d.track||[],prog:progOn(d),exam:d.exam||null,at:Date.now()}}).catch(()=>{TRKC[p]={track:[],prog:null,exam:null,at:Date.now()}}).finally(()=>delete TRKL[p])));return true}
 /* is the patient getting better? looks at the last sessions the doctors scored */
 function trendOf(track){const T=(track||[]).filter(x=>!x.exam).sort((a,b)=>(a.date+a.at).localeCompare(b.date+b.at));if(T.length<3)return null;
   const last3=T.slice(-3),first=T.find(x=>x.pain!=null),lp=T[T.length-1].pain,p3=T[T.length-3].pain;
@@ -4017,14 +4061,22 @@ function readTrack(){const st=radio("e_st"),pn=radio("e_pain");if(!st)return{err
   const when=[...document.querySelectorAll('input[name="e_when"]:checked')].map(i=>i.value),moveTxt=when.includes("move")?val("e_move").trim():"",po=val("e_prayOk"),pr=val("e_prayRom"),loc=radio("e_loc"),locTxt=loc==="moved"?val("e_locTxt").trim():"";
   if(when.includes("move")&&!moveTxt)return{err:"اكتب أنهي حركة بتوجعه"};if(loc==="moved"&&!locTxt)return{err:"اكتب الوجع اتنقل فين"};
   return{v:{st,pain:+pn,...(romL&&rom!=null?{romL,rom}:{}),...(when.length?{when}:{}),...(moveTxt?{moveTxt}:{}),...(po!==""?{prayOk:+po}:{}),...(pr?{prayRom:pr}:{}),...(loc?{loc}:{}),...(locTxt?{locTxt}:{})}}}
-function sheetApptConfirm(id){
-  const a=S.appts[id];if(!a)return;const p=S.patients[a.patientId];const prov=provisionalCredit(a);
+/* what stops a session from being confirmed: no comment from the doctor, no program, an exam with its sheet missing */
+function apptNote(a){return (a.docNote||"").trim()||(a.logId?(S.log?.[a.logId]?.note||"").trim():"")}
+function confirmBlocks(a){const out=[];if((a.date||"")>=PROG_FROM&&!apptNote(a))out.push("الدكتور لسه ما كتبش كومنت على الجلسة. خليه يدوس «خلصت» ويكتب الكومنت");
+  if(a.patientId&&(a.date||"")>=PROG_FROM){const T=TRKC[a.patientId];if(T?.prog!==true)out.push(T?.prog==null?"مقدرتش أتأكد إن العيان ليه برنامج، اتأكد من النت":"العيان مالوش برنامج. الدكتور لازم يكتبه الأول");
+    if(a.kind==="exam"&&examMissing(T?.exam))out.push("ورقة الكشف ناقصة (التشخيص وعدد الأعضاء). الدكتور يملاها لما يدوس «خلصت»")}
+  return out}
+function examChip(e){return e&&e.partsN?`<div class="note" style="border:2px solid var(--acc,#2b3f86)"><b style="font-size:17px">${esc(partsWord(e.partsN))}</b>${bpNames(e)?` · ${esc(bpNames(e))}`:""}${e.diagnosis?`<br>التشخيص: ${esc(e.diagnosis)}`:""}</div>`:""}
+async function sheetApptConfirm(id){
+  const a0=S.appts[id];if(!a0)return;if(a0.patientId)await trkLoad([a0.patientId]);
+  const a=S.appts[id];if(!a)return;const p=S.patients[a.patientId];const prov=provisionalCredit(a);const blocks=confirmBlocks(a),ex=TRKC[a.patientId]?.exam;
   const involved=[...new Set([a.startBy,a.endBy,...apptDocs(a)].filter(x=>x&&isDoc(x)))];
   const opts=[...involved.map(s=>({v:`full:${s}`,l:`حالة كاملة لـ ${staffName(s)}`}))];
   if(involved.length>=2){const x=prov.mode==="split"?[prov.a,prov.b]:involved.slice(0,2);opts.push({v:`split:${x[0]}:${x[1]}`,l:`نص ونص: ${staffName(x[0])} و${staffName(x[1])}`})}
   const def=prov.mode==="split"?`split:${prov.a}:${prov.b}`:`full:${prov.a}`;
   const price=S.prices[a.typeId];
-  openSheet("تأكيد الجلسة",`
+  openSheet("تأكيد الجلسة",`${blocks.length?`<div class="note" style="border:2px solid var(--bad)"><b>الجلسة دي مش هتتأكد:</b><br>${blocks.map(esc).join("<br>")}</div>`:""}${examChip(ex)}
   <div class="note"><b>${esc(a.patientName)}</b> · ${esc(kindOf(a))}<br>${esc(apptTimes(a))}${a.docNote?`<br>كومنت الدكتور: ${esc(a.docNote)}`:""}${a.media?.length?`<div class="photos" style="margin-top:8px">${mediaImgs(a.media)}</div>`:""}</div>
   <div class="seg">${opts.map(o=>`<label><input type="radio" name="c_credit" value="${o.v}" ${o.v===def?"checked":""}> ${esc(o.l)}</label>`).join("")}</div>
   <label class="f">نوع الجلسة<select id="c_type">${typeOptions(a.kind==="exam"?a.typeId:defType(a.startBy||apptDocs(a)[0],a.typeId))}</select></label>
@@ -4035,7 +4087,8 @@ function sheetApptConfirm(id){
   ()=>{wireMoney("c","c_type");wirePack("c",a.kind==="exam"?{packId:null,exam:true}:a.bill==="single"?{packId:null}:null,"c_type")});
 }
 async function saveApptConfirm(id){
-  const a=S.appts[id];if(!a)return;const cv=radio("c_credit")||"";const [mode,x,y]=cv.split(":");
+  const a=S.appts[id];if(!a)return;if(a.patientId&&confirmBlocks(a).length)await trkLoad([a.patientId],true);const bl=confirmBlocks(a);if(bl.length)return setErr(bl[0]);
+  const cv=radio("c_credit")||"";const [mode,x,y]=cv.split(":");
   if(!x)return setErr("اختار الحالة تتحسب لمين");const type=val("c_type");if(!type)return setErr("اختار نوع الجلسة");
   const mny=readMoney("c");const me=moneyError(mny);if(me)return setErr(me);
   const credit=mode==="split"?{mode:"split",a:x,b:y}:{mode:"full",a:x};
@@ -4044,8 +4097,12 @@ async function saveApptConfirm(id){
   b.set(S.db.doc("visits/"+id),v);visitEffect(acc,v,1);flushPatients(b,acc);
   (a.media||[]).forEach((data,i)=>b.set(S.db.doc(`photos/a_${id}_${i}`),{patientId:a.patientId,data,at:Date.now(),from:"session",date:a.date,by:a.endBy||a.startBy||"",note:a.docNote||""}));
   b.update(S.db.doc("appts/"+id),{confirmed:true,confirmedBy:S.mySid,confirmedAt:Date.now(),visitId:id,credit});
+  /* the patient's file learns he has a program, and an exam copies its sheet there (Reham sees the body parts) */
+  const T=TRKC[a.patientId],pf=S.patients[a.patientId];if(pf&&T){const up={};if(T.prog===true&&!pf.prog)up.prog=true;const e=T.exam;
+    if(a.kind==="exam"&&e){for(const k of ["complaint","history","findings","diagnosis","bodyOther","notes"])if((e[k]||"").trim())up[k]=e[k].trim();Object.assign(up,{bodyParts:e.bodyParts||[],partsN:e.partsN||null,examDate:a.date,...(e.by?{examDoctor:e.by}:{})})}
+    if(Object.keys(up).length)b.update(S.db.doc("patients/"+a.patientId),up)}
   await b.commit();closeSheet();toast("اتأكدت واتسجلت الجلسة");
-  if(!(a.docNote||"").trim()){const ds=[...new Set([a.endBy,a.startBy,credit.a,credit.b].filter(x=>x&&isDoc(x)))];alertOwner(`${ds.map(staffName).join(" و")||"الدكتور"} مكتبش كومنت`,`على جلسة ${a.patientName} (${dmy(a.date)})`,3)}
+  if(!apptNote(a)){const ds=[...new Set([a.endBy,a.startBy,credit.a,credit.b].filter(x=>x&&isDoc(x)))];alertOwner(`${ds.map(staffName).join(" و")||"الدكتور"} مكتبش كومنت`,`على جلسة ${a.patientName} (${dmy(a.date)})`,3)}
 }
 /* Reham can record a session (money/package) before the patient shows up: that alone doesn't mean he came */
 function preRec(a){return (a.status||"booked")==="booked"&&!a.confirmed&&!a.arrived&&!a.start&&a.date>=today()&&!!S.visits[a.id]}
@@ -4186,7 +4243,7 @@ function vSessions(){
   if(S.role==="owner")trkLoad(appts.map(a=>a.patientId)).then(ch=>{if(ch)render()});
   const missing=Object.values(S.appts).filter(needsRecord);
   return `${d!==today()?`<div class="note" style="border:2px solid var(--warn,#f2a93b);display:flex;align-items:center;gap:10px;flex-wrap:wrap"><b style="flex:1">⚠ إنت بتشوف ${d===addDays(today(),1)?"بكرة":d===addDays(today(),-1)?"امبارح":"يوم تاني"}: ${esc(dayLabel(d))}، مش النهارده</b><button class="btn sm primary" data-act="dToday">ارجع للنهارده</button></div>`:""}<div class="bar">${dayNav("day","dayPick",d)}<span class="sub grow">${esc(dayLabel(d))}${d===today()?" · النهارده":""}</span><button class="btn" data-act="newPay">+ دفعة</button><button class="btn primary" data-act="newWalkin">+ جلسة من غير ميعاد</button></div>
-  ${lockNote(d)}${callsBanner()}${dupPanel()}${pastOpenPanel()}${countAlert()}
+  ${lockNote(d)}${callsBanner()}${dupPanel()}${pastOpenPanel()}${countAlert()}${dayNoProg(appts)}
   ${missing.length?`<button class="note tap" data-act="pendList" style="display:block;width:100%;text-align:start;cursor:pointer;font:inherit;color:inherit">فيه <b>${missing.length}</b> جلسة خلصت ومستنية تأكيدك للدكتور والفلوس${missing.some(a=>a.date!==d)?"، منهم في أيام تانية":""}. <b style="color:var(--acc,#2b3f86)">دوس هنا تشوفهم ›</b></button>`:""}
   <div class="stats">
     <button class="stat tap" data-act="statList" data-k="came"><div class="k">جم النهارده ›</div><div class="v num">${came}</div></button>
@@ -4887,7 +4944,8 @@ function sheetPatient(id){
   ${exts(true).length?`<label class="f">الحالة جايبها مين (للنسبة)<select id="pt_broughtBy"><option value="">المركز</option>${exts(true).map(x=>`<option value="${x.id}" ${p.broughtBy===x.id?"selected":""}>${esc(x.name)}</option>`).join("")}</select></label>`:""}${F("sourceDetail","تفاصيل المصدر (اسم اللي رشّح…)")}
   <label class="f">تاريخ الكشف<input type="date" id="pt_examDate" value="${p.examDate||""}"></label>
   <label class="f">الدكتور اللي كشف<select id="pt_examDoctor"><option value="">—</option>${docOpts.map(([k,n])=>`<option value="${k}" ${p.examDoctor===k?"selected":""}>${esc(n)}</option>`).join("")}</select></label></div>
-  <div class="hr"></div><h3 style="font-size:15px">شيت الكشف</h3>
+  <div class="hr"></div><div class="sec-title"><h3 style="font-size:15px">شيت الكشف</h3>${id?`<button class="btn sm" data-act="examPdf" data-id="${id}">ورقة الكشف PDF</button>`:""}</div>
+  ${p.partsN?examChip(p):""}<label class="f">يتحسب كام عضو<select id="pt_partsN"><option value="">—</option>${[1,2,3].map(n=>`<option value="${n}" ${+p.partsN===n?"selected":""}>${partsWord(n)}</option>`).join("")}</select></label>
   ${F("complaint","الشكوى الأساسية","ta")}${F("history","التاريخ المرضي والعمليات والأدوية","ta")}${F("findings","الفحص (ROM، القوة، الألم من 10، الاختبارات الخاصة)","ta")}${F("diagnosis","التشخيص")}${F("plan","خطة العلاج وعدد الجلسات","ta")}${F("notes","ملاحظات","ta")}
   <div class="hr"></div><div class="sec-title"><h3 style="font-size:15px">صور الكشف والجلسات</h3>${id?`<label class="btn sm">رفع صورة<input type="file" id="pt_file" accept="image/*" hidden></label>`:""}</div>
   ${id?`<div class="photos" id="pt_photos"><span class="sub">بيحمّل الصور…</span></div>`:`<span class="sub">احفظ الملف الأول، وبعدها تقدر ترفع صورة الورقة.</span>`}
@@ -4986,6 +5044,24 @@ async function acctDisc(pid){const A=ACK[pid];if(!A?.discMove?.length)return;con
 async function acctFix(pid){const A=ACK[pid];if(!A)return;const p=S.patients[pid];
   const packs=(p.packs||[]).map(k=>A.packFix[k.id]!=null?{...k,paid:A.packFix[k.id]}:k);
   await S.db.doc("patients/"+pid).update({packs});audit("money","صلّح المدفوع في باكدج",{target:p.name,info:(p.packs||[]).filter(k=>A.packFix[k.id]!=null).map(k=>`${packTitle(k)}: ${money(k.paid)} ← ${money(A.packFix[k.id])}`).join(" · ")});toast("اتصلّح");reopenPatient(pid)}
+/* patients still coming (a session in the last 60 days or a booking from today) whose file says no program; the file learns it when a session is confirmed or the program is saved here */
+function noProgList(){const from=addDays(today(),-60),act=new Set();for(const v of Object.values(S.visits))if((v.date||"")>=from&&v.patientId)act.add(v.patientId);
+  for(const a of Object.values(S.appts))if((a.date||"")>=today()&&a.patientId&&!["cancelled","noshow"].includes(a.status))act.add(a.patientId);
+  return [...act].map(id=>S.patients[id]).filter(p=>p&&!p.prog&&!p.archived).sort((a,b)=>(a.name||"").localeCompare(b.name||"","ar"))}
+function dayNoProg(appts){if(!isAdmin()||S.ui.date<PROG_FROM)return "";const L=[...new Set(appts.filter(a=>a.patientId&&!["cancelled","noshow"].includes(a.status)&&S.patients[a.patientId]&&!S.patients[a.patientId].prog).map(a=>a.patientId))];if(!L.length)return "";
+  return `<button class="note tap" data-act="noProgList" style="display:block;width:100%;text-align:start;cursor:pointer;font:inherit;color:inherit;border:2px solid var(--bad)"><b>${L.length}</b> من عيانين اليوم ملهمش برنامج: ${esc(L.slice(0,4).map(id=>S.patients[id].name).join("، "))}. جلساتهم مش هتتقفل غير لما البرنامج يتكتب. <b>›</b></button>`}
+async function examPdf(pid,btn){const p=S.patients[pid];if(!p)return;await trkLoad([pid]);const e={...(TRKC[pid]?.exam||{}),...Object.fromEntries(["complaint","history","findings","diagnosis","notes","partsN","bodyOther","examDate","examDoctor"].filter(k=>p[k]).map(k=>[k,p[k]]))};if(p.bodyParts?.length)e.bodyParts=p.bodyParts;
+  const doc=e.examDoctor||e.by,info=[["الاسم",p.name],["السن",p.age],["تاريخ الكشف",e.examDate||e.date?dmy(e.examDate||e.date):""],["الدكتور",doc?staffName(doc):e.byName||""]].filter(x=>String(x[1]||"").trim());
+  const rows=[["الشكوى",e.complaint],["التاريخ المرضي",e.history],["الفحص",e.findings],["التشخيص",e.diagnosis],["الأعضاء",bpNames(e)],["يتحسب",partsWord(e.partsN)],["ملاحظات",e.notes]].filter(x=>String(x[1]||"").trim());
+  if(!rows.length)return toast("ورقة الكشف فاضية لسه");
+  PRINTSPEC={title:"ورقة الكشف",file:`ورقة الكشف - ${p.name}`,foot:"",secs:[{title:"",w:[1.2,3],head:null,rows:info},{title:"",w:[1.2,3],head:null,rows}]};savePdf(btn)}
+function sheetNoProg(){const L=noProgList();
+  openSheet(`عيانين ملهمش برنامج (${L.length})`,`<p class="sub" style="margin:0">من النهارده مفيش جلسة هتتقفل لعيان من غير برنامج. دوس على العيان واكتبله البرنامج، أو خلي دكتوره يكتبه.</p>
+  ${L.length?`<div class="list">${L.map(p=>{const n=Object.values(S.appts).filter(a=>a.patientId===p.id&&a.date>=today()&&!["cancelled","noshow"].includes(a.status)).sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time))[0];
+    return `<button class="row" data-act="plan" data-id="${p.id}" data-name="${esc(p.name)}"><span class="t">${esc(p.name)}</span><span class="end">${n?`<span class="chip c-warn">جاي ${esc(n.date===today()?"النهارده":dayShort(n.date))}</span>`:""}</span></button>`}).join("")}</div>`:`<div class="empty"><b>كل العيانين ليهم برنامج ✓</b></div>`}`)}
+/* once per device: the files learn who already has a program (one read per program, one time) */
+async function progScan(){if(S.role!=="owner"||localStorage.getItem("progScan1"))return;if(Object.keys(S.patients||{}).length<3)return setTimeout(progScan,15000);try{const s=await S.db.collection("plans").get();const ids=s.docs.filter(d=>progOn(d.data())&&S.patients[d.id]&&!S.patients[d.id].prog).map(d=>d.id);
+  for(let i=0;i<ids.length;i+=400){const b=S.db.batch();ids.slice(i,i+400).forEach(id=>b.update(S.db.doc("patients/"+id),{prog:true}));await b.commit()}localStorage.setItem("progScan1","1")}catch(e){console.warn("progScan",e)}}
 /* quick check over all files from the balances alone (no extra reads): a package shows more owed than the whole account */
 const acctSig=p=>[Math.round(num(p.charged)),Math.round(num(p.paid)),...(p.packs||[]).map(k=>`${k.id}:${Math.round(num(k.price))}:${Math.round(num(k.paid))}`)].join("|");
 function acctSuspects(){return Object.values(S.patients).filter(p=>{if(p.acctOk&&p.acctOk===acctSig(p))return false;const due=Math.round(num(p.charged)-num(p.paid));const po=(p.packs||[]).reduce((t,k)=>t+(k.paid!=null?Math.max(0,num(k.price)-num(k.paid)):0),0);return po>Math.max(0,due)+1})}
@@ -5018,7 +5094,7 @@ async function uploadSheet(id,input){
 }
 async function savePatient(id){
   const keys=["name","phone","phone2","age","gender","source","sourceDetail","examDate","examDoctor","complaint","history","findings","diagnosis","plan","notes"];
-  const body={};keys.forEach(k=>body[k]=(val("pt_"+k)||"").trim());if(document.getElementById("pt_broughtBy"))body.broughtBy=val("pt_broughtBy");
+  const body={};keys.forEach(k=>body[k]=(val("pt_"+k)||"").trim());if(document.getElementById("pt_partsN"))body.partsN=+val("pt_partsN")||null;if(document.getElementById("pt_broughtBy"))body.broughtBy=val("pt_broughtBy");
   if(document.getElementById("pt_payer"))body.payer=val("pt_payer")||(!id&&payerFor(body.name)?.id)||"";body.phone=nd(body.phone);body.phone2=nd(body.phone2||"");body.age=nd(body.age);
   if(!body.name)return setErr("اكتب اسم المريض");
   const dupP=phoneTaken(body.phone,id)||phoneTaken(body.phone2,id);if(dupP)return setErr(`الرقم ده متسجل لـ ${dupP.name}. افتح ملفه بدل ما يبقى ليه ملفين.`);
@@ -5254,7 +5330,7 @@ const BK_COLS=["staff","patients","visits","payments","appts","att","exp","log",
 function bkEnc(v){if(v&&typeof v.toDate==="function")return{__ts:v.toDate().getTime()};if(Array.isArray(v))return v.map(bkEnc);if(v&&typeof v==="object"){const o={};for(const [k,x] of Object.entries(v))o[k]=bkEnc(x);return o}return v}
 function bkDec(v){if(v&&typeof v==="object"&&!Array.isArray(v)&&Object.keys(v).length===1&&typeof v.__ts==="number")return firebase.firestore.Timestamp.fromMillis(v.__ts);if(Array.isArray(v))return v.map(bkDec);if(v&&typeof v==="object"){const o={};for(const [k,x] of Object.entries(v))o[k]=bkDec(x);return o}return v}
 let RULES_OK=null;
-async function rulesCheck(){if(S.role!=="owner"||RULES_OK!=null)return;RULES_OK="checking";try{await S.db.doc("plans/__rules_probe").get({source:"server"});RULES_OK=true}catch(e){RULES_OK=e?.code==="permission-denied"?false:null}render()}
+async function rulesCheck(){if(S.role!=="owner"||RULES_OK!=null)return;setTimeout(progScan,6000);RULES_OK="checking";try{await S.db.doc("plans/__rules_probe").get({source:"server"});RULES_OK=true}catch(e){RULES_OK=e?.code==="permission-denied"?false:null}render()}
 function rulesNag(){if(S.role!=="owner")return "";if(RULES_OK==null){setTimeout(rulesCheck,1500);return ""}if(RULES_OK!==false)return "";
   return `<div class="note" style="margin-bottom:10px;border-color:var(--bad)"><b>⚠️ قوانين Firebase قديمة</b>، فالدكاترة مش هيقدروا يحفظوا البرنامج وقياسات التحسن.<br>
   افتح <a href="https://github.com/strideclinic/stride-clinic-app/blob/main/firestore.rules" target="_blank" rel="noopener">ملف القوانين</a> وانسخه كله ← Firebase Console ← Firestore Database ← Rules ← امسح القديم والصق ← <b>Publish</b>. بعدها اقفل الأبلكيشن وافتحه.</div>`}
@@ -5444,6 +5520,9 @@ document.addEventListener("click",async e=>{
     case "apptCancel":guard(t,async()=>{await db.doc("appts/"+id).update({status:"cancelled"});apptGoneNotify(S.appts[id],"cancelled","");closeSheet();toast("الميعاد اتلغى")});break;
     case "apptStart":guard(t,()=>apptStart(id));break;
     case "apptEnd":apptEnd(id);break;
+    case "endPlan":endPlan(id);break;
+    case "noProgList":sheetNoProg();break;
+    case "examPdf":examPdf(id,t);break;
     case "forceUpdate":toast("بيحدّث…");(async()=>{try{const rs=await navigator.serviceWorker?.getRegistrations?.()||[];await Promise.all(rs.map(r=>r.unregister()));const ks=await caches?.keys?.()||[];await Promise.all(ks.map(k=>caches.delete(k)))}catch(e){}
       await Promise.all(["./","index.html","app.js","config.js","medreport.js","i18n.js"].map(u=>fetch(u,{cache:"reload"}).catch(()=>{}))); // replace the phone's saved copies, then reload
       location.reload()})();break;
