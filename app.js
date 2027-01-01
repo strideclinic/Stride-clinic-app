@@ -12,7 +12,7 @@ let CFG=window.STRIDE_FIREBASE_CONFIG||{};
 const DOMAIN="users.stride-clinic.app";
 const USER_RE=/^[a-z0-9._\-]{3,30}$/;
 const LOG_KEEP_DAYS=60,LOG_LIVE_DAYS=14;
-const APP_VERSION="31 ديسمبر · 243"; // keep version.json the same: phones compare it to show «حدّث دلوقتي»
+const APP_VERSION="2 يناير · 244"; // keep version.json the same: phones compare it to show «حدّث دلوقتي»
 /* ---------- state ---------- */
 const S={db:null,auth:null,uid:null,profile:null,role:null,mySid:null,settingUp:false,setupDone:null,
   staff:{},types:[],prices:{},pdir:{},patients:{},log:{},config:null,users:{},usernames:{},myUsername:"",
@@ -4244,19 +4244,30 @@ function vSessions(){
   if(S.role==="owner")trkLoad(appts.map(a=>a.patientId)).then(ch=>{if(ch)render()});
   const missing=Object.values(S.appts).filter(needsRecord);
   return `${d!==today()?`<div class="note" style="border:2px solid var(--warn,#f2a93b);display:flex;align-items:center;gap:10px;flex-wrap:wrap"><b style="flex:1">⚠ إنت بتشوف ${d===addDays(today(),1)?"بكرة":d===addDays(today(),-1)?"امبارح":"يوم تاني"}: ${esc(dayLabel(d))}، مش النهارده</b><button class="btn sm primary" data-act="dToday">ارجع للنهارده</button></div>`:""}<div class="bar">${dayNav("day","dayPick",d)}<span class="sub grow">${esc(dayLabel(d))}${d===today()?" · النهارده":""}</span><button class="btn" data-act="newPay">+ دفعة</button><button class="btn primary" data-act="newWalkin">+ جلسة من غير ميعاد</button></div>
-  ${lockNote(d)}${callsBanner()}${dupPanel()}${pastOpenPanel()}${countAlert()}${dayNoProg(appts)}
-  ${missing.length?`<button class="note tap" data-act="pendList" style="display:block;width:100%;text-align:start;cursor:pointer;font:inherit;color:inherit">فيه <b>${missing.length}</b> جلسة خلصت ومستنية تأكيدك للدكتور والفلوس${missing.some(a=>a.date!==d)?"، منهم في أيام تانية":""}. <b style="color:var(--acc,#2b3f86)">دوس هنا تشوفهم ›</b></button>`:""}
+  ${lockNote(d)}${dayNeedsBtn(appts)}${dayStrip(appts,loose)}
+  ${false?`<button class="note tap" data-act="pendList" style="display:block;width:100%;text-align:start;cursor:pointer;font:inherit;color:inherit">فيه <b>${missing.length}</b> جلسة خلصت ومستنية تأكيدك للدكتور والفلوس${missing.some(a=>a.date!==d)?"، منهم في أيام تانية":""}. <b style="color:var(--acc,#2b3f86)">دوس هنا تشوفهم ›</b></button>`:""}
   <div class="stats">
-    <button class="stat tap" data-act="statList" data-k="came"><div class="k">جم النهارده ›</div><div class="v num">${came}</div></button>
-    <button class="stat tap" data-act="statList" data-k="no"><div class="k">محضروش / كنسلوا ›</div><div class="v num">${appts.filter(a=>["noshow","cancelled"].includes(a.status)).length}</div></button>
     <button class="stat tap" data-act="statList" data-k="paid"><div class="k">اتحصّل للمركز (كاش · InstaPay · فيزا) ›</div><div class="v money">${money(cash+insta+visa)}</div><div class="sub">${money(cash)} · ${money(insta)} · ${money(visa)}</div></button>
     <button class="stat tap" data-act="statList" data-k="owe"><div class="k">المفروض يتحصّل من حجوزات اليوم ›</div><div style="font-weight:400;font-size:14px;line-height:1.5;margin-top:4px"><div style="color:var(--warn,#f2a93b)">هيدفعوا ${money(due.pay)}</div><div style="color:var(--bad,#ef6b6b)">+ ${money(due.old)} فلوس قديمة</div></div><div class="v money" style="color:${due.pay+due.old?"inherit":"var(--muted)"}">${money(due.pay+due.old)}</div></button>
   </div>
   ${appts.length?`<p class="sub" style="margin:0 0 6px">دوس مطوّل على الجلسة: تغيير، إلغاء، فتح، والملف.</p>`:""}
-  ${appts.length||loose.length?`<div class="list">${appts.map(sessionRow).join("")}${loose.map(v=>`<button class="row" data-act="editVisit" data-id="${v.id}"><span class="t">${esc(tShow(v.time))} · ${esc(v.patientName)} ${v.completion==="half"&&!v.doctor2Id?`<span class="chip c-warn">نص</span>`:""}</span><span class="end">${v.packId?`<span class="chip c-teal">من الباكدج</span>`:v.pendRenew?`<span class="chip c-warn">مستنية التجديد · أو ${money(pendPrice(v.patientId,v.typeId)||0)}</span>`:(v.net||0)-(v.paid||0)>0?`<span class="chip c-bad">عليه ${money((v.net||0)-(v.paid||0))}</span>`:`<span class="chip c-ok">مدفوعة</span>`}</span><span class="m">${esc(visitDocs(v))} · ${esc(v.typeName||"")}</span><span></span></button>`).join("")}</div>`
+  ${appts.length||loose.length?`<div class="list">${appts.filter(dayFilt).map(sessionRow).join("")}${loose.map(v=>`<button class="row" data-act="editVisit" data-id="${v.id}"><span class="t">${esc(tShow(v.time))} · ${esc(v.patientName)} ${v.completion==="half"&&!v.doctor2Id?`<span class="chip c-warn">نص</span>`:""}</span><span class="end">${v.packId?`<span class="chip c-teal">من الباكدج</span>`:v.pendRenew?`<span class="chip c-warn">مستنية التجديد · أو ${money(pendPrice(v.patientId,v.typeId)||0)}</span>`:(v.net||0)-(v.paid||0)>0?`<span class="chip c-bad">عليه ${money((v.net||0)-(v.paid||0))}</span>`:`<span class="chip c-ok">مدفوعة</span>`}</span><span class="m">${esc(visitDocs(v))} · ${esc(v.typeName||"")}</span><span></span></button>`).join("")}</div>`
   :`<div class="empty"><b>مفيش جلسات اليوم ده</b>المواعيد اللي اتحجزت لليوم ده بتظهر هنا لوحدها، والحالة اللي جت من غير ميعاد ضيفها من «+ جلسة من غير ميعاد».</div>`}
   ${ps.length?`<div class="panel"><h2>دفعات وخصومات اليوم ده</h2><div class="list">${ps.map(p=>`<button class="row" data-act="editPay" data-id="${p.id}"><span class="t">${esc(p.patientName)} ${p.kind==="discount"?`<span class="chip c-acc">خصم</span>`:""}</span><span class="end money">${money(p.amount)}</span><span class="m">${p.kind==="discount"?esc(p.reason||""):(METHODS[p.method]||"")}${p.kind!=="discount"&&p.note?" · "+esc(p.note):p.kind!=="discount"&&p.packId?" · على "+esc(packTitle((S.patients[p.patientId]?.packs||[]).find(k=>k.id===p.packId)||{name:"باكدج"})):""}</span><span></span></button>`).join("")}</div></div>`:""}`;
 }
+/* the day screen kept quiet: every «needs you» notice behind one button, a one-line summary, and exams / sessions apart */
+function dayNeeds(){const d=S.ui.date,appts=Object.values(S.appts).filter(a=>a.date===d&&shownAppt(a)),missing=Object.values(S.appts).filter(needsRecord);
+  return [callsBanner(),dupPanel(),pastOpenPanel(),countAlert(),dayNoProg(appts),missing.length?`<button class="note tap" data-act="pendList" style="display:block;width:100%;text-align:start;cursor:pointer;font:inherit;color:inherit">فيه <b>${missing.length}</b> جلسة خلصت ومستنية تأكيد للدكتور والفلوس. <b>›</b></button>`:""].filter(x=>x&&x.trim())}
+function dayNeedsBtn(){const L=dayNeeds();if(!L.length)return "";
+  return `<button class="note tap" data-act="dayNeeds" style="display:flex;align-items:center;gap:10px;width:100%;text-align:start;cursor:pointer;font:inherit;color:inherit;border:2px solid var(--warn,#f2a93b)"><b style="font-size:17px;flex:1">محتاج منك ${L.length} ${L.length===1?"حاجة":"حاجات"}</b><span class="pill a">›</span></button>`}
+function sheetDayNeeds(){const L=dayNeeds();openSheet("محتاج منك",L.length?L.join(""):`<div class="empty"><b>مفيش حاجة مستنياك ✓</b></div>`)}
+const NOT_ON=a=>["cancelled","noshow"].includes(a.status);
+function dayFilt(a){const f=S.ui.dayF||"all";return f==="all"||(f==="exam"?a.kind==="exam":a.kind!=="exam")}
+function dayStrip(appts,loose){const live=appts.filter(a=>!NOT_ON(a)),ex=live.filter(a=>a.kind==="exam").length,ss=live.length-ex+loose.length,came=appts.filter(cameAppt).length+loose.length,left=live.filter(a=>!cameAppt(a)).length,no=appts.length-live.length,f=S.ui.dayF||"all";
+  const n=(v,l,k)=>`<button class="tap" ${k?`data-act="statList" data-k="${k}"`:""} style="flex:1;background:none;border:0;color:inherit;font:inherit;padding:4px 0;cursor:pointer"><div class="num" style="font-size:22px;font-weight:800">${v}</div><div class="sub" style="margin:0">${l}</div></button>`;
+  const tab=(k,l)=>`<label><input type="radio" name="dayF" value="${k}" data-act="dayF" ${f===k?"checked":""}> ${l}</label>`;
+  return `<div class="panel" style="padding:10px 12px"><div style="display:flex;gap:4px;text-align:center">${n(ex,"كشف")}${n(ss,"جلسة")}${n(came,"جم","came")}${n(left,"لسه")}${no?n(no,"لغوا / مجوش","no"):""}</div>
+  <div class="seg" style="margin-top:8px">${tab("all","الكل")}${tab("exam",`كشوفات (${ex})`)}${tab("sess",`جلسات (${ss})`)}</div></div>`}
 /* the late cancels / no-shows counted on him provisionally: asked about at his next session */
 function openCharges(a){return Object.values(S.visits).filter(v=>v.patientId===a.patientId&&v.charge&&!v.chargeReviewed&&v.id!==a.id&&(v.date||"")<=(a.date||"")).sort((x,y)=>(x.date||"").localeCompare(y.date||""))}
 function chargeAskHtml(a){const L=openCharges(a);if(!L.length||!isAdmin())return "";
@@ -5523,6 +5534,8 @@ document.addEventListener("click",async e=>{
     case "apptEnd":apptEnd(id);break;
     case "endPlan":endPlan(id);break;
     case "noProgList":sheetNoProg();break;
+    case "dayNeeds":sheetDayNeeds();break;
+    case "dayF":S.ui.dayF=t.value;render();break;
     case "examPdf":examPdf(id,t);break;
     case "forceUpdate":toast("بيحدّث…");(async()=>{try{const rs=await navigator.serviceWorker?.getRegistrations?.()||[];await Promise.all(rs.map(r=>r.unregister()));const ks=await caches?.keys?.()||[];await Promise.all(ks.map(k=>caches.delete(k)))}catch(e){}
       await Promise.all(["./","index.html","app.js","config.js","medreport.js","i18n.js"].map(u=>fetch(u,{cache:"reload"}).catch(()=>{}))); // replace the phone's saved copies, then reload
