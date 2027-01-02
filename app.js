@@ -12,7 +12,7 @@ let CFG=window.STRIDE_FIREBASE_CONFIG||{};
 const DOMAIN="users.stride-clinic.app";
 const USER_RE=/^[a-z0-9._\-]{3,30}$/;
 const LOG_KEEP_DAYS=60,LOG_LIVE_DAYS=14;
-const APP_VERSION="2 يناير · 250"; // keep version.json the same: phones compare it to show «حدّث دلوقتي»
+const APP_VERSION="2 يناير · 251"; // keep version.json the same: phones compare it to show «حدّث دلوقتي»
 /* ---------- state ---------- */
 const S={db:null,auth:null,uid:null,profile:null,role:null,mySid:null,settingUp:false,setupDone:null,
   staff:{},types:[],prices:{},pdir:{},patients:{},log:{},config:null,users:{},usernames:{},myUsername:"",
@@ -838,7 +838,15 @@ function pfSideBtns(k,v){return ["Rt","Lt","Both"].map(x=>`<button class="btn sm
 function pfLabel(k,v){return `${pfName(k)}${v?.side?` (${v.side==="Both"?"Rt+Lt":v.side})`:""}${v?.note?` · ${v.note}`:""}`}
 function pfCheck(k,label,extra){const v=PL.s.sel[k]||{};return `<div class="pf-it ${v.on?"on":""}"><label><input type="checkbox" data-pf="on" data-k="${pfE(k)}" ${v.on?"checked":""}> ${pfE(label)}</label>${v.on?extra(v):""}</div>`}
 /* ===== the Program Sheet as paper: «الورقة كاملة» = the whole sheet to tick (zoomable), «الورقة النهائية» = only what was chosen, laid out as a page ===== */
-function pfZoomFit(){return Math.max(.4,Math.min(1,Math.round((Math.min(window.innerWidth,780)-40)/960*10)/10))}
+/* the paper (full or final) sits in its own box: drag with one finger to move around, pinch with two (or − / +) to zoom, «على قد الشاشة» to see it all */
+const PF_FIN_W=820;
+function pfZoomFit(fin){const w=Math.min(window.innerWidth,780)-44;return Math.max(.3,Math.min(1.2,Math.floor(w/(fin?PF_FIN_W:960)*100)/100))}
+function pfZ(){const k=PL.edit?"zoomE":"zoomF";return PL[k]||pfZoomFit(!PL.edit)}
+function pfZoomBar(){return `<div class="pp-zoom bar"><button class="btn sm" data-act="pfZoom" data-v="-1">−</button><span class="sub" id="pp_zl">${Math.round(pfZ()*100)}%</span><button class="btn sm" data-act="pfZoom" data-v="1">+</button><button class="btn sm" data-act="pfZoom" data-v="0">على قد الشاشة</button><span class="sub grow">${PL.edit?"دوس علّم · اسحب بصباع تتحرك · صباعين تكبّر":"اسحب بصباع تتحرك · صباعين تكبّر"}</span></div>`}
+function pfPinch(){const w=document.getElementById("pp_wrap"),pp=document.getElementById("pp_paper");if(!w||!pp)return;let d0=0,z0=1;const dist=t=>Math.hypot(t[0].clientX-t[1].clientX,t[0].clientY-t[1].clientY);
+  w.addEventListener("touchstart",e=>{if(e.touches.length===2){d0=dist(e.touches);z0=pfZ()}},{passive:true});
+  w.addEventListener("touchmove",e=>{if(e.touches.length!==2||!d0)return;e.preventDefault();const z=Math.max(.3,Math.min(2,Math.round(z0*dist(e.touches)/d0*100)/100));pp.style.zoom=z;PL[PL.edit?"zoomE":"zoomF"]=z;const l=document.getElementById("pp_zl");if(l)l.textContent=Math.round(z*100)+"%"},{passive:false});
+  w.addEventListener("touchend",e=>{if(e.touches.length<2)d0=0},{passive:true})}
 function pfCustOf(k){return (PL?.s?.custom||[]).find(x=>(x.c==="ag"?`ag.${x.n}`:x.c==="ex"?`${x.r}.ex.Other.${x.n}`:`${x.r}.${x.c}.${x.n}`)===k)}
 function pfPend(k){return !!pfCustOf(k)?.pending}
 function pfOn(k){return !!PL.s.sel[k]?.on&&!pfPend(k)}
@@ -914,7 +922,7 @@ function pfProgress(){const s=PL.s;return `<div class="pf-goals">${[0,1,2,3].map
   <button class="btn sm teal" data-act="pfNoteAdd">+ زوّد Progress Note النهارده</button>`}
 function drawPlan(){const d=PL.d,s=PL.s,cm=d.comments||[],ch=(d.changes||[]).slice(-15).reverse();const tab=PL.tab,cnt=r=>Object.keys(s.sel).filter(k=>k.startsWith(r+".")&&s.sel[k].on).length;
   const tabs=[["up",`Upper (${cnt("up")})`],["low",`Lower (${cnt("low")})`],["prog",`Progress Note (${s.notes.length})`],["hep",`تمارين البيت (${Object.values(s.hep.items).filter(v=>v.on).length})`],["trk",`التحسن (${(d.track||[]).length})`],["cm",`كومنتات (${cm.length})`]];
-  let body="";if(tab==="up"||tab==="low")body=PL.edit?`<div class="pp-zoom bar"><button class="btn sm" data-act="pfZoom" data-v="-1">−</button><span class="sub">${Math.round((PL.zoom||pfZoomFit())*100)}%</span><button class="btn sm" data-act="pfZoom" data-v="1">+</button><span class="sub grow">دوس على أي حاجة تعلّم عليها</span></div><div class="pp-wrap"><div class="pp-paper" style="zoom:${PL.zoom||pfZoomFit()}">${pfRegionEdit(tab)}${pfAgentsEdit()}</div></div>`:pfFinalPaper();
+  let body="";if(tab==="up"||tab==="low")body=`${pfZoomBar()}<div class="pp-wrap" id="pp_wrap">${PL.edit?`<div class="pp-paper" id="pp_paper" style="zoom:${pfZ()}">${pfRegionEdit(tab)}${pfAgentsEdit()}</div>`:`<div class="pp-fin" id="pp_paper" style="width:${PF_FIN_W}px;zoom:${pfZ()}">${pfFinalPaper()}</div>`}</div>`;
   else if(tab==="prog")body=pfProgress();
   else if(tab==="hep")body=hepTab();
   else if(tab==="trk")body=trkTab();
@@ -922,7 +930,7 @@ function drawPlan(){const d=PL.d,s=PL.s,cm=d.comments||[],ch=(d.changes||[]).sli
     <label class="f">اكتب كومنت<textarea id="pl_c" rows="3" placeholder="مثلًا: العيان اتحسن في الثني، زودت التقوية"></textarea></label><button class="btn teal" data-act="planComment">ابعت الكومنت</button>
     ${ch.length?`<details style="margin-top:12px"><summary style="cursor:pointer" class="sub">التعديلات اللي حصلت (${(d.changes||[]).length})</summary><div class="list">${ch.map(c=>`<div class="row" style="cursor:default;grid-template-columns:1fr"><span class="t">${esc(c.name)} <span class="sub">${esc(fmtAt(c.at))}</span></span><span class="m">${esc(c.what)}</span></div>`).join("")}</div></details>`:""}`;
   const sh=document.querySelector("#sheetRoot .sheet"),sc=sh?.scrollTop||0,sc2=sh?.parentElement?.scrollTop||0,same=document.getElementById("pf_body")&&PL._t===tab;PL._t=tab;
-  openSheet(`البرنامج · ${PL.name}`,`<style>.pp-wrap{overflow:auto;border-radius:10px;background:#dfe5ee;padding:8px;-webkit-overflow-scrolling:touch}
+  openSheet(`البرنامج · ${PL.name}`,`<style>.sheet>*{min-width:0}#pf_body{max-width:100%;overflow:hidden}.pp-wrap{max-width:100%;max-height:70vh;touch-action:pan-x pan-y;overscroll-behavior:contain;overflow:auto;border-radius:10px;background:#dfe5ee;padding:8px;-webkit-overflow-scrolling:touch}
 .pp-paper{width:960px;background:#fff;color:#14213D;padding:14px 16px;box-shadow:0 2px 10px rgba(0,0,0,.15);font:13px/1.35 Arial,Helvetica,sans-serif}
 .pp-title{font-weight:700;font-size:15px;margin-bottom:6px}
 .pp-row{display:grid;grid-template-columns:150px 1fr;border:1px solid #556;border-bottom:0}.pp-row:last-of-type{border-bottom:1px solid #556}
@@ -961,7 +969,7 @@ function drawPlan(){const d=PL.d,s=PL.s,cm=d.comments||[],ch=(d.changes||[]).sli
   ${tab==="up"||tab==="low"?`<label class="f">Other / ملاحظات<textarea id="pl_other" rows="2" ${PL.edit?"":"readonly"}>${pfE(s.other)}</textarea></label>`:""}
   <div class="err" id="formErr"></div>
   ${tab!=="cm"&&tab!=="trk"?`<div class="bar" style="position:sticky;bottom:0;background:var(--bg,#f4f7fb);padding:8px 0">${(tab==="up"||tab==="low")&&PL.d.updatedAt?`<button class="btn" data-act="${PL.edit?"planPdf":"planFinalPdf"}">${PL.edit?"PDF الورقة كاملة":"PDF الورقة النهائية"}</button>`:""}${tab==="prog"&&PL.d.updatedAt?`<button class="btn" data-act="planPdf">PDF</button>`:""}<button class="btn primary" data-act="planSave">حفظ</button></div>`:""}`,
-  root=>{if(same){root.scrollTop=sc;if(root.parentElement)root.parentElement.scrollTop=sc2}root.addEventListener("input",pfInput);root.addEventListener("change",pfInput)})}
+  root=>{pfPinch();if(same){root.scrollTop=sc;if(root.parentElement)root.parentElement.scrollTop=sc2}root.addEventListener("input",pfInput);root.addEventListener("change",pfInput)})}
 function pgBar(){const d=PL.d,L=pgList(d),cur=L.find(x=>x.id===PL.pg)||{id:PL.pg,title:"البرنامج",status:"active"},own=S.role==="owner",old=L.filter(x=>x.id!==PL.pg);
   const closed=cur.status==="closed",req=cur.closeReq&&!closed,act=pgActive(d).find(x=>x.id!==PL.pg);
   return `<div class="note" style="padding:8px 10px;margin:4px 0"><div class="bar" style="gap:6px;flex-wrap:wrap"><b class="grow">${esc(cur.title)}${cur.start?` <span class="sub">· من ${esc(dmy(cur.start))}</span>`:""}${closed?` <span class="chip">قديم · خلص</span>`:""}</b>
@@ -5858,7 +5866,7 @@ document.addEventListener("click",async e=>{
     case "pfOkAll":guard(t,pfOkAll);break;
     case "bkDone":guard(t,async()=>{const r=S.bookreq?.[id];await S.db.doc("bookreq/"+id).delete();audit("appt","شال طلب حجز من الموقع (اتحجز)",{target:r?.name||"",info:r?.phone||""});toast("اتشال من الطلبات")});break;
     case "planFinalPdf":planFinalPdf(t);break;
-    case "pfZoom":{PL.zoom=Math.min(1.6,Math.max(.4,Math.round(((PL.zoom||pfZoomFit())+(+t.dataset.v)*.1)*10)/10));drawPlan();break}
+    case "pfZoom":{const k=PL.edit?"zoomE":"zoomF",v=+t.dataset.v;PL[k]=v?Math.min(2,Math.max(.3,Math.round((pfZ()+v*.1)*10)/10)):null;const pp=document.getElementById("pp_paper"),l=document.getElementById("pp_zl");if(pp){pp.style.zoom=pfZ();if(l)l.textContent=Math.round(pfZ()*100)+"%"}else drawPlan();break}
     case "pfStep":{const v=PL.s.sel[id]=PL.s.sel[id]||{on:true},f=t.dataset.f,step=f==="kg"?0.5:1;v[f]=String(Math.max(0,Math.round(((+v[f]||0)+(+t.dataset.v)*step)*10)/10)||"");drawPlan();break}
     case "hepSex":PL.s.hep.sex=id;drawPlan();break;
     case "hepSend":hepSend();break;
