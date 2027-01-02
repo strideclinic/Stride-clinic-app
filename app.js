@@ -12,7 +12,7 @@ let CFG=window.STRIDE_FIREBASE_CONFIG||{};
 const DOMAIN="users.stride-clinic.app";
 const USER_RE=/^[a-z0-9._\-]{3,30}$/;
 const LOG_KEEP_DAYS=60,LOG_LIVE_DAYS=14;
-const APP_VERSION="2 يناير · 247"; // keep version.json the same: phones compare it to show «حدّث دلوقتي»
+const APP_VERSION="2 يناير · 248"; // keep version.json the same: phones compare it to show «حدّث دلوقتي»
 /* ---------- state ---------- */
 const S={db:null,auth:null,uid:null,profile:null,role:null,mySid:null,settingUp:false,setupDone:null,
   staff:{},types:[],prices:{},pdir:{},patients:{},log:{},config:null,users:{},usernames:{},myUsername:"",
@@ -163,7 +163,7 @@ function setupRoleSubs(){
     r.push(sub(c("visits").where("date",">=",winStart()),setLive("visits")));
     r.push(sub(c("payments").where("date",">=",winStart()),setLive("payments")));
     r.push(sub(c("exp").where("date",">=",winStart()),setLive("exp")));
-    r.push(subDoc("cfg/rules",d=>{S.rules=d||{}}));if(S.role==="owner")r.push(sub(c("plans").where("pendN",">",0),o=>{S.pendPlans=o}));r.push(subDoc("cfg/prices",d=>{S.prices={};S.packTypes=d?.packs||[];S.single=d?.single||{};S.parts=d?.parts||{}}));
+    r.push(subDoc("cfg/rules",d=>{S.rules=d||{}}));if(S.role==="owner"){r.push(sub(c("plans").where("pendN",">",0),o=>{S.pendPlans=o}));r.push(sub(c("plans").where("closeN",">",0),o=>{S.closePlans=o}))}r.push(subDoc("cfg/prices",d=>{S.prices={};S.packTypes=d?.packs||[];S.single=d?.single||{};S.parts=d?.parts||{}}));
     r.push(subDoc("cfg/ext",d=>{S.ext=d||{}}));
     r.push(subDoc("cfg/drawer",d=>{S.drawer=d?.days||{}}));
     r.push(sub(c("cfg"),o=>{S.translit=o.translit?.m||{};S.bookHours=o.bookHours?.days||{};S.bookCfg=o.book||{};const cl={};for(const [k,v] of Object.entries(o))if(k.startsWith("call_"))cl[k]={...v,id:k};S.calls=cl;S.payerList=o.payers?.list||[];const acct={};for(const [k,v] of Object.entries(o))if(k.startsWith("payer_"))acct[k.slice(6)]=v;S.payerAcct=acct}));
@@ -821,17 +821,18 @@ function meName(){return S.mySid?whoName(S.mySid):S.role==="owner"?"د. محي �
 function fmtAt(t){if(!t)return "";const d=new Date(t),ds=d.toISOString().slice(0,10);return `${dmy(ds)} ${d.toLocaleTimeString("ar-EG-u-nu-latn",{hour:"numeric",minute:"2-digit"})}`}
 function pfBlank(){return{sel:{},goals:["","","",""],notes:[],dx:"",other:"",custom:[]}}
 /* open from the phone's copy at once (a server read can hang for many seconds on a weak connection), then refresh from the server if nothing was touched yet */
-async function sheetPlan(pid,name,fromServer){if(!fromServer)openSheet("البرنامج",`<div class="empty"><b>بيحمّل…</b></div>`);
+async function sheetPlan(pid,name,fromServer,pg){if(!fromServer)openSheet("البرنامج",`<div class="empty"><b>بيحمّل…</b></div>`);
   let d=null;const ref=S.db.doc("plans/"+pid);
   if(fromServer)d=fromServer;else{try{const x=await ref.get({source:"cache"});d=x.exists?x.data():null}catch(e){d=null}
     const srv=Promise.race([ref.get({source:"server"}).then(x=>x.exists?x.data():{}),new Promise((_,rej)=>setTimeout(()=>rej("timeout"),12000))]);
-    if(d){srv.then(nd=>{if(PL?.pid!==pid||!document.getElementById("pf_body"))return;if(pfDiff(PL.orig,PL.s).length)return;if(JSON.stringify(nd)!==JSON.stringify(PL.d))sheetPlan(pid,name,nd)}).catch(()=>{})}
+    if(d){srv.then(nd=>{if(PL?.pid!==pid||!document.getElementById("pf_body"))return;if(pfDiff(PL.orig,PL.s).length)return;if(JSON.stringify(nd)!==JSON.stringify(PL.d))sheetPlan(pid,name,nd,PL.pg)}).catch(()=>{})}
     else{try{d=await srv}catch(e){try{const x=await ref.get();d=x.exists?x.data():{}}catch(e2){d={}}}}}
-  d=d||{};
-  const s={...pfBlank(),...JSON.parse(JSON.stringify({sel:d.sel||{},goals:d.goals||["","","",""],notes:d.notes||[],dx:d.dx||d.goal||"",other:d.other||d.note||"",custom:d.custom||[],hep:d.hep||{items:{},sex:"",note:""}}))};
+  d=d||{};if(!pg)pg=PL&&PL.pid===pid&&PL.pg&&pgList(d).some(x=>x.id===PL.pg)?PL.pg:(pgActive(d).slice(-1)[0]?.id||pgList(d).slice(-1)[0]?.id||"main");
+  const q=pgData(d,pg);
+  const s={...pfBlank(),...JSON.parse(JSON.stringify({sel:q.sel||{},goals:q.goals||["","","",""],notes:q.notes||[],dx:q.dx||(pg==="main"?d.goal:"")||"",other:q.other||(pg==="main"?d.note:"")||"",custom:q.custom||[],hep:q.hep||{items:{},sex:"",note:""}}))};
   if(!s.hep.sex)s.hep.sex=hepSexDefault(pid);
   const has=Object.values(s.sel).some(v=>v.on);
-  PL={pid,name:d.name||S.patients[pid]?.name||name||"",d,orig:JSON.parse(JSON.stringify(s)),s,tab:PL&&PL.pid===pid?PL.tab:(Object.keys(s.sel).some(k=>k.startsWith("low.")&&s.sel[k].on)&&!Object.keys(s.sel).some(k=>k.startsWith("up.")&&s.sel[k].on)?"low":"up"),edit:!has};drawPlan()}
+  PL={pid,pg,name:d.name||S.patients[pid]?.name||name||"",d,orig:JSON.parse(JSON.stringify(s)),s,tab:PL&&PL.pid===pid&&PL.pg===pg?PL.tab:(Object.keys(s.sel).some(k=>k.startsWith("low.")&&s.sel[k].on)&&!Object.keys(s.sel).some(k=>k.startsWith("up.")&&s.sel[k].on)?"low":"up"),edit:!has};drawPlan()}
 const pfE=s=>esc(s);
 function pfSideBtns(k,v){return ["Rt","Lt","Both"].map(x=>`<button class="btn sm ${v.side===x?"primary":""}" data-act="pfSide" data-id="${pfE(k)}" data-v="${x}">${x==="Both"?"Rt+Lt":x}</button>`).join("")}
 function pfLabel(k,v){return `${pfName(k)}${v?.side?` (${v.side==="Both"?"Rt+Lt":v.side})`:""}${v?.note?` · ${v.note}`:""}`}
@@ -842,12 +843,13 @@ function pfCustOf(k){return (PL?.s?.custom||[]).find(x=>(x.c==="ag"?`ag.${x.n}`:
 function pfPend(k){return !!pfCustOf(k)?.pending}
 function pfOn(k){return !!PL.s.sel[k]?.on&&!pfPend(k)}
 function pfDose(v){return [v.sets&&v.reps?`${v.sets}×${v.reps}`:v.sets?`${v.sets} sets`:v.reps?`${v.reps} reps`:"",v.kg?`${v.kg} kg`:""].filter(Boolean).join(" · ")}
+function pgPendOthers(){return pgList(PL.d).filter(x=>x.id!==PL.pg).reduce((n,x)=>n+(pgData(PL.d,x.id).custom||[]).filter(c=>c.pending).length,0)}
 function pfKeyOf(x){return x.c==="ag"?`ag.${x.n}`:x.c==="ex"?`${x.r}.ex.Other.${x.n}`:`${x.r}.${x.c}.${x.n}`}
 function pfPendBox(){if(S.role!=="owner")return "";const P=(PL.s.custom||[]).filter(x=>x.pending);if(!P.length)return "";
   return `<div class="card" style="border:1px solid #f59e0b;background:rgba(245,158,11,.08);padding:10px 12px;margin:6px 0"><div class="sec-title" style="margin:0 0 6px"><h2 style="font-size:15px">مستني موافقتك (${P.length})</h2>${P.length>1?`<button class="btn sm teal" data-act="pfOkAll">وافق على الكل</button>`:""}</div>
   ${P.map(x=>{const k=pfKeyOf(x);return `<div class="row" style="cursor:default;grid-template-columns:1fr auto;align-items:center"><span class="t" dir="ltr" style="text-align:left">${pfE(x.n)} <span class="sub" dir="rtl">· ${pfE(x.byName||"")}</span></span><span style="display:flex;gap:6px"><button class="btn sm teal" data-act="pfOk" data-id="${pfE(k)}">وافق</button><button class="btn sm" data-act="pfNo" data-id="${pfE(k)}">ارفض</button></span></div>`}).join("")}</div>`}
 async function pfOkAll(){const P=(PL.s.custom||[]).filter(x=>x.pending);if(!P.length)return;const custom=(PL.s.custom||[]).map(x=>x.pending?{...x,pending:false,okAt:Date.now()}:x);PL.s.custom=custom;
-  await S.db.doc("plans/"+PL.pid).set({custom,pendN:0},{merge:true});PL.orig.custom=JSON.parse(JSON.stringify(custom));
+  await pgWrite(PL.pid,PL.pg,{custom},{pendN:pgPendOthers()});PL.orig.custom=JSON.parse(JSON.stringify(custom));
   audit("settings","وافق على كل الجديد في البرنامج",{target:PL.name,info:P.map(x=>x.n).join("، ")});toast(`اتضافوا للبرنامج (${P.length})`);drawPlan()}
 function pfPendTag(k){const c=pfCustOf(k);if(!c?.pending)return "";return S.role==="owner"?`<span class="pp-pend">جديدة من ${pfE(c.byName||"")}: <button class="btn sm teal" data-act="pfOk" data-id="${pfE(k)}">وافق</button><button class="btn sm" data-act="pfNo" data-id="${pfE(k)}">ارفض</button></span>`:`<span class="pp-pend">مستنية موافقة د. محي</span>`}
 function ppItem(k,n,m,cu){const v=PL.s.sel[k]||{},on=!!v.on;
@@ -903,7 +905,7 @@ async function planFinalPdf(btn){const label=btn?.textContent;if(btn){btn.disabl
   finally{if(btn){btn.disabled=false;btn.textContent=label}}}
 async function pfDecide(k,ok){const c=pfCustOf(k);if(!c)return;const custom=(PL.s.custom||[]).filter(x=>x!==c);if(ok)custom.push({...c,pending:false,okAt:Date.now()});else delete PL.s.sel[k];
   PL.s.custom=custom;const pendN=custom.filter(x=>x.pending).length;
-  await S.db.doc("plans/"+PL.pid).set({custom,sel:PL.s.sel,pendN},{merge:true});PL.orig.custom=JSON.parse(JSON.stringify(custom));PL.orig.sel=JSON.parse(JSON.stringify(PL.s.sel));
+  await pgWrite(PL.pid,PL.pg,{custom,sel:PL.s.sel},{pendN:pendN+pgPendOthers()});PL.orig.custom=JSON.parse(JSON.stringify(custom));PL.orig.sel=JSON.parse(JSON.stringify(PL.s.sel));
   audit("settings",ok?"وافق على حاجة جديدة في البرنامج":"رفض حاجة جديدة في البرنامج",{target:PL.name,info:c.n});toast(ok?"اتضافت للبرنامج":"اترفضت");drawPlan()}
 function pfProgress(){const s=PL.s;return `<div class="pf-goals">${[0,1,2,3].map(i=>`<label class="f">Goal ${i+1}<input data-pfg="${i}" value="${pfE(s.goals[i]||"")}" placeholder="مثلًا Pain / ROM flex / Walking"></label>`).join("")}</div>
   <div class="list">${s.notes.map((r,i)=>`<div class="pf-note"><div class="sec-title" style="margin:0"><b>#${i+1}</b><input type="date" data-pfn="date" data-i="${i}" value="${pfE(r.date||"")}" style="width:auto"><span class="sub">${pfE(r.name||"")}</span></div>
@@ -952,6 +954,7 @@ function drawPlan(){const d=PL.d,s=PL.s,cm=d.comments||[],ch=(d.changes||[]).sli
   <button class="btn sm" data-act="patFile" data-id="${PL.pid}" data-name="${pfE(PL.name)}" style="margin:4px 0;gap:6px">${ico("folder")}ملف العيان الكامل</button>
   ${pfPendBox()}
   <label class="f">Diagnosis<input id="pl_dx" dir="ltr" value="${pfE(s.dx)}" ${PL.edit?"":"readonly"} placeholder="مثلًا Lt knee OA"></label>
+  ${pgBar()}
   <div class="seg" style="margin:6px 0;flex-wrap:wrap">${tabs.map(([k,l])=>`<button class="btn sm ${tab===k?"primary":""}" data-act="pfTab" data-id="${k}">${l}</button>`).join("")}</div>
   ${tab==="up"||tab==="low"?`<div class="seg pp-mode"><button class="btn sm ${PL.edit?"primary":""}" data-act="pfEdit">الورقة كاملة (علّم)</button><button class="btn sm ${!PL.edit?"primary":""}" data-act="pfView">الورقة النهائية</button></div>`:""}
   <div class="pf" id="pf_body" dir="ltr" style="text-align:left">${body}</div>
@@ -959,6 +962,36 @@ function drawPlan(){const d=PL.d,s=PL.s,cm=d.comments||[],ch=(d.changes||[]).sli
   <div class="err" id="formErr"></div>
   ${tab!=="cm"&&tab!=="trk"?`<div class="bar" style="position:sticky;bottom:0;background:var(--bg,#f4f7fb);padding:8px 0">${(tab==="up"||tab==="low")&&PL.d.updatedAt?`<button class="btn" data-act="${PL.edit?"planPdf":"planFinalPdf"}">${PL.edit?"PDF الورقة كاملة":"PDF الورقة النهائية"}</button>`:""}${tab==="prog"&&PL.d.updatedAt?`<button class="btn" data-act="planPdf">PDF</button>`:""}<button class="btn primary" data-act="planSave">حفظ</button></div>`:""}`,
   root=>{if(same){root.scrollTop=sc;if(root.parentElement)root.parentElement.scrollTop=sc2}root.addEventListener("input",pfInput);root.addEventListener("change",pfInput)})}
+function pgBar(){const d=PL.d,L=pgList(d),cur=L.find(x=>x.id===PL.pg)||{id:PL.pg,title:"برنامج جديد",status:"active"},own=S.role==="owner";
+  const chip=x=>x.status==="closed"?`خلص${x.closedAt?" "+dayShort(new Date(x.closedAt).toISOString().slice(0,10)):""}`:x.closeReq?"مستني قفل":"شغال";
+  const btns=L.length>1||PL.pg!=="main"?`<div class="seg" style="flex-wrap:wrap;margin:0 0 6px">${L.map(x=>`<button class="btn sm ${x.id===PL.pg?"primary":""}" data-act="pfPg" data-id="${x.id}" style="${x.status==="closed"?"opacity:.6":""}">${esc(x.title)} · ${chip(x)}</button>`).join("")}</div>`:"";
+  const closed=cur.status==="closed",req=cur.closeReq&&!closed;
+  return `<div class="note" style="padding:8px 10px;margin:4px 0">${btns}<div class="bar" style="gap:6px;flex-wrap:wrap"><b class="grow">${esc(cur.title)}${cur.start?` <span class="sub">· من ${esc(dmy(cur.start))}</span>`:""}</b>
+    <button class="btn sm" data-act="pfPgRename">غيّر الاسم</button><button class="btn sm" data-act="pfPgNew">+ برنامج جديد</button>
+    ${closed?`<button class="btn sm teal" data-act="pfPgOpen">افتحه تاني</button>`:own?`<button class="btn sm" data-act="pfPgClose">${req?"وافق على القفل":"قفل البرنامج (خلص)"}</button>${req?`<button class="btn sm" data-act="pfPgKeep">ارفض القفل</button>`:""}`:req?`<span class="chip c-warn">طلبت قفله، مستني د. محي</span>`:`<button class="btn sm" data-act="pfPgAsk">اطلب قفله (خلص)</button>`}</div>
+    ${closed?`<div class="sub" style="margin-top:4px">البرنامج ده خلص${cur.closedByName?` (قفله ${esc(cur.closedByName)})`:""}. بيتقري بس، ولو العيان رجع لنفس الإصابة دوس «افتحه تاني».</div>`:""}
+    ${req?`<div class="sub" style="margin-top:4px">طلب قفل من ${esc(cur.closeReq.name||"")}${cur.closeReq.note?`: ${esc(cur.closeReq.note)}`:""}</div>`:""}
+    ${PL.pgForm?`<div class="bar" style="gap:6px;margin-top:8px"><input id="pg_in" class="grow" value="${esc(PL.pgForm==="rename"?cur.title:"")}" placeholder="${PL.pgForm==="ask"?"اكتب سطر: مثلاً اتحسن تماماً، الألم 1 من 10":"اسم البرنامج، مثلاً: الإيد الشمال"}"><button class="btn sm primary" data-act="pfPgForm">${PL.pgForm==="ask"?"ابعت الطلب":PL.pgForm==="new"?"اعمل البرنامج":"احفظ الاسم"}</button><button class="btn sm" data-act="pfPgFormX">إلغاء</button></div>`:""}</div>`}
+function pfPgForm(){const v=val("pg_in").trim(),f=PL.pgForm;if(f==="ask")return pfPgClose("ask",v);if(f==="new")return pfPgNew(v);return pfPgRename(v)}
+function pgDirty(){return pfDiff(PL.orig,PL.s).length>0}
+async function pfPgGo(id){if(id===PL.pg)return;if(pgDirty())return toast("احفظ التعديلات الأول، وبعدين افتح البرنامج التاني");PL.tab=null;sheetPlan(PL.pid,PL.name,PL.d,id)}
+async function pfPgNew(t){if(pgDirty())return toast("احفظ التعديلات الأول");const id="p"+Date.now().toString(36);PL.pgForm=null;
+  const meta={title:t.trim()||"برنامج جديد",status:"active",start:today(),by:S.mySid||S.role,byName:meName(),createdAt:Date.now()};
+  await pgWrite(PL.pid,id,meta,{pid:PL.pid,name:PL.name});PL.d={...PL.d,progs:{...(PL.d.progs||{}),[id]:meta}};toast("اتعمل برنامج جديد، علّم على التمارين");sheetPlan(PL.pid,PL.name,PL.d,id)}
+async function pfPgRename(t){PL.pgForm=null;if(!t.trim())return drawPlan();await pgMeta(PL.pid,PL.pg,{title:t.trim()});
+  if(PL.pg==="main")PL.d.pmain={...(PL.d.pmain||{}),title:t.trim()};else PL.d.progs[PL.pg]={...PL.d.progs[PL.pg],title:t.trim()};drawPlan()}
+/* closing: the doctor asks, the owner closes (or answers the request); closeN on the plan lets the owner's home list the requests */
+async function pgSetClose(pid,d,pg,how,note){const at=Date.now(),me=meName();let meta,t=pgTitle(d,pg);
+  if(how==="ask")meta={closeReq:{by:S.mySid||S.role,name:me,at,note:note||""}};else if(how==="close")meta={status:"closed",closedAt:at,closedBy:S.mySid||S.role,closedByName:me,closeReq:null};
+  else if(how==="keep")meta={closeReq:null};else meta={status:"active",closedAt:null,closeReq:null,reopenedAt:at,reopenedBy:me};
+  const nd=JSON.parse(JSON.stringify(d||{}));if(pg==="main")nd.pmain={...(nd.pmain||{}),...meta};else{nd.progs=nd.progs||{};nd.progs[pg]={...(nd.progs[pg]||{}),...meta}}
+  const ch={by:S.mySid||S.role,name:me,at,what:{ask:"طلب يقفل",close:"قفل",keep:"رفض قفل",open:"فتح تاني"}[how]+` برنامج «${t}»`};
+  await pgMeta(pid,pg,meta,{closeN:pgCloseN(nd),changes:firebase.firestore.FieldValue.arrayUnion(ch)});
+  if(how==="ask")alertOwner(`${me} عايز يقفل برنامج`,`${nd.name||""}: «${t}»${note?` · ${note}`:""} · مستني موافقتك`,4);
+  if(isAdmin()&&S.patients[pid]&&!!S.patients[pid].prog!==progOn(nd))S.db.doc("patients/"+pid).update({prog:progOn(nd)}).catch(()=>{});
+  delete TRKC[pid];return nd}
+async function pfPgClose(how,note){if(pgDirty())return toast("احفظ التعديلات الأول");PL.pgForm=null;
+  PL.d=await pgSetClose(PL.pid,PL.d,PL.pg,how,note);toast({ask:"الطلب اتبعت لد. محي",close:"البرنامج اتقفل",keep:"اترفض القفل",open:"البرنامج اتفتح تاني"}[how]);sheetPlan(PL.pid,PL.name,PL.d,PL.pg)}
 function pfInput(e){const x=e.target,s=PL.s;if(x.dataset.hep){if(x.dataset.hep==="on"&&e.type!=="change")return;if(hepInput(x)==="redraw")drawPlan();return}if(x.id==="pl_dx"){s.dx=x.value;return}if(x.id==="pl_other"){s.other=x.value;return}
   if(x.dataset.pfg!=null){s.goals[+x.dataset.pfg]=x.value;return}
   if(x.dataset.pfn){const r=s.notes[+x.dataset.i];if(!r)return;const f=x.dataset.pfn;if(f[0]==="g"&&f.length===2){r.g=r.g||["","","",""];r.g[+f[1]]=x.value}else r[f]=x.value;return}
@@ -979,8 +1012,11 @@ async function planSave(){const s=PL.s;s.notes=s.notes.filter(r=>r.date||r.note|
   const me=meName(),at=Date.now(),ch={by:S.mySid||S.role,name:me,at,what:diff.slice(0,12).join(" · ")+(diff.length>12?` · و${diff.length-12} كمان`:"")};
   const pendN=(s.custom||[]).filter(x=>x.pending).length,newPend=(s.custom||[]).filter(x=>x.pending&&!(PL.orig.custom||[]).some(o=>o.n===x.n&&o.c===x.c&&o.r===x.r));
   if(newPend.length)alertOwner(`${me} عايز يضيف للبرنامج`,`${PL.name}: ${newPend.map(x=>x.n).join("، ")} · مستني موافقتك`,4);
-  const PB={pid:PL.pid,name:PL.name,sel:s.sel,goals:s.goals,notes:s.notes,dx:s.dx,other:s.other,custom:s.custom||[],hep:s.hep,pendN,updatedAt:at,updatedBy:S.mySid||S.role,updatedName:me,...(PL.d.createdAt?{}:{createdAt:at,createdName:me}),changes:firebase.firestore.FieldValue.arrayUnion(ch)};
-  await S.db.doc("plans/"+PL.pid).set(PB,{mergeFields:Object.keys(PB)}); // whole fields: with a deep merge a removed exercise came back
+  if(pgList(PL.d).length>1||PL.pg!=="main")ch.what=`«${pgTitle(PL.d,PL.pg)}»: `+ch.what;
+  const C={sel:s.sel,goals:s.goals,notes:s.notes,dx:s.dx,other:s.other,custom:s.custom||[],hep:s.hep},oth=pgList(PL.d).filter(x=>x.id!==PL.pg).reduce((n,x)=>n+(pgData(PL.d,x.id).custom||[]).filter(c=>c.pending).length,0);
+  const top={pid:PL.pid,name:PL.name,pendN:pendN+oth,updatedAt:at,updatedBy:S.mySid||S.role,updatedName:me,...(PL.d.createdAt?{}:{createdAt:at,createdName:me}),changes:firebase.firestore.FieldValue.arrayUnion(ch)};
+  await pgWrite(PL.pid,PL.pg,C,top); // whole fields: with a deep merge a removed exercise came back
+  const nd=JSON.parse(JSON.stringify(PL.d));if(PL.pg==="main")Object.assign(nd,C);else{nd.progs=nd.progs||{};nd.progs[PL.pg]={...(nd.progs[PL.pg]||{}),...C}}const PB=nd;
   if(isAdmin()&&S.patients[PL.pid]&&!!S.patients[PL.pid].prog!==progOn(PB))S.db.doc("patients/"+PL.pid).update({prog:progOn(PB)}).catch(()=>{});
   if(S.role!=="owner")alertOwner(`${me} عدّل البرنامج`,`${PL.name}: ${diff.length} تعديل`,3);
   toast("البرنامج اتحفظ ✓");planDone()}
@@ -1107,7 +1143,7 @@ function hepMsg(){const h=PL.s.hep,sex=h.sex||"f",p=S.patients?.[PL.pid],first=(
    `${h.note?`\n\n📝 ${h.note}`:""}\n\nلو حسيت بألم زيادة وقف التمرين وكلّمنا. ألف سلامة 🙏`}
 async function hepSend(){const h=PL.s.hep;if(!h.sex)return toast("اختار الفيديوهات راجل ولا ست الأول");const p=S.patients?.[PL.pid];const num_=p?(waNumber(p.phone)||waNumber(p.phone2)):"";
   const url=`https://wa.me/${num_||""}?text=${encodeURIComponent(hepMsg())}`;window.open(url,"_blank","noopener");
-  h.sentAt=Date.now();h.sentName=meName();try{await S.db.doc("plans/"+PL.pid).set({hep:h,pid:PL.pid,name:PL.name},{merge:true});PL.orig.hep=JSON.parse(JSON.stringify(h))}catch(e){}drawPlan()}
+  h.sentAt=Date.now();h.sentName=meName();try{await pgWrite(PL.pid,PL.pg,{hep:h},{pid:PL.pid,name:PL.name});PL.orig.hep=JSON.parse(JSON.stringify(h))}catch(e){}drawPlan()}
 async function hepPdf(btn){const h=PL.s.hep;if(!h.sex)return toast("اختار الفيديوهات راجل ولا ست الأول");const label=btn?.textContent;if(btn){btn.disabled=true;btn.textContent="بيجهّز…"}
   try{await loadScript("vendor/jspdf.umd.min.js");const {jsPDF}=window.jspdf;const d=new jsPDF({unit:"mm",format:"a4"});
     const [fr,fb]=await Promise.all([b64("fonts/Amiri-Regular.ttf"),b64("fonts/Amiri-Bold.ttf")]);d.addFileToVFS("ar.ttf",fr);d.addFont("ar.ttf","ar","normal");d.addFileToVFS("arb.ttf",fb);d.addFont("arb.ttf","ar","bold");
@@ -1891,7 +1927,7 @@ function mrPicker(cur){const ids=Object.keys(S.pdir||{}).sort((a,b)=>(S.pdir[a].
 function mrFind(v){v=(v||"").trim();if(!v)return null;const ids=Object.keys(S.pdir||{});
   let id=ids.find(i=>mrLabel(i)===v)||ids.find(i=>S.pdir[i].name===v);if(id)return id;
   const n=normName(v.replace(/\s+—\s+.*$/,"")),m=ids.filter(i=>normName(S.pdir[i].name)===n);return m.length===1?m[0]:null}
-async function mrLoad(pid){let list=[];try{const x=await S.db.doc("plans/"+pid).get();list=[...((x.exists&&x.data().medReports)||[])]}catch(e){}
+async function mrLoad(pid){let list=[];try{const x=await S.db.doc("plans/"+pid).get();MR.plan=x.exists?x.data():{};list=[...((x.exists&&x.data().medReports)||[])]}catch(e){MR.plan={}}
   const old=(isAdmin()&&S.patients?.[pid]?.medReports)||[];old.forEach(r=>{if(!list.some(x=>x.id===r.id))list.push({...r,legacy:true})});return list}
 function mrList(pid){const rs=MR.list.slice().sort((a,b)=>b.at-a.at);if(!rs.length)return "";
   return `<div class="sub" style="margin-top:2px">تقارير قبل كده للحالة دي</div><div class="list">${rs.map(r=>`<button class="row" type="button" data-act="mrOpen" data-id="${pid}" data-k="${r.id}"><span class="t">${esc((r.lang==="en"?r.en?.title:r.ar?.title||r.en?.title)||"تقرير")}</span><span class="end sub">${esc(dmy(r.date||""))}</span><span class="m">${esc(MR_TYPES[r.type||"treat"]?.l||"")} · ${{both:"عربي وإنجليزي",ar:"عربي",en:"English"}[r.lang]||""}${r.byName?" · "+esc(r.byName):""}</span><span></span></button>`).join("")}</div>`}
@@ -1950,6 +1986,7 @@ async function sheetMedReport(pid,rid){
   openSheet(r?"تقرير طبي":"تقرير جديد",`
   <label class="f">الحالة${mrPicker(pid?mrLabel(pid):"")}</label>
   <div id="mr_prev">${pid?mrList(pid):""}</div>
+  <div id="mr_pgBox">${mrPgBox(r)}</div>
   <label class="f">نوع التقرير</label>
   <div class="seg">${Object.entries(MR_TYPES).map(([v,t])=>`<label><input type="radio" name="mr_type" value="${v}" ${MR.type===v?"checked":""}> ${t.l}</label>`).join("")}</div>
   <label class="f">اللغة</label>
@@ -1972,16 +2009,32 @@ async function sheetMedReport(pid,rid){
     sh.querySelectorAll('input[name="mr_lang"]').forEach(x=>x.addEventListener("change",upd));upd();
     sh.querySelectorAll('input[name="mr_type"]').forEach(x=>x.addEventListener("change",()=>{MR.type=radio("mr_type")||"treat";mrApply(MR.type,true)}));
     sh.querySelector("#mr_date").addEventListener("change",()=>mrApply(MR.type,false));
-    mrSecWire(sh);if(!r)mrApply(MR.type,false);else{mrSecRender("en");mrSecRender("ar")}
-    const pi=sh.querySelector("#mr_pat");const pick=async()=>{const id=mrFind(pi.value);if(id!==MR.pid){MR.rid=null;MR.list=id?await mrLoad(id):[]}MR.pid=id;
+    mrSecWire(sh);if(!r)mrApply(MR.type,false);else{mrSecRender("en");mrSecRender("ar")}mrPgWire(sh);
+    const pi=sh.querySelector("#mr_pat");const pick=async()=>{const id=mrFind(pi.value);if(id!==MR.pid){MR.rid=null;MR.plan={};MR.list=id?await mrLoad(id):[]}MR.pid=id;{const bx=sh.querySelector("#mr_pgBox");if(bx){bx.innerHTML=mrPgBox(null);mrPgInfoUpd&&mrPgInfoUpd(true)}}
       sh.querySelector("#mr_prev").innerHTML=id?mrList(id):(pi.value.trim()?`<div class="note">مش في المرضى. التقرير هيطلع PDF عادي، بس مش هيتحفظ في ملف.</div>`:"");
       const an=sh.querySelector("#mr_ar_name");if(id&&!an.value.trim())an.value=S.pdir[id]?.name||""};
     pi.addEventListener("change",pick);pi.addEventListener("input",()=>{if(mrFind(pi.value))pick()});if(pid&&!r)pick()})}
+/* which program the report is about: the one running now by default, an old one, or a period of dates */
+function mrPgBox(r){const d=MR.plan||{},L=pgList(d);if(!MR.pid||!L.length||(L.length===1&&!(d.progs&&Object.keys(d.progs).length)))return "";
+  const act=pgActive(d),def=r?.pg||(act.slice(-1)[0]?.id)||L.slice(-1)[0].id;
+  return `<label class="f">التقرير على أنهي برنامج؟</label><div class="seg" style="flex-wrap:wrap">${L.map(x=>`<label><input type="radio" name="mr_pg" value="${x.id}" ${def===x.id?"checked":""}> ${esc(x.title)} · ${x.status==="closed"?"خلص":"شغال"}</label>`).join("")}<label><input type="radio" name="mr_pg" value="period" ${def==="period"?"checked":""}> فترة</label></div>
+  <div class="grid2" id="mr_per" ${def==="period"?"":"hidden"}><label class="f">من<input id="mr_from" type="date" value="${esc(r?.from||"")}"></label><label class="f">لـ<input id="mr_to" type="date" value="${esc(r?.to||today())}"></label></div>
+  <p class="sub" id="mr_pgInfo" style="margin:0"></p>`}
+function mrPgInfo(){const d=MR.plan||{},pg=radio("mr_pg");if(!pg)return null;const tr=d.track||[],L=pgList(d);
+  let rows,title="",from,to;if(pg==="period"){from=val("mr_from");to=val("mr_to");rows=tr.filter(x=>(!from||x.date>=from)&&(!to||x.date<=to))}
+  else{const g=L.find(x=>x.id===pg)||{};title=g.title||"";rows=tr.filter(x=>x.pgs?x.pgs.includes(pg):(pg==="main"||L.length===1)&&(!g.start||x.date>=g.start)&&(!g.closedAt||x.date<=new Date(g.closedAt).toISOString().slice(0,10)));
+    const ds=rows.map(x=>x.date).sort();from=ds[0]||g.start||"";to=g.status==="closed"?(ds.slice(-1)[0]||""):""}
+  return{pg,title,from,to,n:rows.filter(x=>!x.exam).length}}
+let mrPgInfoUpd=null;
+function mrPgWire(sh){const box=sh.querySelector("#mr_pgBox");if(!box)return;const upd=mrPgInfoUpd=(fill)=>{const pg=radio("mr_pg"),per=sh.querySelector("#mr_per");if(per)per.hidden=pg!=="period";const i=mrPgInfo(),el=sh.querySelector("#mr_pgInfo");if(!i||!el)return;
+    el.textContent=`${i.title?`«${i.title}» · `:""}${i.from?`من ${dmy(i.from)}`:""}${i.to?` لـ ${dmy(i.to)}`:i.from?" لحد دلوقتي":""} · ${i.n} جلسة`;
+    if(fill)for(const k of ["ar","en"]){const rg=sh.querySelector(`#mr_${k}_region`);if(rg&&i.title&&(!rg.value.trim()||rg.dataset.auto==="1")){rg.value=i.title;rg.dataset.auto="1"}}};
+  box.addEventListener("change",()=>upd(true));box.addEventListener("input",e=>{if(e.target.type==="date")upd(false)});upd(!MR.rid)}
 function mrRead(){const g=id=>(document.getElementById(id)?.value||"").trim(),lang=radio("mr_lang")||"both";
   const blk=k=>({name:g(`mr_${k}_name`),region:g(`mr_${k}_region`),title:g(`mr_${k}_title`),sub:g(`mr_${k}_sub`),body:document.getElementById(`mr_${k}_body`)?.value||""});
   const raw=g("mr_pat"),id=mrFind(raw);
   const show={};document.querySelectorAll("#mr_show input[data-k]").forEach(x=>show[x.dataset.k]=x.checked);
-  return{type:radio("mr_type")||"treat",lang,date:g("mr_date")||today(),age:g("mr_age"),referred:g("mr_ref"),therapist:g("mr_ther"),show,boxes:radio("mr_boxes")!=="0",en:blk("en"),ar:blk("ar"),pid:id,pname:id?(S.pdir[id]?.name||""):raw.replace(/\s+—\s+.*$/,"")}}
+  const pi=mrPgInfo();return{...(pi?{pg:pi.pg,from:pi.pg==="period"?pi.from:"",to:pi.pg==="period"?pi.to:""}:{}),type:radio("mr_type")||"treat",lang,date:g("mr_date")||today(),age:g("mr_age"),referred:g("mr_ref"),therapist:g("mr_ther"),show,boxes:radio("mr_boxes")!=="0",en:blk("en"),ar:blk("ar"),pid:id,pname:id?(S.pdir[id]?.name||""):raw.replace(/\s+—\s+.*$/,"")}}
 function mrDate(iso,en){try{return new Date(iso+"T12:00:00").toLocaleDateString(en?"en-GB":"ar-EG-u-nu-latn",{day:"numeric",month:"long",year:"numeric"})}catch(e){return iso}}
 async function mrPdf(btn){const r=mrRead();
   if(!r.pname&&!r.en.name&&!r.ar.name)return setErr("اختار الحالة الأول");
@@ -2777,7 +2830,7 @@ function vDash(){
   S.dashTeam=team;const cnt=k=>team.filter(x=>x.st===k).length,late=team.filter(x=>x.st==="notyet"&&/متأخر/.test(x.pill)).length;
   const DM=dayMoney(x=>x===d),cash=DM.cash,insta=DM.insta,visa=DM.visa; // sessions paid at the desk + payments, same as the day's close
   const earlyIn=Object.values(S.att).filter(r=>r.date>=addDays(d,-14)&&earlyInPending(r)),early=Object.values(S.att).filter(earlyPending),calls=callsOpen().filter(c=>c.due<=d),unrec=Object.values(S.appts).filter(needsRecord).length;
-  const pplans=Object.values(S.pendPlans||{}).filter(x=>x.pendN>0),pend=early.length+earlyIn.length+pplans.length,np=noProgList(),fol=calls.length+(unrec?1:0)+(np.length?1:0); /* «مستني تأكيدك» = only what the owner himself must answer; calls and the desk's confirmations are «متابعة» */
+  const pplans=Object.values(S.pendPlans||{}).filter(x=>x.pendN>0),pend=early.length+earlyIn.length+pplans.length,np=noProgList(),cq=closeReqs(),fol=calls.length+(unrec?1:0)+(np.length?1:0)+(cq.length?1:0); /* «مستني تأكيدك» = only what the owner himself must answer; calls and the desk's confirmations are «متابعة» */
   const tile=(ic,cls,n,l,act,extra="")=>`<button class="dtile" data-act="${act}" ${extra}><span class="dic ${cls}">${ico(ic)}</span><span><b>${n}</b><small>${l}</small></span></button>`;
   const av=s=>`<span class="dav">${esc((s.name||"").replace(/^د\.?\s*/,"").trim().slice(0,1))}</span>`;
   const pr=(ic,cls,t,m,pill,act="",id="")=>`<${act?`button data-act="${act}" data-id="${esc(id)}" data-k="${esc(id)}"`:"div"} class="drow"><span class="dav ${cls}">${ico(ic)}</span><span class="grow"><b>${t}</b><small>${m}</small></span>${pill||""}</${act?"button":"div"}>`;
@@ -2802,11 +2855,12 @@ function vDash(){
   <div class="panel" id="dPend" ${pend?'style="border-color:var(--warn)"':""}><h2>مستني تأكيدك</h2><div class="dlist">
     ${early.map(r=>{const id=r.date+"_"+r.staffId;return `<div class="drow"><span class="dav a">${ico("out")}</span><span class="grow"><b>${esc(staffName(r.staffId))} مشي ${r.date===d?"":esc(dayShort(r.date))+" "}${esc(tShow(r.out))}</b><small>قال «المركز مشّاني» · كان لسه عنده ${casesLeft(r)} حالة</small><span class="bar" style="margin-top:6px"><button class="btn sm teal" data-act="earlyOk" data-id="${esc(id)}" data-v="1">أيوه أنا مشّيته</button><button class="btn sm" data-act="earlyOk" data-id="${esc(id)}" data-v="0">لأ، لحد ما مشي</button></span></span></div>`}).join("")}
     ${earlyIn.map(r=>{const id=r.date+"_"+r.staffId;return `<div class="drow"><span class="dav a">${ico("in")}</span><span class="grow"><b>${esc(staffName(r.staffId))} جه ${r.date===d?"":esc(dayShort(r.date))+" "}${esc(tShow(r.in))} بدري</b><small>الميعاد ${esc(tShow(fmtMin(shiftStart(r.staffId,r.date))))} ومفيش حالة قبلها</small><span class="bar" style="margin-top:6px"><button class="btn sm teal" data-act="earlyInOk" data-id="${esc(id)}" data-v="1">أنا قلتله ييجي بدري</button><button class="btn sm" data-act="earlyInOk" data-id="${esc(id)}" data-v="0">لأ، من ميعاده</button></span></span></div>`}).join("")}
-    ${pplans.map(x=>{const L=(x.custom||[]).filter(c=>c.pending);return `<button class="drow" data-act="plan" data-id="${esc(x.pid||x.id)}" data-name="${esc(x.name||"")}"><span class="dav a">${ico("program")}</span><span class="grow"><b>إضافة في برنامج ${esc(x.name||"")}</b><small>${esc([...new Set(L.map(c=>c.byName||""))].join("، "))}: ${esc(L.map(c=>c.n).join("، "))}</small></span><span class="pill a">وافق ›</span></button>`}).join("")}
+    ${pplans.map(x=>{const L=pgList(x).flatMap(g=>pgData(x,g.id).custom||[]).filter(c=>c.pending);return `<button class="drow" data-act="plan" data-id="${esc(x.pid||x.id)}" data-name="${esc(x.name||"")}"><span class="dav a">${ico("program")}</span><span class="grow"><b>إضافة في برنامج ${esc(x.name||"")}</b><small>${esc([...new Set(L.map(c=>c.byName||""))].join("، "))}: ${esc(L.map(c=>c.n).join("، "))}</small></span><span class="pill a">وافق ›</span></button>`}).join("")}
     ${!pend?`<p class="sub" style="margin:0">مفيش حاجة مستنية تأكيدك.</p>`:""}</div></div>
   <div class="panel" id="dFollow"><h2>متابعة</h2><div class="dlist">
     ${calls.length?pr("calls","a",`${calls.length} مكالمة متابعة النهارده`,esc(calls.slice(0,3).map(callWho).join("، ")),`<span class="pill a">›</span>`,"sGo","calls"):""}
     ${unrec?pr("review","a",`${unrec} جلسة خلصت ولسه ريهام مأكدتهاش`,"عند ريهام في جلسات اليوم",`<span class="pill a">›</span>`,"sGo","sessions"):""}
+    ${cq.length?pr("program","a",`${cq.length} طلب قفل برنامج`,esc(cq.slice(0,3).map(x=>`${x.name} «${x.title}»`).join("، ")),`<span class="pill a">›</span>`,"closeReqs",""):""}
     ${np.length?pr("program","r",`${np.length} عيان ملهمش برنامج`,esc(np.slice(0,3).map(p=>p.name).join("، ")),`<span class="pill r">›</span>`,"noProgList",""):""}
     ${!fol?`<p class="sub" style="margin:0">مفيش متابعة النهارده.</p>`:""}</div></div>${msgSentPanel()}`;
 }
@@ -3832,7 +3886,7 @@ async function apptFinishByDesk(id){ptChanged(S.appts[id],"done");await S.db.doc
 async function apptEnd(id){ // doctor finishing: comment + progress (required) + photos, then stamp the end time
   const a=S.appts[id];if(!a)return;entryAppt=a;if(a.patientId)await trkLoad([a.patientId]);
   openSheet("خلصت الجلسة",`<div class="note">${esc(a.patientName)} · ${esc(kindOf(a))}${a.start?` · بدأت ${esc(a.start)}${a.startBy&&a.startBy!==S.mySid?` مع ${esc(staffName(a.startBy))}`:""}`:""}</div>
-  ${progBlockNote(a)}${a.kind==="exam"?examFields(a):""}
+  ${a.kind==="exam"?"":progBlockNote(a)}${a.kind==="exam"?examFields(a)+pgExamQ(a):pgSessQ(a)}
   ${trackFields(a)}
   <label class="f">كومنت على الحالة <b style="color:var(--bad)">*</b><textarea id="e_note" placeholder="مثلاً: الثني بقى أحسن، زودت تمارين التقوية"></textarea></label>
   <div class="sec-title"><span class="sub">صور (لحد ${MEDIA_MAX})</span><label class="btn sm">+ صورة<input type="file" id="e_file" accept="image/*" multiple hidden></label></div>
@@ -3840,23 +3894,60 @@ async function apptEnd(id){ // doctor finishing: comment + progress (required) +
   <button class="btn primary" data-act="saveApptEnd" data-id="${id}">سجّل إنها خلصت</button>`,
   ()=>{entryMedia=[];drawEntryMedia(false);const f=document.getElementById("e_file");f.addEventListener("change",()=>addEntryMedia(f));wirePainPattern();wireExamFields()});
 }
+/* an exam for a patient who already has a program: the same problem (carry on) or a new one (its own program; each old one ends or carries on) */
+function pgNewOf(a){return a.newPg||EXAM_DRAFT[a.id]?.newPg||null}
+function pgOldAct(a){const n=pgNewOf(a);return pgActive(TRKC[a.patientId]?.d).filter(x=>x.id!==n)}
+function pgExamQ(a){const d=TRKC[a.patientId]?.d,act=pgOldAct(a),dr=EXAM_DRAFT[a.id]||{};if(!a.patientId||!act.length)return "";const m=dr.pgm||"",R=` <b style="color:var(--bad)">*</b>`;
+  return `<div class="hr"></div><h3 style="font-size:15px;margin:0">البرنامج بعد الكشف ده إيه؟${R}</h3><p class="sub" style="margin:2px 0">${esc(a.patientName||"")} عنده ${act.length>1?"برامج شغالة":"برنامج شغال"}: ${act.map(x=>`«${esc(x.title)}»`).join(" و")}</p>
+  <div style="display:grid;gap:6px">${act.map(x=>`<label class="btn" style="justify-content:flex-start;gap:8px;text-align:start"><input type="radio" name="x_pgm" value="cont:${x.id}" ${m==="cont:"+x.id?"checked":""} style="width:auto;margin:0"> <span><b>تكملة على «${esc(x.title)}»</b><br><span class="sub">نفس الإصابة، يكمل على نفس البرنامج وتعدّل فيه</span></span></label>`).join("")}
+  <label class="btn" style="justify-content:flex-start;gap:8px;text-align:start"><input type="radio" name="x_pgm" value="new" ${m==="new"?"checked":""} style="width:auto;margin:0"> <span><b>مشكلة جديدة ← برنامج جديد</b><br><span class="sub">يتعمل برنامج لوحده باسم الأماكن اللي علّمت عليها</span></span></label></div>
+  <div class="note" style="margin-top:6px"><b>لو برنامج جديد:</b> البرامج القديمة؟${act.map(x=>`<div class="seg" style="margin-top:6px"><span class="sub" style="align-self:center">«${esc(x.title)}»</span><label><input type="radio" name="x_old_${x.id}" value="keep" ${dr["old_"+x.id]==="keep"?"checked":""}> لسه شغال معاه</label><label><input type="radio" name="x_old_${x.id}" value="close" ${dr["old_"+x.id]==="close"?"checked":""}> خلص</label></div>`).join("")}
+  ${S.role==="owner"?"":`<div class="sub" style="margin-top:4px">«خلص» بيروح لد. محي يوافق عليه.</div>`}</div>`}
+/* a session when two programs are running: which ones were worked today (that's what Reham charges: one or two parts) and the pain in each */
+function pgSessQ(a){const d=TRKC[a.patientId]?.d,act=pgActive(d);if(!a.patientId||act.length<2)return "";const R=` <b style="color:var(--bad)">*</b>`;
+  return `<div class="hr"></div><h3 style="font-size:15px;margin:0">اشتغلتوا على أنهي برنامج النهارده؟${R}</h3><p class="sub" style="margin:2px 0">ريهام بتحاسب على حسب اللي اتعمل: برنامج = عضو، اتنين = عضوين</p>
+  ${act.map(x=>`<div class="note" style="margin:6px 0"><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" name="x_pg" value="${x.id}" style="width:auto;margin:0"> <b>${esc(x.title)}</b></label>
+   <div class="seg" style="margin-top:6px;flex-wrap:wrap"><span class="sub" style="align-self:center">الوجع فيه:</span>${[0,1,2,3,4,5,6,7,8,9,10].map(n=>`<label><input type="radio" name="x_pp_${x.id}" value="${n}"> ${n}</label>`).join("")}</div></div>`).join("")}`}
+function pgReadSess(a){const d=TRKC[a.patientId]?.d,act=pgActive(d);if(!a.patientId||!act.length)return{v:null};if(act.length===1)return{v:{pgs:[act[0].id],pgPain:{}}};
+  const pgs=[...document.querySelectorAll('input[name="x_pg"]:checked')].map(i=>i.value);if(!pgs.length)return{err:"علّم اشتغلتوا على أنهي برنامج النهارده"};
+  const pgPain={};for(const id of pgs){const v=radio("x_pp_"+id);if(v==null||v==="")return{err:`اختار الوجع في «${pgTitle(d,id)}»`};pgPain[id]=+v}return{v:{pgs,pgPain}}}
+function pgParts(d,pgs){return (pgs||[]).reduce((n,id)=>n+(+((id==="main"?(d?.pmain?.exam||(!Object.keys(d?.progs||{}).length?d?.exam:null)):d?.progs?.[id]?.exam)?.partsN)||1),0)}
+function endPlanPg(id){const a=S.appts[id];if(!a?.patientId)return;const ex=readExam();if(ex.v)EXAM_DRAFT[id]={...(EXAM_DRAFT[id]||{}),...ex.v,...pgDraftQ(a)};PLAN_BACK=id;sheetPlan(a.patientId,a.patientName,null,a.newPg||EXAM_DRAFT[id]?.newPg)}
+function pgDraftQ(a){const o={pgm:radio("x_pgm")||""};for(const x of pgOldAct(a))o["old_"+x.id]=radio("x_old_"+x.id)||"";return o}
 function progBlockNote(a){if(!a.patientId||(a.date||"")<PROG_FROM||TRKC[a.patientId]?.prog===true)return "";
   return `<div class="note" style="border:2px solid var(--bad)"><b>العيان ده مالوش برنامج.</b> الجلسة مش هتتقفل غير لما يتكتبله برنامج.<br><button class="btn sm primary" data-act="endPlan" data-id="${a.id}" style="margin-top:6px">اكتب البرنامج دلوقتي</button></div>`}
 /* the program is required before a session closes: writes it, then comes back to the same «خلصت» sheet */
-function endPlan(id){const a=S.appts[id];if(!a?.patientId)return;const ex=readExam();if(ex.v)EXAM_DRAFT[id]=ex.v;PLAN_BACK=id;sheetPlan(a.patientId,a.patientName)}
+function endPlan(id){const a=S.appts[id];if(!a?.patientId)return;const ex=readExam();if(ex.v)EXAM_DRAFT[id]={...(EXAM_DRAFT[id]||{}),...ex.v,...pgDraftQ(a)};PLAN_BACK=id;sheetPlan(a.patientId,a.patientName)}
 async function progGate(a){if(!a?.patientId||(a.date||"")<PROG_FROM)return "";if(TRKC[a.patientId]?.prog!==true)await trkLoad([a.patientId],true);
   const T=TRKC[a.patientId];if(T?.prog===true)return "";
   return T?.prog==null?"مقدرتش أتأكد إن العيان ده ليه برنامج. اتأكد من النت وجرب تاني":`${a.patientName||"العيان"} مالوش برنامج. لازم يتكتبله برنامج الأول، وبعدين الجلسة تتقفل`}
 async function saveApptEnd(id){if(lockBlock(S.appts[id]?.date))return;const a=S.appts[id];
-  const ex=a.kind==="exam"?readExam():{v:null};if(ex.v)EXAM_DRAFT[id]=ex.v;if(ex.err)return setErr(ex.err);
+  const ex=a.kind==="exam"?readExam():{v:null};if(ex.v)EXAM_DRAFT[id]={...(EXAM_DRAFT[id]||{}),...ex.v,...pgDraftQ(a)};if(ex.err)return setErr(ex.err);
   const note=val("e_note").trim(),tr=readTrack();if(tr.err)return setErr(tr.err);if(!note)return setErr("لازم تكتب كومنت على الحالة قبل ما تسجّل إنها خلصت");
-  const pg=await progGate(a);if(pg){const sh=document.getElementById("formErr");if(sh&&!document.querySelector('[data-act="endPlan"]'))sh.insertAdjacentHTML("beforebegin",progBlockNote(a));return setErr(pg)}
   const exV=ex.v?{...ex.v,date:a.date,aid:id,by:S.mySid,byName:meName(),at:Date.now()}:null;
+  /* which program this exam belongs to */
+  const d0=TRKC[a.patientId]?.d,act0=pgOldAct(a);let pgm=null,olds=[],examPg=null;
+  if(a.kind==="exam"&&a.patientId&&act0.length){pgm=radio("x_pgm");if(!pgm)return setErr("اختار: تكملة على البرنامج ولا مشكلة جديدة ببرنامج جديد");
+    if(pgm==="new"){for(const x of act0){const o=radio("x_old_"+x.id);if(!o)return setErr(`قول البرنامج القديم «${x.title}» خلص ولا لسه شغال`);olds.push([x.id,o])}}}
+  if(pgm==="new"){examPg=a.newPg||EXAM_DRAFT[id]?.newPg;
+    if(!examPg){examPg="p"+Date.now().toString(36);const meta={title:bpNames(exV)||"برنامج جديد",status:"active",start:a.date,by:S.mySid||S.role,byName:meName(),createdAt:Date.now(),exam:exV,aid:id};
+      await pgWrite(a.patientId,examPg,meta,{pid:a.patientId,name:a.patientName||""});EXAM_DRAFT[id]={...(EXAM_DRAFT[id]||{}),newPg:examPg};S.db.doc("appts/"+id).update({newPg:examPg}).catch(()=>{})}
+    await trkLoad([a.patientId],true);if(!pgHas(pgData(TRKC[a.patientId]?.d,examPg))){const sh=document.getElementById("formErr");
+      if(sh&&!document.querySelector('[data-act="endPlanPg"]'))sh.insertAdjacentHTML("beforebegin",`<div class="note" style="border:2px solid var(--bad)"><b>اكتب البرنامج الجديد «${esc(pgTitle(TRKC[a.patientId]?.d,examPg))}».</b> الكشف مش هيتقفل من غيره.<br><button class="btn sm primary" data-act="endPlanPg" data-id="${id}" style="margin-top:6px">اكتب البرنامج الجديد</button></div>`);
+      return setErr("البرنامج الجديد لسه فاضي. دوس «اكتب البرنامج الجديد»، علّم على التمارين واحفظ، وبعدين ارجع دوس هنا تاني")}}
+  else if(pgm&&pgm.startsWith("cont:"))examPg=pgm.slice(5);
+  else{const pg=await progGate(a);if(pg){const sh=document.getElementById("formErr");if(sh&&!document.querySelector('[data-act="endPlan"]'))sh.insertAdjacentHTML("beforebegin",progBlockNote(a));return setErr(pg)}}
+  const ps=a.kind==="exam"?{v:examPg?{pgs:[examPg],pgPain:{}}:null}:pgReadSess(a);if(ps.err)return setErr(ps.err);
+  const dN=TRKC[a.patientId]?.d,pgs=ps.v?.pgs||null,pgPartsN=pgs?pgParts(dN,pgs):null;
   ptChanged({...a,docNote:note},"done");
-  let saved=!a.patientId;if(a.patientId){try{await S.db.doc("plans/"+a.patientId).set({pid:a.patientId,name:a.patientName||"",track:firebase.firestore.FieldValue.arrayUnion({aid:id,date:a.date,by:S.mySid,name:meName(),at:Date.now(),...tr.v,text:note,exam:a.kind==="exam"}),...(exV?{exam:exV,examLog:firebase.firestore.FieldValue.arrayUnion(exV)}:{})},{merge:true});saved=true;delete TRKC[a.patientId];delete EXAM_DRAFT[id]}catch(e){console.warn("track",e)}}
+  let saved=!a.patientId;if(a.patientId){try{await S.db.doc("plans/"+a.patientId).set({pid:a.patientId,name:a.patientName||"",track:firebase.firestore.FieldValue.arrayUnion({aid:id,date:a.date,by:S.mySid,name:meName(),at:Date.now(),...tr.v,text:note,exam:a.kind==="exam",...(pgs?{pgs,pgPain:ps.v.pgPain||{}}:{})}),...(exV?{exam:{...exV,...(examPg?{pg:examPg}:{})},examLog:firebase.firestore.FieldValue.arrayUnion({...exV,...(examPg?{pg:examPg}:{})})}:{})},{merge:true});saved=true;
+    if(exV&&examPg&&pgm!=="new")await pgMeta(a.patientId,examPg,{exam:exV}).catch(()=>{});else if(exV&&!examPg&&Object.keys(dN?.progs||{}).length===0)await pgMeta(a.patientId,"main",{exam:exV}).catch(()=>{});
+    for(const [oid,o] of olds)if(o==="close")await pgSetClose(a.patientId,TRKC[a.patientId]?.d||dN,oid,S.role==="owner"?"close":"ask","كشف جديد: مشكلة جديدة").catch(e=>console.warn("close",e));
+    delete TRKC[a.patientId];delete EXAM_DRAFT[id]}catch(e){console.warn("track",e)}}
   const sum=`[${TRK_ST.find(x=>x[0]===tr.v.st)?.[1]||""} · الوجع ${tr.v.pain}/10${tr.v.romL?` · ${tr.v.romL} ${tr.v.rom}°`:""}]`;
   /* the doctor is never stuck: a session Reham already confirmed, or one already marked done, only gets the note; if the appointment can't take it, the program keeps it */
   const cur=S.appts[id]||a,body=cur.status==="done"&&cur.endAt?{docNote:saved?note:`${note} ${sum}`,media:entryMedia.slice(0,MEDIA_MAX)}:{endAt:TSV(),endBy:S.mySid,status:"done",docNote:saved?note:`${note} ${sum}`,media:entryMedia.slice(0,MEDIA_MAX)};
+  if(pgs){body.pgs=pgs;body.pgNames=pgs.map(x=>pgTitle(dN,x));body.pgParts=pgPartsN}
   let apptOk=false;if(!cur.confirmed){try{await S.db.doc("appts/"+id).update(body);apptOk=true}catch(e){if(!saved)throw e;console.warn("appt note",e)}}
   if(exV&&!saved){entryAppt=null;return setErr("ورقة الكشف متحفظتش. اتأكد من النت وجرب تاني")}
   if(!saved)alertOwner("قياس التحسن متسجلش","قوانين Firebase محتاجة تتحدّث (Publish) عشان قياسات الدكاترة تتحفظ في البرنامج",4);
@@ -3867,7 +3958,23 @@ async function saveApptEnd(id){if(lockBlock(S.appts[id]?.date))return;const a=S.
 let TRKC={},TRKL={};
 /* From 31 Dec 2026 no session closes for a patient without a program, and no exam closes without its sheet (diagnosis, body parts, program) */
 const PROG_FROM="2026-12-31";
-function progOn(d){return !!d&&Object.values(d.sel||{}).some(v=>v&&v.on)}
+/* ===== a patient can have more than one program (one per problem). «main» is the original one, kept in the plan's top fields; the others sit under progs.<id>.
+   Each has its meta (title, status active/closed, start, exam, a close request) and its own content (sel, goals, notes, dx, other, custom, hep). ===== */
+const PF_F=["sel","goals","notes","dx","other","custom","hep"];
+function pgHas(x){return Object.values(x?.sel||{}).some(v=>v&&v.on)}
+function pgList(d){d=d||{};const L=[],m=d.pmain||{},ps=d.progs||{};
+  if(!Object.keys(ps).length||pgHas(d)||m.title||d.updatedAt)L.push({...m,id:"main",title:m.title||(Object.keys(ps).length?((d.dx||"").trim().slice(0,40)||"البرنامج الأول"):"البرنامج"),status:m.status||"active",start:m.start||(d.createdAt?new Date(d.createdAt).toISOString().slice(0,10):"")});
+  for(const [id,x] of Object.entries(ps))L.push({...x,id,title:x.title||"برنامج",status:x.status||"active",start:x.start||""});
+  return L.sort((a,b)=>(a.start||"").localeCompare(b.start||""))}
+function pgData(d,pg){return !pg||pg==="main"?(d||{}):(d?.progs?.[pg]||{})}
+function pgActive(d){return pgList(d).filter(x=>x.status!=="closed"&&pgHas(pgData(d,x.id)))}
+function pgTitle(d,pg){return pgList(d).find(x=>x.id===pg)?.title||"البرنامج"}
+/* write part of one program: content/meta keys go to the right place; top = fields at the plan's top (pendN, changes…) */
+function pgWrite(pid,pg,obj,top){top=top||{};if(!pg||pg==="main"){const body={...obj,...top};return S.db.doc("plans/"+pid).set(body,{mergeFields:Object.keys(body)})}
+  return S.db.doc("plans/"+pid).set({...top,progs:{[pg]:obj}},{mergeFields:[...Object.keys(top),...Object.keys(obj).map(k=>`progs.${pg}.${k}`)]})}
+function pgMeta(pid,pg,meta,top){if(!pg||pg==="main"){top=top||{};return S.db.doc("plans/"+pid).set({...top,pmain:meta},{mergeFields:[...Object.keys(top),...Object.keys(meta).map(k=>`pmain.${k}`)]})}return pgWrite(pid,pg,meta,top)}
+function pgCloseN(d,skip){return pgList(d).filter(x=>x.closeReq&&x.status!=="closed"&&x.id!==skip).length}
+function progOn(d){return !!d&&pgActive(d).length>0}
 const BODY_PARTS=[["neck","الرقبة"],["shR","كتف يمين"],["shL","كتف شمال"],["elR","كوع يمين"],["elL","كوع شمال"],["wrR","رسغ / إيد يمين"],["wrL","رسغ / إيد شمال"],["ub","الظهر من فوق"],["lb","أسفل الظهر"],["hipR","حوض / فخذ يمين"],["hipL","حوض / فخذ شمال"],["knR","ركبة يمين"],["knL","ركبة شمال"],["anR","كاحل / قدم يمين"],["anL","كاحل / قدم شمال"],["jaw","الفك"]];
 const BP_L=Object.fromEntries(BODY_PARTS);
 function partsWord(n){n=+n||0;return n>=3?"3 أعضاء أو أكتر":n===2?"عضوين":n===1?"عضو واحد":""}
@@ -3895,7 +4002,7 @@ function readExam(){if(!document.getElementById("x_complaint"))return{v:null};
   return miss.length?{v,err:`ورقة الكشف ناقصة: ${miss.join("، ")}`}:{v}}
 function examMissing(e){return !e||!e.diagnosis||!e.partsN}
 async function trkLoad(pids,force){const need=[...new Set(pids)].filter(p=>p&&(force||!TRKC[p]||Date.now()-TRKC[p].at>5*60e3)&&!TRKL[p]);if(!need.length)return false;need.forEach(p=>TRKL[p]=1);
-  await Promise.all(need.map(p=>S.db.doc("plans/"+p).get().then(x=>{const d=x.exists?x.data():{};TRKC[p]={track:d.track||[],prog:progOn(d),exam:d.exam||null,at:Date.now()}}).catch(()=>{TRKC[p]={track:[],prog:null,exam:null,at:Date.now()}}).finally(()=>delete TRKL[p])));return true}
+  await Promise.all(need.map(p=>S.db.doc("plans/"+p).get().then(x=>{const d=x.exists?x.data():{};TRKC[p]={track:d.track||[],prog:progOn(d),exam:d.exam||null,d,at:Date.now()}}).catch(()=>{TRKC[p]={track:[],prog:null,exam:null,at:Date.now()}}).finally(()=>delete TRKL[p])));return true}
 /* is the patient getting better? looks at the last sessions the doctors scored */
 function trendOf(track){const T=(track||[]).filter(x=>!x.exam).sort((a,b)=>(a.date+a.at).localeCompare(b.date+b.at));if(T.length<3)return null;
   const last3=T.slice(-3),first=T.find(x=>x.pain!=null),lp=T[T.length-1].pain,p3=T[T.length-3].pain;
@@ -4068,6 +4175,7 @@ function confirmBlocks(a){const out=[];if((a.date||"")>=PROG_FROM&&!apptNote(a))
     if(a.kind==="exam"&&examMissing(T?.exam))out.push("ورقة الكشف ناقصة (التشخيص وعدد الأعضاء). الدكتور يملاها لما يدوس «خلصت»")}
   return out}
 function examChip(e){return e&&e.partsN?`<div class="note" style="border:2px solid var(--acc,#2b3f86)"><b style="font-size:17px">${esc(partsWord(e.partsN))}</b>${bpNames(e)?` · ${esc(bpNames(e))}`:""}${e.diagnosis?`<br>التشخيص: ${esc(e.diagnosis)}`:""}</div>`:""}
+function pgChip(a){return a.pgNames?.length>1||a.pgParts>1?`<div class="note" style="border:2px solid var(--acc,#2b3f86)"><b style="font-size:17px">${esc(partsWord(a.pgParts))}</b> · ${esc((a.pgNames||[]).join(" + "))}<div class="sub">اللي اتعمل في الجلسة دي</div></div>`:""}
 async function sheetApptConfirm(id){
   const a0=S.appts[id];if(!a0)return;if(a0.patientId)await trkLoad([a0.patientId]);
   const a=S.appts[id];if(!a)return;const p=S.patients[a.patientId];const prov=provisionalCredit(a);const blocks=confirmBlocks(a),ex=TRKC[a.patientId]?.exam;
@@ -4076,7 +4184,7 @@ async function sheetApptConfirm(id){
   if(involved.length>=2){const x=prov.mode==="split"?[prov.a,prov.b]:involved.slice(0,2);opts.push({v:`split:${x[0]}:${x[1]}`,l:`نص ونص: ${staffName(x[0])} و${staffName(x[1])}`})}
   const def=prov.mode==="split"?`split:${prov.a}:${prov.b}`:`full:${prov.a}`;
   const price=S.prices[a.typeId];
-  openSheet("تأكيد الجلسة",`${blocks.length?`<div class="note" style="border:2px solid var(--bad)"><b>الجلسة دي مش هتتأكد:</b><br>${blocks.map(esc).join("<br>")}</div>`:""}${examChip(ex)}
+  openSheet("تأكيد الجلسة",`${pgChip(a)}${blocks.length?`<div class="note" style="border:2px solid var(--bad)"><b>الجلسة دي مش هتتأكد:</b><br>${blocks.map(esc).join("<br>")}</div>`:""}${examChip(ex)}
   <div class="note"><b>${esc(a.patientName)}</b> · ${esc(kindOf(a))}<br>${esc(apptTimes(a))}${a.docNote?`<br>كومنت الدكتور: ${esc(a.docNote)}`:""}${a.media?.length?`<div class="photos" style="margin-top:8px">${mediaImgs(a.media)}</div>`:""}</div>
   <div class="seg">${opts.map(o=>`<label><input type="radio" name="c_credit" value="${o.v}" ${o.v===def?"checked":""}> ${esc(o.l)}</label>`).join("")}</div>
   <label class="f">نوع الجلسة<select id="c_type">${typeOptions(a.kind==="exam"?a.typeId:defType(a.startBy||apptDocs(a)[0],a.typeId))}</select></label>
@@ -5082,6 +5190,11 @@ async function examPdf(pid,btn){const p=S.patients[pid];if(!p)return;await trkLo
   const rows=[["الشكوى",e.complaint],["التاريخ المرضي",e.history],["الفحص",e.findings],["التشخيص",e.diagnosis],["الأعضاء",bpNames(e)],["يتحسب",partsWord(e.partsN)],["ملاحظات",e.notes]].filter(x=>String(x[1]||"").trim());
   if(!rows.length)return toast("ورقة الكشف فاضية لسه");
   PRINTSPEC={title:"ورقة الكشف",file:`ورقة الكشف - ${p.name}`,foot:"",secs:[{title:"",w:[1.2,3],head:null,rows:info},{title:"",w:[1.2,3],head:null,rows}]};savePdf(btn)}
+/* the doctors' requests to close a program, answered by the owner */
+function closeReqs(){const out=[];for(const d of Object.values(S.closePlans||{}))for(const x of pgList(d))if(x.closeReq&&x.status!=="closed")out.push({pid:d.id||d.pid,name:d.name||S.patients[d.pid]?.name||"",pg:x.id,title:x.title,req:x.closeReq});return out}
+function sheetCloseReqs(){const L=closeReqs();openSheet(`طلبات قفل برنامج (${L.length})`,L.length?`<div class="list">${L.map(x=>`<div class="row stack" style="cursor:default"><span class="t">${esc(x.name)} · «${esc(x.title)}»</span>
+  <span class="m">${esc(x.req.name||"")}${x.req.note?`: ${esc(x.req.note)}`:""}</span><span class="end bar"><button class="btn sm primary" data-act="closeAns" data-id="${x.pid}" data-pg="${x.pg}" data-v="close">وافق (خلص)</button><button class="btn sm" data-act="closeAns" data-id="${x.pid}" data-pg="${x.pg}" data-v="keep">ارفض</button><button class="btn sm" data-act="plan" data-id="${x.pid}" data-name="${esc(x.name)}">البرنامج</button></span></div>`).join("")}</div>`:`<div class="empty"><b>مفيش طلبات ✓</b></div>`)}
+async function closeAns(pid,pg,how){const d=S.closePlans?.[pid];if(!d)return;await pgSetClose(pid,d,pg,how);toast(how==="close"?"البرنامج اتقفل":"اترفض القفل");setTimeout(sheetCloseReqs,400)}
 function sheetNoProg(){const L=noProgList();
   openSheet(`عيانين ملهمش برنامج (${L.length})`,`<p class="sub" style="margin:0">دول عيانين جم فعلاً (كشف أو جلسة) في آخر 60 يوم ولسه مالهمش برنامج. اللي حاجز بس ولسه ما جاش مش هنا: برنامجه بيتكتب في الكشف. دوس على العيان واكتبله البرنامج، أو خلي دكتوره يكتبه.</p>
   ${L.length?`<div class="list">${L.map(p=>{const n=Object.values(S.appts).filter(a=>a.patientId===p.id&&a.date>=today()&&!["cancelled","noshow"].includes(a.status)).sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time))[0];
@@ -5548,7 +5661,10 @@ document.addEventListener("click",async e=>{
     case "apptStart":guard(t,()=>apptStart(id));break;
     case "apptEnd":apptEnd(id);break;
     case "endPlan":endPlan(id);break;
+    case "endPlanPg":endPlanPg(id);break;
     case "noProgList":sheetNoProg();break;
+    case "closeReqs":sheetCloseReqs();break;
+    case "closeAns":guard(t,()=>closeAns(id,t.dataset.pg,t.dataset.v));break;
     case "dayNeeds":sheetDayNeeds();break;
     case "docNeeds":sheetDocNeeds();break;
     case "dayF":S.ui.dayF=t.value;render();break;
@@ -5752,6 +5868,15 @@ document.addEventListener("click",async e=>{
     case "hepLib":sheetHepLib();break;
     case "hepLibSave":guard(t,hepLibSave);break;
     case "pfTab":PL.tab=id;drawPlan();break;
+    case "pfPg":pfPgGo(id);break;
+    case "pfPgNew":if(pgDirty()){toast("احفظ التعديلات الأول");break}PL.pgForm="new";drawPlan();break;
+    case "pfPgRename":PL.pgForm="rename";drawPlan();break;
+    case "pfPgForm":guard(t,pfPgForm);break;
+    case "pfPgFormX":PL.pgForm=null;drawPlan();break;
+    case "pfPgClose":guard(t,()=>pfPgClose(pgList(PL.d).find(x=>x.id===PL.pg)?.closeReq||S.role==="owner"?"close":"ask"));break;
+    case "pfPgAsk":PL.pgForm="ask";drawPlan();break;
+    case "pfPgKeep":guard(t,()=>pfPgClose("keep"));break;
+    case "pfPgOpen":guard(t,()=>pfPgClose("open"));break;
     case "pfEdit":PL.edit=true;drawPlan();break;
     case "pfView":PL.edit=false;drawPlan();break;
     case "pfSide":{const v=PL.s.sel[id]=PL.s.sel[id]||{on:true};v.side=v.side===t.dataset.v?"":t.dataset.v;drawPlan();break}
