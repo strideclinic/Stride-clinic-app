@@ -12,7 +12,7 @@ let CFG=window.STRIDE_FIREBASE_CONFIG||{};
 const DOMAIN="users.stride-clinic.app";
 const USER_RE=/^[a-z0-9._\-]{3,30}$/;
 const LOG_KEEP_DAYS=60,LOG_LIVE_DAYS=14;
-const APP_VERSION="2 يناير · 246"; // keep version.json the same: phones compare it to show «حدّث دلوقتي»
+const APP_VERSION="2 يناير · 247"; // keep version.json the same: phones compare it to show «حدّث دلوقتي»
 /* ---------- state ---------- */
 const S={db:null,auth:null,uid:null,profile:null,role:null,mySid:null,settingUp:false,setupDone:null,
   staff:{},types:[],prices:{},pdir:{},patients:{},log:{},config:null,users:{},usernames:{},myUsername:"",
@@ -4260,9 +4260,9 @@ function dayNeeds(){const d=S.ui.date,appts=Object.values(S.appts).filter(a=>a.d
 function dayNeedsBtn(){const L=dayNeeds();if(!L.length)return "";
   return `<button class="note tap" data-act="dayNeeds" style="display:flex;align-items:center;gap:10px;width:100%;text-align:start;cursor:pointer;font:inherit;color:inherit;border:2px solid var(--warn,#f2a93b)"><b style="font-size:17px;flex:1">محتاج منك ${L.length} ${L.length===1?"حاجة":"حاجات"}</b><span class="pill a">›</span></button>`}
 /* the doctor's day: the same quiet summary (no money), and what's waiting on him behind one button */
-function docNeeds(all){const out=[];for(const a of all){if(NOT_ON(a))continue;
+function docNeeds(all){const out=[],cs=cameSet();for(const a of all){if(NOT_ON(a))continue;
     if(a.status==="done"&&!(a.docNote||"").trim())out.push(`<button class="row" data-act="apptEnd" data-id="${a.id}"><span class="t">${esc(tShow(a.time))} · ${esc(a.patientName||"")}</span><span class="end"><span class="chip c-warn">اكتب الكومنت</span></span></button>`);
-    else if(a.patientId&&(a.date||"")>=PROG_FROM&&TRKC[a.patientId]?.prog===false)out.push(`<button class="row" data-act="plan" data-id="${a.patientId}" data-name="${esc(a.patientName||"")}"><span class="t">${esc(tShow(a.time))} · ${esc(a.patientName||"")}</span><span class="end"><span class="chip c-bad">مالوش برنامج</span></span></button>`)}
+    else if(a.patientId&&(a.date||"")>=PROG_FROM&&(cs.has(a.patientId)||["started","done"].includes(a.status))&&TRKC[a.patientId]?.prog===false)out.push(`<button class="row" data-act="plan" data-id="${a.patientId}" data-name="${esc(a.patientName||"")}"><span class="t">${esc(tShow(a.time))} · ${esc(a.patientName||"")}</span><span class="end"><span class="chip c-bad">مالوش برنامج</span></span></button>`)}
   return out}
 function docNeedsBtn(all){const L=docNeeds(all);if(!L.length)return "";
   return `<button class="note tap" data-act="docNeeds" style="display:flex;align-items:center;gap:10px;width:100%;text-align:start;cursor:pointer;font:inherit;color:inherit;border:2px solid var(--warn,#f2a93b)"><b style="font-size:17px;flex:1">محتاج منك ${L.length} ${L.length===1?"حاجة":"حاجات"}</b><span class="pill a">›</span></button>`}
@@ -5070,10 +5070,12 @@ async function acctFix(pid){const A=ACK[pid];if(!A)return;const p=S.patients[pid
   const packs=(p.packs||[]).map(k=>A.packFix[k.id]!=null?{...k,paid:A.packFix[k.id]}:k);
   await S.db.doc("patients/"+pid).update({packs});audit("money","صلّح المدفوع في باكدج",{target:p.name,info:(p.packs||[]).filter(k=>A.packFix[k.id]!=null).map(k=>`${packTitle(k)}: ${money(k.paid)} ← ${money(A.packFix[k.id])}`).join(" · ")});toast("اتصلّح");reopenPatient(pid)}
 /* patients still coming (a session in the last 60 days or a booking from today) whose file says no program; the file learns it when a session is confirmed or the program is saved here */
-function noProgList(){const from=addDays(today(),-60),act=new Set();for(const v of Object.values(S.visits))if((v.date||"")>=from&&v.patientId)act.add(v.patientId);
-  for(const a of Object.values(S.appts))if((a.date||"")>=today()&&a.patientId&&!["cancelled","noshow"].includes(a.status))act.add(a.patientId);
+/* patients who came at least once (a session or an exam they walked out of), not someone only booked: his program is written at the exam */
+function cameSet(from){const s=new Set(),t=today();for(const v of Object.values(S.visits)){if(!v.patientId||(v.date||"")>t||(from&&(v.date||"")<from))continue;const ap=S.appts[v.apptId||v.id];if(ap&&!cameAppt(ap)&&!["done"].includes(ap.status))continue;s.add(v.patientId)}
+  for(const a of Object.values(S.appts))if(a.patientId&&(a.date||"")<=t&&(!from||(a.date||"")>=from)&&cameAppt(a))s.add(a.patientId);return s}
+function noProgList(){const act=cameSet(addDays(today(),-60));
   return [...act].map(id=>S.patients[id]).filter(p=>p&&!p.prog&&!p.archived).sort((a,b)=>(a.name||"").localeCompare(b.name||"","ar"))}
-function dayNoProg(appts){if(!isAdmin()||S.ui.date<PROG_FROM)return "";const L=[...new Set(appts.filter(a=>a.patientId&&!["cancelled","noshow"].includes(a.status)&&S.patients[a.patientId]&&!S.patients[a.patientId].prog).map(a=>a.patientId))];if(!L.length)return "";
+function dayNoProg(appts){if(!isAdmin()||S.ui.date<PROG_FROM)return "";const cs=cameSet();const L=[...new Set(appts.filter(a=>a.patientId&&!["cancelled","noshow"].includes(a.status)&&(cs.has(a.patientId))&&S.patients[a.patientId]&&!S.patients[a.patientId].prog).map(a=>a.patientId))];if(!L.length)return "";
   return `<button class="note tap" data-act="noProgList" style="display:block;width:100%;text-align:start;cursor:pointer;font:inherit;color:inherit;border:2px solid var(--bad)"><b>${L.length}</b> من عيانين اليوم ملهمش برنامج: ${esc(L.slice(0,4).map(id=>S.patients[id].name).join("، "))}. جلساتهم مش هتتقفل غير لما البرنامج يتكتب. <b>›</b></button>`}
 async function examPdf(pid,btn){const p=S.patients[pid];if(!p)return;await trkLoad([pid]);const e={...(TRKC[pid]?.exam||{}),...Object.fromEntries(["complaint","history","findings","diagnosis","notes","partsN","bodyOther","examDate","examDoctor"].filter(k=>p[k]).map(k=>[k,p[k]]))};if(p.bodyParts?.length)e.bodyParts=p.bodyParts;
   const doc=e.examDoctor||e.by,info=[["الاسم",p.name],["السن",p.age],["تاريخ الكشف",e.examDate||e.date?dmy(e.examDate||e.date):""],["الدكتور",doc?staffName(doc):e.byName||""]].filter(x=>String(x[1]||"").trim());
@@ -5081,7 +5083,7 @@ async function examPdf(pid,btn){const p=S.patients[pid];if(!p)return;await trkLo
   if(!rows.length)return toast("ورقة الكشف فاضية لسه");
   PRINTSPEC={title:"ورقة الكشف",file:`ورقة الكشف - ${p.name}`,foot:"",secs:[{title:"",w:[1.2,3],head:null,rows:info},{title:"",w:[1.2,3],head:null,rows}]};savePdf(btn)}
 function sheetNoProg(){const L=noProgList();
-  openSheet(`عيانين ملهمش برنامج (${L.length})`,`<p class="sub" style="margin:0">من النهارده مفيش جلسة هتتقفل لعيان من غير برنامج. دوس على العيان واكتبله البرنامج، أو خلي دكتوره يكتبه.</p>
+  openSheet(`عيانين ملهمش برنامج (${L.length})`,`<p class="sub" style="margin:0">دول عيانين جم فعلاً (كشف أو جلسة) في آخر 60 يوم ولسه مالهمش برنامج. اللي حاجز بس ولسه ما جاش مش هنا: برنامجه بيتكتب في الكشف. دوس على العيان واكتبله البرنامج، أو خلي دكتوره يكتبه.</p>
   ${L.length?`<div class="list">${L.map(p=>{const n=Object.values(S.appts).filter(a=>a.patientId===p.id&&a.date>=today()&&!["cancelled","noshow"].includes(a.status)).sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time))[0];
     return `<button class="row" data-act="plan" data-id="${p.id}" data-name="${esc(p.name)}"><span class="t">${esc(p.name)}</span><span class="end">${n?`<span class="chip c-warn">جاي ${esc(n.date===today()?"النهارده":dayShort(n.date))}</span>`:""}</span></button>`}).join("")}</div>`:`<div class="empty"><b>كل العيانين ليهم برنامج ✓</b></div>`}`)}
 /* once per device: the files learn who already has a program (one read per program, one time) */
