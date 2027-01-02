@@ -12,7 +12,7 @@ let CFG=window.STRIDE_FIREBASE_CONFIG||{};
 const DOMAIN="users.stride-clinic.app";
 const USER_RE=/^[a-z0-9._\-]{3,30}$/;
 const LOG_KEEP_DAYS=60,LOG_LIVE_DAYS=14;
-const APP_VERSION="2 يناير · 253"; // keep version.json the same: phones compare it to show «حدّث دلوقتي»
+const APP_VERSION="2 يناير · 254"; // keep version.json the same: phones compare it to show «حدّث دلوقتي»
 /* ---------- state ---------- */
 const S={db:null,auth:null,uid:null,profile:null,role:null,mySid:null,settingUp:false,setupDone:null,
   staff:{},types:[],prices:{},pdir:{},patients:{},log:{},config:null,users:{},usernames:{},myUsername:"",
@@ -3548,8 +3548,8 @@ async function addEntryMedia(input){
 async function saveEntry(id){
   const name=val("e_pat").trim(),type=val("e_type");
   if(!name)return setErr("اكتب اسم الحالة");if(!type)return setErr("اختار نوع الجلسة");if(lockBlock(val("e_date")||today()))return;
-  const pd=Object.entries(S.pdir).find(([k,p])=>p.name===name);if(!val("e_note").trim())return setErr("لازم تكتب كومنت على الحالة");
-  if(pd){const pg=await progGate({patientId:pd[0],patientName:name,date:val("e_date")||today()});if(pg)return setErr(pg)}
+  const pd=Object.entries(S.pdir).find(([k,p])=>p.name===name);if(!val("e_note").trim()&&!isCup({typeId:type}))return setErr("لازم تكتب كومنت على الحالة");
+  if(pd&&!isCup({typeId:type})){const pg=await progGate({patientId:pd[0],patientName:name,date:val("e_date")||today()});if(pg)return setErr(pg)}
   const body={patientName:name,patientId:pd?pd[0]:null,date:val("e_date")||today(),time:val("e_time"),typeId:type,typeName:typeName(type),completion:radio("e_comp")||"full",note:val("e_note").trim(),media:entryMedia.slice(0,MEDIA_MAX),status:"pending",doctorSid:S.mySid};
   if(id)await S.db.doc("log/"+id).update(body);
   else if(entryAppt){const ref=S.db.collection("log").doc(),b=S.db.batch();
@@ -3896,7 +3896,7 @@ async function apptEnd(id){ // doctor finishing: comment + progress (required) +
   openSheet("خلصت الجلسة",`<div class="note">${esc(a.patientName)} · ${esc(kindOf(a))}${a.start?` · بدأت ${esc(a.start)}${a.startBy&&a.startBy!==S.mySid?` مع ${esc(staffName(a.startBy))}`:""}`:""}</div>
   ${a.kind==="exam"?"":progBlockNote(a)}${a.kind==="exam"?examFields(a)+pgExamQ(a):pgSessQ(a)}
   ${trackFields(a)}
-  <label class="f">كومنت على الحالة <b style="color:var(--bad)">*</b><textarea id="e_note" placeholder="مثلاً: الثني بقى أحسن، زودت تمارين التقوية"></textarea></label>
+  <label class="f">كومنت على الحالة ${isCup(a)?`<span class="sub">(حجامة: لو فيه حاجة بس)</span>`:`<b style="color:var(--bad)">*</b>`}<textarea id="e_note" placeholder="مثلاً: الثني بقى أحسن، زودت تمارين التقوية"></textarea></label>
   <div class="sec-title"><span class="sub">صور (لحد ${MEDIA_MAX})</span><label class="btn sm">+ صورة<input type="file" id="e_file" accept="image/*" multiple hidden></label></div>
   <div class="photos" id="e_media"></div><div class="err" id="formErr"></div>
   <button class="btn primary" data-act="saveApptEnd" data-id="${id}">سجّل إنها خلصت</button>`,
@@ -3920,16 +3920,16 @@ function pgReadSess(a){const d=TRKC[a.patientId]?.d,act=pgActive(d);if(!a.patien
 function pgParts(d,pgs){return (pgs||[]).reduce((n,id)=>n+(+((id==="main"?(d?.pmain?.exam||(!Object.keys(d?.progs||{}).length?d?.exam:null)):d?.progs?.[id]?.exam)?.partsN)||1),0)}
 function endPlanPg(id){const a=S.appts[id];if(!a?.patientId)return;const ex=readExam();if(ex.v)EXAM_DRAFT[id]={...(EXAM_DRAFT[id]||{}),...ex.v,...pgDraftQ(a)};PLAN_BACK=id;sheetPlan(a.patientId,a.patientName,null,a.newPg||EXAM_DRAFT[id]?.newPg)}
 function pgDraftQ(a){return{pgm:radio("x_pgm")||""}}
-function progBlockNote(a){if(!a.patientId||(a.date||"")<PROG_FROM||TRKC[a.patientId]?.prog===true)return "";
+function progBlockNote(a){if(!a.patientId||(a.date||"")<PROG_FROM||isCup(a)||TRKC[a.patientId]?.prog===true)return "";
   return `<div class="note" style="border:2px solid var(--bad)"><b>العيان ده مالوش برنامج.</b> الجلسة مش هتتقفل غير لما يتكتبله برنامج.<br><button class="btn sm primary" data-act="endPlan" data-id="${a.id}" style="margin-top:6px">اكتب البرنامج دلوقتي</button></div>`}
 /* the program is required before a session closes: writes it, then comes back to the same «خلصت» sheet */
 function endPlan(id){const a=S.appts[id];if(!a?.patientId)return;const ex=readExam();if(ex.v)EXAM_DRAFT[id]={...(EXAM_DRAFT[id]||{}),...ex.v,...pgDraftQ(a)};PLAN_BACK=id;sheetPlan(a.patientId,a.patientName)}
-async function progGate(a){if(!a?.patientId||(a.date||"")<PROG_FROM)return "";if(TRKC[a.patientId]?.prog!==true)await trkLoad([a.patientId],true);
+async function progGate(a){if(!a?.patientId||(a.date||"")<PROG_FROM||isCup(a))return "";if(TRKC[a.patientId]?.prog!==true)await trkLoad([a.patientId],true);
   const T=TRKC[a.patientId];if(T?.prog===true)return "";
   return T?.prog==null?"مقدرتش أتأكد إن العيان ده ليه برنامج. اتأكد من النت وجرب تاني":`${a.patientName||"العيان"} مالوش برنامج. لازم يتكتبله برنامج الأول، وبعدين الجلسة تتقفل`}
 async function saveApptEnd(id){if(lockBlock(S.appts[id]?.date))return;const a=S.appts[id];
   const ex=a.kind==="exam"?readExam():{v:null};if(ex.v)EXAM_DRAFT[id]={...(EXAM_DRAFT[id]||{}),...ex.v,...pgDraftQ(a)};if(ex.err)return setErr(ex.err);
-  const note=val("e_note").trim(),tr=readTrack();if(tr.err)return setErr(tr.err);if(!note)return setErr("لازم تكتب كومنت على الحالة قبل ما تسجّل إنها خلصت");
+  const note=val("e_note").trim(),tr=readTrack();if(tr.err)return setErr(tr.err);if(!note&&!isCup(a))return setErr("لازم تكتب كومنت على الحالة قبل ما تسجّل إنها خلصت");
   const exV=ex.v?{...ex.v,date:a.date,aid:id,by:S.mySid,byName:meName(),at:Date.now()}:null;
   /* which program this exam belongs to */
   const d0=TRKC[a.patientId]?.d,act0=pgOldAct(a);let pgm=null,olds=[],examPg=null;
@@ -3964,6 +3964,8 @@ async function saveApptEnd(id){if(lockBlock(S.appts[id]?.date))return;const a=S.
 let TRKC={},TRKL={};
 /* From 31 Dec 2026 no session closes for a patient without a program, and no exam closes without its sheet (diagnosis, body parts, program) */
 const PROG_FROM="2026-12-31";
+/* cupping (حجامة) has no program and the comment is optional: only when there's something to say */
+function isCup(x){return !!x&&/حجام|cupping|hijama/i.test([x.typeName,x.typeId&&typeName(x.typeId),x.kindLabel].filter(Boolean).join(" "))}
 /* ===== a patient can have more than one program (one per problem). «main» is the original one, kept in the plan's top fields; the others sit under progs.<id>.
    Each has its meta (title, status active/closed, start, exam, a close request) and its own content (sel, goals, notes, dx, other, custom, hep). ===== */
 const PF_F=["sel","goals","notes","dx","other","custom","hep"];
@@ -4176,7 +4178,7 @@ function readTrack(){const st=radio("e_st"),pn=radio("e_pain");if(!st)return{err
   return{v:{st,pain:+pn,...(romL&&rom!=null?{romL,rom}:{}),...(when.length?{when}:{}),...(moveTxt?{moveTxt}:{}),...(po!==""?{prayOk:+po}:{}),...(pr?{prayRom:pr}:{}),...(loc?{loc}:{}),...(locTxt?{locTxt}:{})}}}
 /* what stops a session from being confirmed: no comment from the doctor, no program, an exam with its sheet missing */
 function apptNote(a){return (a.docNote||"").trim()||(a.logId?(S.log?.[a.logId]?.note||"").trim():"")}
-function confirmBlocks(a){const out=[];if((a.date||"")>=PROG_FROM&&!apptNote(a))out.push("الدكتور لسه ما كتبش كومنت على الجلسة. خليه يدوس «خلصت» ويكتب الكومنت");
+function confirmBlocks(a){const out=[];if(isCup(a))return out;if((a.date||"")>=PROG_FROM&&!apptNote(a))out.push("الدكتور لسه ما كتبش كومنت على الجلسة. خليه يدوس «خلصت» ويكتب الكومنت");
   if(a.patientId&&(a.date||"")>=PROG_FROM){const T=TRKC[a.patientId];if(T?.prog!==true)out.push(T?.prog==null?"مقدرتش أتأكد إن العيان ليه برنامج، اتأكد من النت":"العيان مالوش برنامج. الدكتور لازم يكتبه الأول");
     if(a.kind==="exam"&&examMissing(T?.exam))out.push("ورقة الكشف ناقصة (التشخيص وعدد الأعضاء). الدكتور يملاها لما يدوس «خلصت»")}
   return out}
@@ -4374,7 +4376,7 @@ function dayNeeds(){const d=S.ui.date,appts=Object.values(S.appts).filter(a=>a.d
 function dayNeedsBtn(){const L=dayNeeds();if(!L.length)return "";
   return `<button class="note tap" data-act="dayNeeds" style="display:flex;align-items:center;gap:10px;width:100%;text-align:start;cursor:pointer;font:inherit;color:inherit;border:2px solid var(--warn,#f2a93b)"><b style="font-size:17px;flex:1">محتاج منك ${L.length} ${L.length===1?"حاجة":"حاجات"}</b><span class="pill a">›</span></button>`}
 /* the doctor's day: the same quiet summary (no money), and what's waiting on him behind one button */
-function docNeeds(all){const out=[],cs=cameSet();for(const a of all){if(NOT_ON(a))continue;
+function docNeeds(all){const out=[],cs=cameSet();for(const a of all){if(NOT_ON(a)||isCup(a))continue;
     if(a.status==="done"&&!(a.docNote||"").trim())out.push(`<button class="row" data-act="apptEnd" data-id="${a.id}"><span class="t">${esc(tShow(a.time))} · ${esc(a.patientName||"")}</span><span class="end"><span class="chip c-warn">اكتب الكومنت</span></span></button>`);
     else if(a.patientId&&(a.date||"")>=PROG_FROM&&(cs.has(a.patientId)||["started","done"].includes(a.status))&&TRKC[a.patientId]?.prog===false)out.push(`<button class="row" data-act="plan" data-id="${a.patientId}" data-name="${esc(a.patientName||"")}"><span class="t">${esc(tShow(a.time))} · ${esc(a.patientName||"")}</span><span class="end"><span class="chip c-bad">مالوش برنامج</span></span></button>`)}
   return out}
@@ -5185,11 +5187,11 @@ async function acctFix(pid){const A=ACK[pid];if(!A)return;const p=S.patients[pid
   await S.db.doc("patients/"+pid).update({packs});audit("money","صلّح المدفوع في باكدج",{target:p.name,info:(p.packs||[]).filter(k=>A.packFix[k.id]!=null).map(k=>`${packTitle(k)}: ${money(k.paid)} ← ${money(A.packFix[k.id])}`).join(" · ")});toast("اتصلّح");reopenPatient(pid)}
 /* patients still coming (a session in the last 60 days or a booking from today) whose file says no program; the file learns it when a session is confirmed or the program is saved here */
 /* patients who came at least once (a session or an exam they walked out of), not someone only booked: his program is written at the exam */
-function cameSet(from){const s=new Set(),t=today();for(const v of Object.values(S.visits)){if(!v.patientId||(v.date||"")>t||(from&&(v.date||"")<from))continue;const ap=S.appts[v.apptId||v.id];if(ap&&!cameAppt(ap)&&!["done"].includes(ap.status))continue;s.add(v.patientId)}
-  for(const a of Object.values(S.appts))if(a.patientId&&(a.date||"")<=t&&(!from||(a.date||"")>=from)&&cameAppt(a))s.add(a.patientId);return s}
+function cameSet(from){const s=new Set(),t=today();for(const v of Object.values(S.visits)){if(!v.patientId||(v.date||"")>t||(from&&(v.date||"")<from)||isCup(v))continue;const ap=S.appts[v.apptId||v.id];if(ap&&!cameAppt(ap)&&!["done"].includes(ap.status))continue;s.add(v.patientId)}
+  for(const a of Object.values(S.appts))if(a.patientId&&(a.date||"")<=t&&(!from||(a.date||"")>=from)&&cameAppt(a)&&!isCup(a))s.add(a.patientId);return s}
 function noProgList(){const act=cameSet(addDays(today(),-60));
   return [...act].map(id=>S.patients[id]).filter(p=>p&&!p.prog&&!p.archived).sort((a,b)=>(a.name||"").localeCompare(b.name||"","ar"))}
-function dayNoProg(appts){if(!isAdmin()||S.ui.date<PROG_FROM)return "";const cs=cameSet();const L=[...new Set(appts.filter(a=>a.patientId&&!["cancelled","noshow"].includes(a.status)&&(cs.has(a.patientId))&&S.patients[a.patientId]&&!S.patients[a.patientId].prog).map(a=>a.patientId))];if(!L.length)return "";
+function dayNoProg(appts){if(!isAdmin()||S.ui.date<PROG_FROM)return "";const cs=cameSet();const L=[...new Set(appts.filter(a=>a.patientId&&!isCup(a)&&!["cancelled","noshow"].includes(a.status)&&(cs.has(a.patientId))&&S.patients[a.patientId]&&!S.patients[a.patientId].prog).map(a=>a.patientId))];if(!L.length)return "";
   return `<button class="note tap" data-act="noProgList" style="display:block;width:100%;text-align:start;cursor:pointer;font:inherit;color:inherit;border:2px solid var(--bad)"><b>${L.length}</b> من عيانين اليوم ملهمش برنامج: ${esc(L.slice(0,4).map(id=>S.patients[id].name).join("، "))}. جلساتهم مش هتتقفل غير لما البرنامج يتكتب. <b>›</b></button>`}
 async function examPdf(pid,btn){const p=S.patients[pid];if(!p)return;await trkLoad([pid]);const e={...(TRKC[pid]?.exam||{}),...Object.fromEntries(["complaint","history","findings","diagnosis","notes","partsN","bodyOther","examDate","examDoctor"].filter(k=>p[k]).map(k=>[k,p[k]]))};if(p.bodyParts?.length)e.bodyParts=p.bodyParts;
   const doc=e.examDoctor||e.by,info=[["الاسم",p.name],["السن",p.age],["تاريخ الكشف",e.examDate||e.date?dmy(e.examDate||e.date):""],["الدكتور",doc?staffName(doc):e.byName||""]].filter(x=>String(x[1]||"").trim());
