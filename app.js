@@ -12,7 +12,7 @@ let CFG=window.STRIDE_FIREBASE_CONFIG||{};
 const DOMAIN="users.stride-clinic.app";
 const USER_RE=/^[a-z0-9._\-]{3,30}$/;
 const LOG_KEEP_DAYS=60,LOG_LIVE_DAYS=14;
-const APP_VERSION="2 يناير · 244"; // keep version.json the same: phones compare it to show «حدّث دلوقتي»
+const APP_VERSION="2 يناير · 246"; // keep version.json the same: phones compare it to show «حدّث دلوقتي»
 /* ---------- state ---------- */
 const S={db:null,auth:null,uid:null,profile:null,role:null,mySid:null,settingUp:false,setupDone:null,
   staff:{},types:[],prices:{},pdir:{},patients:{},log:{},config:null,users:{},usernames:{},myUsername:"",
@@ -3623,9 +3623,8 @@ function vMyAppts(){
   trkLoad(all.map(a=>a.patientId)).then(ch=>{if(ch)render()});
   const list=all.filter(a=>!["cancelled","noshow"].includes(a.status)),off=all.length-list.length;
   return `<div class="bar">${dayNav("day","dayPick",d)}<span class="sub grow">${esc(dayLabel(d))}${d===today()?" · النهارده":""}</span></div>
-  <p class="sub" style="margin:0">دوس «بدأت» أول ما المريض يدخل، و«خلصت» في آخر الجلسة. لو حد تاني من الدكاترة كمّل الجلسة، هو اللي يدوس «خلصت» من عنده.</p>
-  ${all.length?`<div class="note">في جدولك اليوم ده <b>${all.length}</b> · اتعمل أو جاي <b>${list.length}</b>${off?` · اتلغى أو محضرش <b>${off}</b>`:""}</div>`:""}
-  ${list.length?`<div class="list">${list.map(a=>apptRow(a,"doctor",apptDocs(a).length>1)).join("")}</div>`:all.length?"":`<div class="empty"><b>مفيش مواعيد ليك اليوم ده</b>المواعيد بتسجلها ريهام وبتظهرلك هنا.</div>`}
+  ${docNeedsBtn(all)}${all.length?docStrip(all):""}
+  ${list.length?`<div class="list">${list.filter(dayFilt).map(a=>apptRow(a,"doctor",apptDocs(a).length>1)).join("")}</div>`:all.length?"":`<div class="empty"><b>مفيش مواعيد ليك اليوم ده</b>المواعيد بتسجلها ريهام وبتظهرلك هنا.</div>`}
   ${cancelledList(all,"doctor")}`;
 }
 function seeErrNote(){return `<div class="empty"><b>الصلاحية دي لسه مش شغالة</b>د. محي لازم يحدّث قواعد الأمان في Firebase الأول (ملف firestore.rules). بعدها اعمل ريفريش.</div>`}
@@ -4260,6 +4259,20 @@ function dayNeeds(){const d=S.ui.date,appts=Object.values(S.appts).filter(a=>a.d
   return [callsBanner(),dupPanel(),pastOpenPanel(),countAlert(),dayNoProg(appts),missing.length?`<button class="note tap" data-act="pendList" style="display:block;width:100%;text-align:start;cursor:pointer;font:inherit;color:inherit">فيه <b>${missing.length}</b> جلسة خلصت ومستنية تأكيد للدكتور والفلوس. <b>›</b></button>`:""].filter(x=>x&&x.trim())}
 function dayNeedsBtn(){const L=dayNeeds();if(!L.length)return "";
   return `<button class="note tap" data-act="dayNeeds" style="display:flex;align-items:center;gap:10px;width:100%;text-align:start;cursor:pointer;font:inherit;color:inherit;border:2px solid var(--warn,#f2a93b)"><b style="font-size:17px;flex:1">محتاج منك ${L.length} ${L.length===1?"حاجة":"حاجات"}</b><span class="pill a">›</span></button>`}
+/* the doctor's day: the same quiet summary (no money), and what's waiting on him behind one button */
+function docNeeds(all){const out=[];for(const a of all){if(NOT_ON(a))continue;
+    if(a.status==="done"&&!(a.docNote||"").trim())out.push(`<button class="row" data-act="apptEnd" data-id="${a.id}"><span class="t">${esc(tShow(a.time))} · ${esc(a.patientName||"")}</span><span class="end"><span class="chip c-warn">اكتب الكومنت</span></span></button>`);
+    else if(a.patientId&&(a.date||"")>=PROG_FROM&&TRKC[a.patientId]?.prog===false)out.push(`<button class="row" data-act="plan" data-id="${a.patientId}" data-name="${esc(a.patientName||"")}"><span class="t">${esc(tShow(a.time))} · ${esc(a.patientName||"")}</span><span class="end"><span class="chip c-bad">مالوش برنامج</span></span></button>`)}
+  return out}
+function docNeedsBtn(all){const L=docNeeds(all);if(!L.length)return "";
+  return `<button class="note tap" data-act="docNeeds" style="display:flex;align-items:center;gap:10px;width:100%;text-align:start;cursor:pointer;font:inherit;color:inherit;border:2px solid var(--warn,#f2a93b)"><b style="font-size:17px;flex:1">محتاج منك ${L.length} ${L.length===1?"حاجة":"حاجات"}</b><span class="pill a">›</span></button>`}
+function sheetDocNeeds(){const d=S.ui.date,all=Object.values(S.appts).filter(a=>a.date===d&&apptDocs(a).includes(S.mySid)&&shownAppt(a)).sort((a,b)=>(a.time||"").localeCompare(b.time||"")),L=docNeeds(all);
+  openSheet("محتاج منك",L.length?`<p class="sub" style="margin:0">الجلسة مش بتتقفل من غير كومنت وبرنامج.</p><div class="list">${L.join("")}</div>`:`<div class="empty"><b>مفيش حاجة مستنياك ✓</b></div>`)}
+function docStrip(all){const live=all.filter(a=>!NOT_ON(a)),ex=live.filter(a=>a.kind==="exam").length,ss=live.length-ex,done=live.filter(a=>a.status==="done").length,left=live.length-done,no=all.length-live.length,f=S.ui.dayF||"all";
+  const n=(v,l)=>`<div style="flex:1;padding:4px 0"><div class="num" style="font-size:22px;font-weight:800">${v}</div><div class="sub" style="margin:0">${l}</div></div>`;
+  const tab=(k,l)=>`<label><input type="radio" name="dayF" value="${k}" data-act="dayF" ${f===k?"checked":""}> ${l}</label>`;
+  return `<div class="panel" style="padding:10px 12px"><div style="display:flex;gap:4px;text-align:center">${n(ex,"كشف")}${n(ss,"جلسة")}${n(done,"خلصت")}${n(left,"لسه")}${no?n(no,"لغوا / مجوش"):""}</div>
+  <div class="seg" style="margin-top:8px">${tab("all",`الكل (${ex+ss})`)}${tab("exam",`كشوفات (${ex})`)}${tab("sess",`جلسات (${ss})`)}</div></div>`}
 function sheetDayNeeds(){const L=dayNeeds();openSheet("محتاج منك",L.length?L.join(""):`<div class="empty"><b>مفيش حاجة مستنياك ✓</b></div>`)}
 const NOT_ON=a=>["cancelled","noshow"].includes(a.status);
 function dayFilt(a){const f=S.ui.dayF||"all";return f==="all"||(f==="exam"?a.kind==="exam":a.kind!=="exam")}
@@ -4267,7 +4280,7 @@ function dayStrip(appts,loose){const live=appts.filter(a=>!NOT_ON(a)),ex=live.fi
   const n=(v,l,k)=>`<button class="tap" ${k?`data-act="statList" data-k="${k}"`:""} style="flex:1;background:none;border:0;color:inherit;font:inherit;padding:4px 0;cursor:pointer"><div class="num" style="font-size:22px;font-weight:800">${v}</div><div class="sub" style="margin:0">${l}</div></button>`;
   const tab=(k,l)=>`<label><input type="radio" name="dayF" value="${k}" data-act="dayF" ${f===k?"checked":""}> ${l}</label>`;
   return `<div class="panel" style="padding:10px 12px"><div style="display:flex;gap:4px;text-align:center">${n(ex,"كشف")}${n(ss,"جلسة")}${n(came,"جم","came")}${n(left,"لسه")}${no?n(no,"لغوا / مجوش","no"):""}</div>
-  <div class="seg" style="margin-top:8px">${tab("all","الكل")}${tab("exam",`كشوفات (${ex})`)}${tab("sess",`جلسات (${ss})`)}</div></div>`}
+  <div class="seg" style="margin-top:8px">${tab("all",`الكل (${ex+ss})`)}${tab("exam",`كشوفات (${ex})`)}${tab("sess",`جلسات (${ss})`)}</div></div>`}
 /* the late cancels / no-shows counted on him provisionally: asked about at his next session */
 function openCharges(a){return Object.values(S.visits).filter(v=>v.patientId===a.patientId&&v.charge&&!v.chargeReviewed&&v.id!==a.id&&(v.date||"")<=(a.date||"")).sort((x,y)=>(x.date||"").localeCompare(y.date||""))}
 function chargeAskHtml(a){const L=openCharges(a);if(!L.length||!isAdmin())return "";
@@ -5535,6 +5548,7 @@ document.addEventListener("click",async e=>{
     case "endPlan":endPlan(id);break;
     case "noProgList":sheetNoProg();break;
     case "dayNeeds":sheetDayNeeds();break;
+    case "docNeeds":sheetDocNeeds();break;
     case "dayF":S.ui.dayF=t.value;render();break;
     case "examPdf":examPdf(id,t);break;
     case "forceUpdate":toast("بيحدّث…");(async()=>{try{const rs=await navigator.serviceWorker?.getRegistrations?.()||[];await Promise.all(rs.map(r=>r.unregister()));const ks=await caches?.keys?.()||[];await Promise.all(ks.map(k=>caches.delete(k)))}catch(e){}
