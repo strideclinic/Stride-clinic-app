@@ -12,7 +12,7 @@ let CFG=window.STRIDE_FIREBASE_CONFIG||{};
 const DOMAIN="users.stride-clinic.app";
 const USER_RE=/^[a-z0-9._\-]{3,30}$/;
 const LOG_KEEP_DAYS=60,LOG_LIVE_DAYS=14;
-const APP_VERSION="2 يناير · 248"; // keep version.json the same: phones compare it to show «حدّث دلوقتي»
+const APP_VERSION="2 يناير · 249"; // keep version.json the same: phones compare it to show «حدّث دلوقتي»
 /* ---------- state ---------- */
 const S={db:null,auth:null,uid:null,profile:null,role:null,mySid:null,settingUp:false,setupDone:null,
   staff:{},types:[],prices:{},pdir:{},patients:{},log:{},config:null,users:{},usernames:{},myUsername:"",
@@ -962,16 +962,15 @@ function drawPlan(){const d=PL.d,s=PL.s,cm=d.comments||[],ch=(d.changes||[]).sli
   <div class="err" id="formErr"></div>
   ${tab!=="cm"&&tab!=="trk"?`<div class="bar" style="position:sticky;bottom:0;background:var(--bg,#f4f7fb);padding:8px 0">${(tab==="up"||tab==="low")&&PL.d.updatedAt?`<button class="btn" data-act="${PL.edit?"planPdf":"planFinalPdf"}">${PL.edit?"PDF الورقة كاملة":"PDF الورقة النهائية"}</button>`:""}${tab==="prog"&&PL.d.updatedAt?`<button class="btn" data-act="planPdf">PDF</button>`:""}<button class="btn primary" data-act="planSave">حفظ</button></div>`:""}`,
   root=>{if(same){root.scrollTop=sc;if(root.parentElement)root.parentElement.scrollTop=sc2}root.addEventListener("input",pfInput);root.addEventListener("change",pfInput)})}
-function pgBar(){const d=PL.d,L=pgList(d),cur=L.find(x=>x.id===PL.pg)||{id:PL.pg,title:"برنامج جديد",status:"active"},own=S.role==="owner";
-  const chip=x=>x.status==="closed"?`خلص${x.closedAt?" "+dayShort(new Date(x.closedAt).toISOString().slice(0,10)):""}`:x.closeReq?"مستني قفل":"شغال";
-  const btns=L.length>1||PL.pg!=="main"?`<div class="seg" style="flex-wrap:wrap;margin:0 0 6px">${L.map(x=>`<button class="btn sm ${x.id===PL.pg?"primary":""}" data-act="pfPg" data-id="${x.id}" style="${x.status==="closed"?"opacity:.6":""}">${esc(x.title)} · ${chip(x)}</button>`).join("")}</div>`:"";
-  const closed=cur.status==="closed",req=cur.closeReq&&!closed;
-  return `<div class="note" style="padding:8px 10px;margin:4px 0">${btns}<div class="bar" style="gap:6px;flex-wrap:wrap"><b class="grow">${esc(cur.title)}${cur.start?` <span class="sub">· من ${esc(dmy(cur.start))}</span>`:""}</b>
-    <button class="btn sm" data-act="pfPgRename">غيّر الاسم</button><button class="btn sm" data-act="pfPgNew">+ برنامج جديد</button>
+function pgBar(){const d=PL.d,L=pgList(d),cur=L.find(x=>x.id===PL.pg)||{id:PL.pg,title:"البرنامج",status:"active"},own=S.role==="owner",old=L.filter(x=>x.id!==PL.pg);
+  const closed=cur.status==="closed",req=cur.closeReq&&!closed,act=pgActive(d).find(x=>x.id!==PL.pg);
+  return `<div class="note" style="padding:8px 10px;margin:4px 0"><div class="bar" style="gap:6px;flex-wrap:wrap"><b class="grow">${esc(cur.title)}${cur.start?` <span class="sub">· من ${esc(dmy(cur.start))}</span>`:""}${closed?` <span class="chip">قديم · خلص</span>`:""}</b>
+    <button class="btn sm" data-act="pfPgRename">غيّر الاسم</button>
     ${closed?`<button class="btn sm teal" data-act="pfPgOpen">افتحه تاني</button>`:own?`<button class="btn sm" data-act="pfPgClose">${req?"وافق على القفل":"قفل البرنامج (خلص)"}</button>${req?`<button class="btn sm" data-act="pfPgKeep">ارفض القفل</button>`:""}`:req?`<span class="chip c-warn">طلبت قفله، مستني د. محي</span>`:`<button class="btn sm" data-act="pfPgAsk">اطلب قفله (خلص)</button>`}</div>
-    ${closed?`<div class="sub" style="margin-top:4px">البرنامج ده خلص${cur.closedByName?` (قفله ${esc(cur.closedByName)})`:""}. بيتقري بس، ولو العيان رجع لنفس الإصابة دوس «افتحه تاني».</div>`:""}
+    ${closed?`<div class="sub" style="margin-top:4px">البرنامج ده قديم${cur.closedWhy?` (${esc(cur.closedWhy)})`:""}، متحفوظ بكومنتاته وتحسّنه. ${act?`البرنامج الشغال دلوقتي «${esc(act.title)}» <button class="btn sm" data-act="pfPg" data-id="${act.id}">افتحه</button>`:"لو العيان رجع لنفس الإصابة دوس «افتحه تاني»."}</div>`:""}
     ${req?`<div class="sub" style="margin-top:4px">طلب قفل من ${esc(cur.closeReq.name||"")}${cur.closeReq.note?`: ${esc(cur.closeReq.note)}`:""}</div>`:""}
-    ${PL.pgForm?`<div class="bar" style="gap:6px;margin-top:8px"><input id="pg_in" class="grow" value="${esc(PL.pgForm==="rename"?cur.title:"")}" placeholder="${PL.pgForm==="ask"?"اكتب سطر: مثلاً اتحسن تماماً، الألم 1 من 10":"اسم البرنامج، مثلاً: الإيد الشمال"}"><button class="btn sm primary" data-act="pfPgForm">${PL.pgForm==="ask"?"ابعت الطلب":PL.pgForm==="new"?"اعمل البرنامج":"احفظ الاسم"}</button><button class="btn sm" data-act="pfPgFormX">إلغاء</button></div>`:""}</div>`}
+    ${old.length&&!closed?`<details style="margin-top:6px"><summary class="sub" style="cursor:pointer">البرامج القديمة في ملفه (${old.length})</summary><div class="list" style="margin-top:4px">${old.map(x=>`<button class="row" data-act="pfPg" data-id="${x.id}"><span class="t">${esc(x.title)}</span><span class="end sub">${x.start?esc(dmy(x.start)):""}${x.closedAt?` ← ${esc(dmy(new Date(x.closedAt).toISOString().slice(0,10)))}`:""}</span></button>`).join("")}</div></details>`:""}
+    ${PL.pgForm?`<div class="bar" style="gap:6px;margin-top:8px"><input id="pg_in" class="grow" value="${esc(PL.pgForm==="rename"?cur.title:"")}" placeholder="${PL.pgForm==="ask"?"اكتب سطر: مثلاً اتحسن تماماً، الألم 1 من 10":"اسم البرنامج، مثلاً: الإيد الشمال"}"><button class="btn sm primary" data-act="pfPgForm">${PL.pgForm==="ask"?"ابعت الطلب":"احفظ الاسم"}</button><button class="btn sm" data-act="pfPgFormX">إلغاء</button></div>`:""}</div>`}
 function pfPgForm(){const v=val("pg_in").trim(),f=PL.pgForm;if(f==="ask")return pfPgClose("ask",v);if(f==="new")return pfPgNew(v);return pfPgRename(v)}
 function pgDirty(){return pfDiff(PL.orig,PL.s).length>0}
 async function pfPgGo(id){if(id===PL.pg)return;if(pgDirty())return toast("احفظ التعديلات الأول، وبعدين افتح البرنامج التاني");PL.tab=null;sheetPlan(PL.pid,PL.name,PL.d,id)}
@@ -981,8 +980,8 @@ async function pfPgNew(t){if(pgDirty())return toast("احفظ التعديلات
 async function pfPgRename(t){PL.pgForm=null;if(!t.trim())return drawPlan();await pgMeta(PL.pid,PL.pg,{title:t.trim()});
   if(PL.pg==="main")PL.d.pmain={...(PL.d.pmain||{}),title:t.trim()};else PL.d.progs[PL.pg]={...PL.d.progs[PL.pg],title:t.trim()};drawPlan()}
 /* closing: the doctor asks, the owner closes (or answers the request); closeN on the plan lets the owner's home list the requests */
-async function pgSetClose(pid,d,pg,how,note){const at=Date.now(),me=meName();let meta,t=pgTitle(d,pg);
-  if(how==="ask")meta={closeReq:{by:S.mySid||S.role,name:me,at,note:note||""}};else if(how==="close")meta={status:"closed",closedAt:at,closedBy:S.mySid||S.role,closedByName:me,closeReq:null};
+async function pgSetClose(pid,d,pg,how,note,byExam){const at=Date.now(),me=meName();let meta,t=pgTitle(d,pg);
+  if(how==="ask")meta={closeReq:{by:S.mySid||S.role,name:me,at,note:note||""}};else if(how==="close")meta={status:"closed",closedAt:at,closedBy:S.mySid||S.role,closedByName:me,closeReq:null,...(byExam?{closedWhy:note||""}:{})};
   else if(how==="keep")meta={closeReq:null};else meta={status:"active",closedAt:null,closeReq:null,reopenedAt:at,reopenedBy:me};
   const nd=JSON.parse(JSON.stringify(d||{}));if(pg==="main")nd.pmain={...(nd.pmain||{}),...meta};else{nd.progs=nd.progs||{};nd.progs[pg]={...(nd.progs[pg]||{}),...meta}}
   const ch={by:S.mySid||S.role,name:me,at,what:{ask:"طلب يقفل",close:"قفل",keep:"رفض قفل",open:"فتح تاني"}[how]+` برنامج «${t}»`};
@@ -991,6 +990,7 @@ async function pgSetClose(pid,d,pg,how,note){const at=Date.now(),me=meName();let
   if(isAdmin()&&S.patients[pid]&&!!S.patients[pid].prog!==progOn(nd))S.db.doc("patients/"+pid).update({prog:progOn(nd)}).catch(()=>{});
   delete TRKC[pid];return nd}
 async function pfPgClose(how,note){if(pgDirty())return toast("احفظ التعديلات الأول");PL.pgForm=null;
+  if(how==="open")for(const x of pgActive(PL.d))if(x.id!==PL.pg)PL.d=await pgSetClose(PL.pid,PL.d,x.id,"close","اتفتح برنامج قديم بداله",true);
   PL.d=await pgSetClose(PL.pid,PL.d,PL.pg,how,note);toast({ask:"الطلب اتبعت لد. محي",close:"البرنامج اتقفل",keep:"اترفض القفل",open:"البرنامج اتفتح تاني"}[how]);sheetPlan(PL.pid,PL.name,PL.d,PL.pg)}
 function pfInput(e){const x=e.target,s=PL.s;if(x.dataset.hep){if(x.dataset.hep==="on"&&e.type!=="change")return;if(hepInput(x)==="redraw")drawPlan();return}if(x.id==="pl_dx"){s.dx=x.value;return}if(x.id==="pl_other"){s.other=x.value;return}
   if(x.dataset.pfg!=null){s.goals[+x.dataset.pfg]=x.value;return}
@@ -3897,12 +3897,10 @@ async function apptEnd(id){ // doctor finishing: comment + progress (required) +
 /* an exam for a patient who already has a program: the same problem (carry on) or a new one (its own program; each old one ends or carries on) */
 function pgNewOf(a){return a.newPg||EXAM_DRAFT[a.id]?.newPg||null}
 function pgOldAct(a){const n=pgNewOf(a);return pgActive(TRKC[a.patientId]?.d).filter(x=>x.id!==n)}
-function pgExamQ(a){const d=TRKC[a.patientId]?.d,act=pgOldAct(a),dr=EXAM_DRAFT[a.id]||{};if(!a.patientId||!act.length)return "";const m=dr.pgm||"",R=` <b style="color:var(--bad)">*</b>`;
-  return `<div class="hr"></div><h3 style="font-size:15px;margin:0">البرنامج بعد الكشف ده إيه؟${R}</h3><p class="sub" style="margin:2px 0">${esc(a.patientName||"")} عنده ${act.length>1?"برامج شغالة":"برنامج شغال"}: ${act.map(x=>`«${esc(x.title)}»`).join(" و")}</p>
-  <div style="display:grid;gap:6px">${act.map(x=>`<label class="btn" style="justify-content:flex-start;gap:8px;text-align:start"><input type="radio" name="x_pgm" value="cont:${x.id}" ${m==="cont:"+x.id?"checked":""} style="width:auto;margin:0"> <span><b>تكملة على «${esc(x.title)}»</b><br><span class="sub">نفس الإصابة، يكمل على نفس البرنامج وتعدّل فيه</span></span></label>`).join("")}
-  <label class="btn" style="justify-content:flex-start;gap:8px;text-align:start"><input type="radio" name="x_pgm" value="new" ${m==="new"?"checked":""} style="width:auto;margin:0"> <span><b>مشكلة جديدة ← برنامج جديد</b><br><span class="sub">يتعمل برنامج لوحده باسم الأماكن اللي علّمت عليها</span></span></label></div>
-  <div class="note" style="margin-top:6px"><b>لو برنامج جديد:</b> البرامج القديمة؟${act.map(x=>`<div class="seg" style="margin-top:6px"><span class="sub" style="align-self:center">«${esc(x.title)}»</span><label><input type="radio" name="x_old_${x.id}" value="keep" ${dr["old_"+x.id]==="keep"?"checked":""}> لسه شغال معاه</label><label><input type="radio" name="x_old_${x.id}" value="close" ${dr["old_"+x.id]==="close"?"checked":""}> خلص</label></div>`).join("")}
-  ${S.role==="owner"?"":`<div class="sub" style="margin-top:4px">«خلص» بيروح لد. محي يوافق عليه.</div>`}</div>`}
+function pgExamQ(a){const act=pgOldAct(a),dr=EXAM_DRAFT[a.id]||{};if(!a.patientId||!act.length)return "";const m=dr.pgm||"",R=` <b style="color:var(--bad)">*</b>`,t=act.map(x=>`«${esc(x.title)}»`).join(" و");
+  return `<div class="hr"></div><h3 style="font-size:15px;margin:0">المشكلة مكملة؟${R}</h3><p class="sub" style="margin:2px 0">${esc(a.patientName||"")} عنده برنامج ${t}</p>
+  <div style="display:grid;gap:6px"><label class="btn" style="justify-content:flex-start;gap:8px;text-align:start"><input type="radio" name="x_pgm" value="cont:${act[act.length-1].id}" ${m.startsWith("cont:")?"checked":""} style="width:auto;margin:0"> <span><b>آه، مكملة: نفس البرنامج</b><br><span class="sub">يكمل على ${t} وتعدّل فيه لو محتاج</span></span></label>
+  <label class="btn" style="justify-content:flex-start;gap:8px;text-align:start"><input type="radio" name="x_pgm" value="new" ${m==="new"?"checked":""} style="width:auto;margin:0"> <span><b>لأ، مشكلة جديدة: برنامج جديد</b><br><span class="sub">القديم يتقفل ويفضل في ملفه زي ما هو بكومنتاته وتحسّنه</span></span></label></div>`}
 /* a session when two programs are running: which ones were worked today (that's what Reham charges: one or two parts) and the pain in each */
 function pgSessQ(a){const d=TRKC[a.patientId]?.d,act=pgActive(d);if(!a.patientId||act.length<2)return "";const R=` <b style="color:var(--bad)">*</b>`;
   return `<div class="hr"></div><h3 style="font-size:15px;margin:0">اشتغلتوا على أنهي برنامج النهارده؟${R}</h3><p class="sub" style="margin:2px 0">ريهام بتحاسب على حسب اللي اتعمل: برنامج = عضو، اتنين = عضوين</p>
@@ -3913,7 +3911,7 @@ function pgReadSess(a){const d=TRKC[a.patientId]?.d,act=pgActive(d);if(!a.patien
   const pgPain={};for(const id of pgs){const v=radio("x_pp_"+id);if(v==null||v==="")return{err:`اختار الوجع في «${pgTitle(d,id)}»`};pgPain[id]=+v}return{v:{pgs,pgPain}}}
 function pgParts(d,pgs){return (pgs||[]).reduce((n,id)=>n+(+((id==="main"?(d?.pmain?.exam||(!Object.keys(d?.progs||{}).length?d?.exam:null)):d?.progs?.[id]?.exam)?.partsN)||1),0)}
 function endPlanPg(id){const a=S.appts[id];if(!a?.patientId)return;const ex=readExam();if(ex.v)EXAM_DRAFT[id]={...(EXAM_DRAFT[id]||{}),...ex.v,...pgDraftQ(a)};PLAN_BACK=id;sheetPlan(a.patientId,a.patientName,null,a.newPg||EXAM_DRAFT[id]?.newPg)}
-function pgDraftQ(a){const o={pgm:radio("x_pgm")||""};for(const x of pgOldAct(a))o["old_"+x.id]=radio("x_old_"+x.id)||"";return o}
+function pgDraftQ(a){return{pgm:radio("x_pgm")||""}}
 function progBlockNote(a){if(!a.patientId||(a.date||"")<PROG_FROM||TRKC[a.patientId]?.prog===true)return "";
   return `<div class="note" style="border:2px solid var(--bad)"><b>العيان ده مالوش برنامج.</b> الجلسة مش هتتقفل غير لما يتكتبله برنامج.<br><button class="btn sm primary" data-act="endPlan" data-id="${a.id}" style="margin-top:6px">اكتب البرنامج دلوقتي</button></div>`}
 /* the program is required before a session closes: writes it, then comes back to the same «خلصت» sheet */
@@ -3927,8 +3925,8 @@ async function saveApptEnd(id){if(lockBlock(S.appts[id]?.date))return;const a=S.
   const exV=ex.v?{...ex.v,date:a.date,aid:id,by:S.mySid,byName:meName(),at:Date.now()}:null;
   /* which program this exam belongs to */
   const d0=TRKC[a.patientId]?.d,act0=pgOldAct(a);let pgm=null,olds=[],examPg=null;
-  if(a.kind==="exam"&&a.patientId&&act0.length){pgm=radio("x_pgm");if(!pgm)return setErr("اختار: تكملة على البرنامج ولا مشكلة جديدة ببرنامج جديد");
-    if(pgm==="new"){for(const x of act0){const o=radio("x_old_"+x.id);if(!o)return setErr(`قول البرنامج القديم «${x.title}» خلص ولا لسه شغال`);olds.push([x.id,o])}}}
+  if(a.kind==="exam"&&a.patientId&&act0.length){pgm=radio("x_pgm");if(!pgm)return setErr("قول المشكلة مكملة (نفس البرنامج) ولا مشكلة جديدة (برنامج جديد)");
+    if(pgm==="new")olds=act0.map(x=>[x.id,"close"])}
   if(pgm==="new"){examPg=a.newPg||EXAM_DRAFT[id]?.newPg;
     if(!examPg){examPg="p"+Date.now().toString(36);const meta={title:bpNames(exV)||"برنامج جديد",status:"active",start:a.date,by:S.mySid||S.role,byName:meName(),createdAt:Date.now(),exam:exV,aid:id};
       await pgWrite(a.patientId,examPg,meta,{pid:a.patientId,name:a.patientName||""});EXAM_DRAFT[id]={...(EXAM_DRAFT[id]||{}),newPg:examPg};S.db.doc("appts/"+id).update({newPg:examPg}).catch(()=>{})}
@@ -3942,7 +3940,7 @@ async function saveApptEnd(id){if(lockBlock(S.appts[id]?.date))return;const a=S.
   ptChanged({...a,docNote:note},"done");
   let saved=!a.patientId;if(a.patientId){try{await S.db.doc("plans/"+a.patientId).set({pid:a.patientId,name:a.patientName||"",track:firebase.firestore.FieldValue.arrayUnion({aid:id,date:a.date,by:S.mySid,name:meName(),at:Date.now(),...tr.v,text:note,exam:a.kind==="exam",...(pgs?{pgs,pgPain:ps.v.pgPain||{}}:{})}),...(exV?{exam:{...exV,...(examPg?{pg:examPg}:{})},examLog:firebase.firestore.FieldValue.arrayUnion({...exV,...(examPg?{pg:examPg}:{})})}:{})},{merge:true});saved=true;
     if(exV&&examPg&&pgm!=="new")await pgMeta(a.patientId,examPg,{exam:exV}).catch(()=>{});else if(exV&&!examPg&&Object.keys(dN?.progs||{}).length===0)await pgMeta(a.patientId,"main",{exam:exV}).catch(()=>{});
-    for(const [oid,o] of olds)if(o==="close")await pgSetClose(a.patientId,TRKC[a.patientId]?.d||dN,oid,S.role==="owner"?"close":"ask","كشف جديد: مشكلة جديدة").catch(e=>console.warn("close",e));
+    {let dd=dN;for(const [oid] of olds)dd=await pgSetClose(a.patientId,dd,oid,"close","كشف جديد: مشكلة جديدة",true).catch(e=>{console.warn("close",e);return dd})}
     delete TRKC[a.patientId];delete EXAM_DRAFT[id]}catch(e){console.warn("track",e)}}
   const sum=`[${TRK_ST.find(x=>x[0]===tr.v.st)?.[1]||""} · الوجع ${tr.v.pain}/10${tr.v.romL?` · ${tr.v.romL} ${tr.v.rom}°`:""}]`;
   /* the doctor is never stuck: a session Reham already confirmed, or one already marked done, only gets the note; if the appointment can't take it, the program keeps it */
